@@ -1,12 +1,52 @@
 "use client";
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+
+export type ReviewTab = "data" | "document";
 
 /**
  * O documento e os dados lado a lado; no celular, em duas abas. As duas partes ficam sempre montadas: trocar de aba nunca
  * apaga o que foi digitado.
  */
-export function ReviewPanes({ document, children }: { document: ReactNode; children: ReactNode }) {
-  const [tab, setTab] = useState<"data" | "document">("data");
+export function ReviewPanes({
+  document,
+  children,
+  tab: chosen,
+  onTab,
+}: {
+  document: ReactNode;
+  children: ReactNode;
+  /** A aba, quando a tela de fora também a troca ("Ver no documento"). */
+  tab?: ReviewTab;
+  onTab?: (tab: ReviewTab) => void;
+}) {
+  const [own, setOwn] = useState<ReviewTab>("data");
+  const tab = chosen ?? own;
+  const box = useRef<HTMLDivElement>(null);
+  const places = useRef<Record<ReviewTab, number>>({ data: 0, document: 0 });
+  const shown = useRef(tab);
+  // Cada aba volta ao ponto em que a pessoa estava nela, por qualquer caminho ("Ver no documento" também troca a aba). O
+  // ponto é anotado enquanto ela rola: depois da troca, a parte nova pode ser menor e o navegador já terá mudado a posição.
+  useEffect(() => {
+    const dialog = box.current?.closest<HTMLElement>("[role=dialog]");
+    if (!dialog) return;
+    const note = () => {
+      places.current[shown.current] = dialog.scrollTop;
+    };
+    dialog.addEventListener("scroll", note, { passive: true });
+    return () => dialog.removeEventListener("scroll", note);
+  }, []);
+  useLayoutEffect(() => {
+    if (shown.current === tab) return;
+    shown.current = tab;
+    // Lado a lado não há aba: a posição fica como está.
+    if (window.matchMedia("(min-width: 64rem)").matches) return;
+    const dialog = box.current?.closest<HTMLElement>("[role=dialog]");
+    if (dialog) dialog.scrollTop = places.current[tab];
+  }, [tab]);
+  const setTab = (next: ReviewTab) => {
+    setOwn(next);
+    onTab?.(next);
+  };
   const id = useId();
   const refs = { document: useRef<HTMLButtonElement>(null), data: useRef<HTMLButtonElement>(null) };
   const other = tab === "data" ? "document" : "data";
@@ -17,7 +57,7 @@ export function ReviewPanes({ document, children }: { document: ReactNode; child
     refs[other].current?.focus();
   };
   return (
-    <div className="min-w-0 space-y-4">
+    <div ref={box} className="min-w-0 space-y-4">
       <div role="tablist" aria-label="Conferência" className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 lg:hidden">
         {(["document", "data"] as const).map((key) => (
           <button

@@ -118,7 +118,7 @@ CREATE TABLE "finance_title_operations" (
   "identification" text,
   "reason"         text,
   "boletos"        integer NOT NULL DEFAULT 0,
-  -- As parcelas antes e depois, sem código de pagamento.
+  -- As parcelas antes e depois. Do código de pagamento vai só uma marca irreversível, para saber se ele mudou.
   "before"         jsonb NOT NULL,
   "after"          jsonb NOT NULL,
   "amount_before"  numeric(14, 2) NOT NULL,
@@ -302,25 +302,26 @@ $$;
 CREATE TRIGGER "finance_boletos_guard" BEFORE INSERT OR UPDATE ON "finance_boletos"
   FOR EACH ROW EXECUTE FUNCTION "finance_boletos_guard"();
 
--- A conta cancelada, ou com outro código por outra tela, encerra o boleto dela.
+-- A conta cancelada, com outro código ou com outro valor por outra tela, encerra o boleto dela.
 CREATE FUNCTION "finance_titles_boleto_follow"() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog', 'public', 'pg_temp' AS $$
 BEGIN
   -- A rede em encerramento não muda (ADR-0034).
-  IF (NEW.status = 'cancelled' OR NEW.payment_code IS DISTINCT FROM OLD.payment_code)
+  IF (NEW.status = 'cancelled' OR (NEW.payment_code, NEW.amount) IS DISTINCT FROM (OLD.payment_code, OLD.amount))
      AND EXISTS (SELECT 1 FROM public.job_tenant_ids() AS j(id) WHERE j.id = NEW.tenant_id) THEN
     UPDATE public.finance_boletos b
        SET status = 'undone', ended_at = now(), ended_by = NULLIF(current_setting('app.user_id', true), '')::uuid,
            end_reason = CASE WHEN NEW.status = 'cancelled' THEN 'A conta foi cancelada'
-                             ELSE 'O código de pagamento da conta mudou' END
+                             WHEN b.payment_code IS DISTINCT FROM NEW.payment_code THEN 'O código de pagamento da conta mudou'
+                             ELSE 'O valor da conta mudou' END
      WHERE b.tenant_id = NEW.tenant_id AND b.title_id = NEW.id AND b.status = 'active'
-       AND (NEW.status = 'cancelled' OR b.payment_code IS DISTINCT FROM NEW.payment_code);
+       AND (NEW.status = 'cancelled' OR (b.payment_code, b.principal) IS DISTINCT FROM (NEW.payment_code, NEW.amount));
   END IF;
   RETURN NULL;
 END
 $$;
 REVOKE ALL ON FUNCTION "finance_titles_boleto_follow"() FROM PUBLIC;
-CREATE TRIGGER "finance_titles_boleto_follow" AFTER UPDATE OF "payment_code", "status" ON "finance_titles"
+CREATE TRIGGER "finance_titles_boleto_follow" AFTER UPDATE OF "payment_code", "amount", "status" ON "finance_titles"
   FOR EACH ROW WHEN (NEW."direction" = 'payable') EXECUTE FUNCTION "finance_titles_boleto_follow"();
 
 -- =====================================================================
@@ -522,7 +523,7 @@ $$;
 -- `finance_title_reschedule` recebe, numa ordem só, o que muda na compra do título `p_title`:
 --   {"id", "version", "amount"}       a parcela passa a ter este valor
 --   {"id", "version", "cancel": true} a parcela sai: o saldo dela foi para outras
---   {"id", "version", "reapprove": true} a parcela aprovada volta a esperar a aprovação de outra pessoa
+--   {"id", "version", "reapprove": true} a parcela aprovada volta a esperar a aprovação de outra pessoa, e nada mais
 --   {"from", "amount", "dueOn", "code"} nasce uma parcela com a mesma identidade de "from"
 -- e devolve as parcelas criadas, na ordem pedida. Nunca muda o total nem o que falta pagar. A conta já paga em parte fecha
 -- no valor pago: baixas e conciliação ficam nela.
@@ -545,6 +546,7 @@ DECLARE
   v_id uuid;
   v_created uuid[] := '{}';
   v_changers jsonb := '{}'::jsonb;
+  v_reviewing uuid[] := '{}';
   v_status text;
 BEGIN
   IF v_tenant IS NULL OR v_user IS NULL OR jsonb_typeof(p_changes) IS DISTINCT FROM 'array' OR jsonb_array_length(p_changes) = 0
@@ -584,6 +586,15 @@ BEGIN
     IF NOT FOUND OR (v_change ? 'id' AND (v_change ->> 'version')::integer IS DISTINCT FROM v_row.version) THEN
       RAISE EXCEPTION 'finance_schedule_version: a conta mudou'
         USING ERRCODE = 'check_violation', CONSTRAINT = 'finance_schedule_version';
+    END IF;
+    -- Cada mudança é uma coisa só: pedir a aprovação de novo não abre caminho para mudar valor ou dividir.
+    IF (v_change ? 'reapprove')::integer + (v_change ? 'cancel')::integer + (v_change ? 'amount')::integer <> 1
+       OR (v_change ? 'id') = (v_change ? 'from') OR (v_change ? 'from' AND NOT v_change ? 'amount') THEN
+      RAISE EXCEPTION 'finance_schedule_locked: mudança que a função não conhece'
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'finance_schedule_locked';
+    END IF;
+    IF v_change ? 'from' AND v_row.status = 'to_review' THEN
+      v_reviewing := v_reviewing || v_id;
     END IF;
     IF v_change ? 'id' AND (SELECT count(*) FROM jsonb_array_elements(p_changes) c WHERE c ->> 'id' = v_change ->> 'id') > 1 THEN
       RAISE EXCEPTION 'finance_schedule_locked: a mesma parcela aparece duas vezes'
@@ -671,7 +682,7 @@ BEGIN
         v_row.document_number, public.finance_title_parcel_text(v_row.description, v_number, v_count), v_row.category_id,
         v_row.expected_account_id, v_row.issued_on,
         (v_change ->> 'dueOn')::date, (v_change ->> 'amount')::numeric(14, 2), v_number, v_count, v_group,
-        array_remove(v_row.flags, 'approval_waived'), CASE WHEN v_row.status = 'to_review' THEN 'to_review' ELSE 'open' END,
+        array_remove(v_row.flags, 'approval_waived'), CASE WHEN v_row.id = ANY (v_reviewing) THEN 'to_review' ELSE 'open' END,
         v_row.created_by, v_row.reviewed_at, v_row.reviewed_by,
         coalesce((v_changers ->> v_row.id::text)::uuid, v_user), v_change ->> 'code', v_row.distribution_document_id,
         v_row.nfe_document_id, v_row.competence_on)

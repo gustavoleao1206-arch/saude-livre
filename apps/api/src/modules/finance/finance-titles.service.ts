@@ -1169,7 +1169,10 @@ export class FinanceTitlesService {
       if (codeChanged && input.paymentCode !== null && row.direction !== 'payable') {
         throw fieldError('paymentCode', 'O código de pagamento é só da conta a pagar');
       }
-      if (codeChanged) await assertPaymentCodesFree(tx, auth.session.tenantId, [input.paymentCode], [id]);
+      if (codeChanged) {
+        await this.assertCodeChange(tx, auth, row);
+        await assertPaymentCodesFree(tx, auth.session.tenantId, [input.paymentCode], [id]);
+      }
       const withheld = input.withholdings === undefined ? undefined : storedWithholdings(input.withholdings);
       const withheldChanged = withheld !== undefined && JSON.stringify(withheld) !== JSON.stringify(this.storedOf(row));
       if (withheldChanged) {
@@ -1244,6 +1247,15 @@ export class FinanceTitlesService {
         ...(codeChanged ? { paymentCode: input.paymentCode === null ? 'removed' : 'set' } : {}),
       });
       return this.view(tx, id);
+    });
+  }
+
+  /** (ADR-0071) O boleto vinculado de uma conta já aprovada só muda por quem aprova, por qualquer tela. */
+  async assertCodeChange(tx: TenantTransactionClient, auth: RequestAuth, row: TitleRow): Promise<void> {
+    if (row.approvedAt === null || hasAt(auth.grants, row.unitId, 'finance.approve')) return;
+    if ((await tx.financeBoleto.count({ where: { titleId: row.id, status: 'active' } })) === 0) return;
+    throw new ProblemException('access.forbidden', {
+      detail: 'Esta conta já foi aprovada com este boleto. Peça a quem aprova contas para mudar.',
     });
   }
 

@@ -169,6 +169,7 @@ export interface BoletoGroupPlan {
   readonly alreadyLinked: bigint;
   readonly newAmount: bigint;
   readonly withoutBoleto: bigint;
+  readonly remainder: bigint;
   readonly difference: bigint;
   readonly parcels: readonly BoletoPlanParcel[];
   readonly approval: BoletoApprovalOutcome;
@@ -326,7 +327,9 @@ export function planBoletoRow(
 
 const rowNumber = (r: BoletoRowPlan) => documentNumberKey(r.row.documentRef);
 const sameNumber = (r: BoletoRowPlan, o: BoletoPlanObligation) =>
-  rowNumber(r) !== null && rowNumber(r) === documentNumberKey(o.documentNumber);
+  sameDocumentNumber(r.row.documentRef, o.documentNumber);
+/** A pessoa já disse que esta conta não é a do boleto. */
+const rejected = (r: BoletoRowPlan, o: BoletoPlanObligation) => r.row.rejectedIds.includes(o.id);
 const sameSeries = (r: BoletoRowPlan, o: BoletoPlanObligation) =>
   r.row.read.series === null || o.series === null || Number(r.row.read.series) === Number(o.series);
 const payerFits = (r: BoletoRowPlan, o: BoletoPlanObligation) =>
@@ -342,7 +345,7 @@ const amountsFit = (rows: readonly BoletoRowPlan[], o: BoletoPlanObligation): bo
 
 /** A prova de que o boleto é da conta, sem contar o valor. */
 function proof(r: BoletoRowPlan, o: BoletoPlanObligation): BoletoIdentification | null {
-  if (!payerFits(r, o) || !sameSeries(r, o)) return null;
+  if (rejected(r, o) || !payerFits(r, o) || !sameSeries(r, o)) return null;
   if (r.row.read.nfeKey !== null && r.row.read.nfeKey === o.nfeKey) return 'nfe_key';
   if (r.row.beneficiaryCnpj === null || r.row.beneficiaryCnpj !== o.supplierCnpj || !sameNumber(r, o)) return null;
   return boletoParcelNumber(r.row.parcelLabel, r.row.documentRef) !== null && valid(o).length > 1
@@ -353,6 +356,10 @@ function proof(r: BoletoRowPlan, o: BoletoPlanObligation): BoletoIdentification 
 /** Pagas e canceladas aparecem para consulta, mas não recebem boleto. */
 const selectable = (o: BoletoPlanObligation) => valid(o).length > 0 && obligationOpen(o) > 0n;
 
+/** Sem número nem valor a favor, as mais recentes do fornecedor. O resto está na busca. */
+const MAX_SUPPLIER_CANDIDATES = 3;
+const CLUES: readonly BoletoCandidateReason[] = ['same_document_number', 'sum_is_balance', 'amounts_match_parcels'];
+
 function candidatesFor(
   rows: readonly BoletoRowPlan[],
   obligations: readonly BoletoPlanObligation[],
@@ -361,6 +368,7 @@ function candidatesFor(
   const total = amounts.some((a) => a === null) ? null : sum(amounts as bigint[]);
   const first = rows[0]!;
   const found = obligations.flatMap((obligation) => {
+    if (rows.every((r) => rejected(r, obligation))) return [];
     const free = freeTitles(obligation);
     const reasons = new Set<BoletoCandidateReason>();
     if (rows.some((r) => sameNumber(r, obligation))) reasons.add('same_document_number');
@@ -379,19 +387,26 @@ function candidatesFor(
       if (all) reasons.add('amounts_match_parcels');
     }
     if (reasons.size === 0) return [];
-    if (free.some((t) => t.dueOn === null)) reasons.add('no_due_date');
+    const waiting = free.some((t) => t.dueOn === null);
+    // Só o fornecedor diz pouco: vale para a conta que ainda espera boleto e onde ele cabe.
+    const clue = CLUES.some((c) => reasons.has(c));
+    if (!clue && !(waiting && (total === null || total <= sum(free.map(boletoTitleOpen))))) return [];
+    if (waiting) reasons.add('no_due_date');
     const score =
       (reasons.has('same_document_number') ? 8 : 0) +
       (reasons.has('same_supplier') ? 4 : 0) +
       (reasons.has('sum_is_balance') || reasons.has('amounts_match_parcels') ? 4 : 0) +
       (reasons.has('same_company') ? 2 : 0) +
       (selectable(obligation) ? 1 : 0);
-    return [{ obligation, reasons: [...reasons], selectable: selectable(obligation), score }];
+    return [{ obligation, reasons: [...reasons], selectable: selectable(obligation), score, clue }];
   });
+  // Com o número ou o valor a favor de alguma conta, as outras do mesmo fornecedor só atrapalham.
+  const decided = found.some((c) => c.clue && c.selectable);
   return found
+    .filter((c) => c.clue || !decided)
     .sort((a, b) => b.score - a.score || b.obligation.issuedOn.localeCompare(a.obligation.issuedOn))
-    .slice(0, MAX_CANDIDATES)
-    .map(({ score: _score, ...candidate }) => candidate);
+    .slice(0, found.some((c) => c.clue) ? MAX_CANDIDATES : MAX_SUPPLIER_CANDIDATES)
+    .map(({ score: _score, clue: _clue, ...candidate }) => candidate);
 }
 
 // ---------------------------------------------------------------- a distribuição
@@ -421,8 +436,21 @@ function distribute(
     issues,
     ...extra,
   });
-  const attach = (r: BoletoRowPlan, t: BoletoPlanTitle) =>
+  /** Liga à parcela que existe. O vencimento passa a ser o do boleto: se havia outro, a pessoa confere. */
+  const attach = (r: BoletoRowPlan, t: BoletoPlanTitle) => {
+    if (t.dueOn !== null && r.dueOn !== null && t.dueOn !== r.dueOn) {
+      issues.push(
+        issueOf(
+          'due_differs',
+          'confirm',
+          r.row.id,
+          `Parcela: ${brDate(t.dueOn)} · Boleto: ${brDate(r.dueOn)}`,
+          r.row.acknowledged.includes('due_differs'),
+        ),
+      );
+    }
     steps.push({ rowId: r.row.id, titleId: t.id, fromId: t.id, amount: t.amount, dueOn: r.dueOn, attach: true });
+  };
 
   let left = [...rows]
     .filter((r) => r.principal !== null)
@@ -460,17 +488,6 @@ function distribute(
       if (!t) continue;
       if (t.withheld > 0n && r.principal !== t.amount) {
         issues.push(issueOf('net_of_withholdings', 'info', r.row.id, `Retenção prevista: ${brl(t.withheld)}`));
-      }
-      if (t.dueOn !== null && r.dueOn !== null && t.dueOn !== r.dueOn) {
-        issues.push(
-          issueOf(
-            'due_differs',
-            'confirm',
-            r.row.id,
-            `Parcela: ${brDate(t.dueOn)} · Boleto: ${brDate(r.dueOn)}`,
-            r.row.acknowledged.includes('due_differs'),
-          ),
-        );
       }
       attach(r, t);
       left = left.filter((x) => x !== r);
@@ -511,13 +528,14 @@ function distribute(
         'parcels_reorganized',
         'confirm',
         null,
-        `${String(free.length)} parcelas passam a ${String(left.length)}`,
+        `${free.length === 1 ? '1 parcela passa' : `${String(free.length)} parcelas passam`} a ${String(left.length)}`,
         target?.acknowledged.includes('parcels_reorganized') ?? false,
       ),
     );
   }
   const remainder = sum(pool.map(boletoTitleOpen)) - total;
-  if (remainder > 0n) {
+  // Com um boleto ainda sem valor, a sobra é provisória: não se pede para confirmar um número que vai mudar.
+  if (remainder > 0n && rows.every((r) => r.principal !== null)) {
     issues.push(
       issueOf(
         'remainder',
@@ -675,6 +693,7 @@ function planGroup(
     alreadyLinked: linkedNow,
     newAmount,
     withoutBoleto: sum(parcels.filter((p) => p.state === 'without_boleto').map((p) => moneyToCents(p.openAmount))),
+    remainder: distribution.remainder,
     difference: free - newAmount,
     parcels,
     approval: reviewing ? 'review' : waits ? 'pending' : 'kept',
@@ -846,6 +865,7 @@ export function describeBoletoPlan(
       alreadyLinked: centsToMoney(g.alreadyLinked),
       newAmount: centsToMoney(g.newAmount),
       withoutBoleto: centsToMoney(g.withoutBoleto),
+      remainder: centsToMoney(g.remainder),
       difference: centsToMoney(g.difference),
       parcels: [...g.parcels],
       approval: g.approval,

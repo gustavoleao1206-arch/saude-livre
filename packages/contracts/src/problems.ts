@@ -1833,7 +1833,8 @@ export const PROBLEM_CODES = [
   {
     code: 'finance.operation_not_last',
     status: 409,
-    message: 'A conta mudou depois desta operação. Desfaça primeiro a mudança mais recente.',
+    message:
+      'A conta mudou depois desta operação. Desfaça primeiro a mudança mais recente, ou troque e desvincule o boleto na própria parcela.',
   },
   // M10c (0.33.0, ADR-0030): o acerto mensal entre CNPJs.
   {

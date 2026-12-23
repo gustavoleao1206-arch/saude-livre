@@ -135,7 +135,7 @@ export class BoletoDraftsService {
       const unitName = auth.units.find((u) => u.id === unitId)?.name ?? '';
       return {
         items: rows.map((r) => {
-          const target = targets.find((o) => o.rows.some((t) => t.id === r.targetTitleId));
+          const target = targets.find((o) => o.plan.unitId === unitId && o.rows.some((t) => t.id === r.targetTitleId));
           return {
             id: r.id,
             unitId,
@@ -206,14 +206,7 @@ export class BoletoDraftsService {
     return this.db.run(async (tx) => {
       // Dois cliques ao mesmo tempo abrem uma conferência só.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`sl:boleto-draft:${auth.session.tenantId}:${input.unitId}`}, 0))`;
-      const target = input.targetId ? await this.targetOf(tx, auth, input.targetId) : null;
-      if (target && target.plan.unitId !== input.unitId) {
-        throw new ProblemException('validation_failed', {
-          errors: [
-            { path: 'unitId', message: 'A conta é de outra unidade. Mude a unidade para vincular o boleto dela' },
-          ],
-        });
-      }
+      const target = input.targetId ? await this.targetOf(tx, auth, input.targetId, input.unitId) : null;
       const open = await tx.financeBoletoDraft.findMany({ where: { unitId: input.unitId, status: 'open' } });
       const mine = target
         ? open.find((d) => target.rows.some((r) => r.id === d.targetTitleId))
@@ -242,7 +235,7 @@ export class BoletoDraftsService {
   async update(auth: RequestAuth, id: string, input: BoletoDraftUpdateInput): Promise<BoletoDraft> {
     return this.db.run(async (tx) => {
       const draft = await this.lock(tx, auth, id, input.version);
-      const target = input.targetId ? await this.targetOf(tx, auth, input.targetId) : null;
+      const target = input.targetId ? await this.targetOf(tx, auth, input.targetId, draft.unitId) : null;
       const files = await tx.financeBoletoDraftFile.findMany({ where: { draftId: id }, select: { id: true } });
       const mine = new Set(files.map((f) => f.id));
       const before = new Map(this.payloadOf(draft).rows.map((r) => [r.id, r]));
@@ -573,7 +566,9 @@ export class BoletoDraftsService {
     const of = (titleId: string) => others.find((o) => readable(o) && o.rows.some((r) => r.id === titleId));
     const names = await userNames(tx, [draft.createdBy, draft.updatedBy]);
     const target = draft.targetTitleId
-      ? [...obligations.values(), ...others].find((o) => o.rows.some((r) => r.id === draft.targetTitleId))
+      ? [...obligations.values(), ...others].find(
+          (o) => readable(o) && o.rows.some((r) => r.id === draft.targetTitleId),
+        )
       : undefined;
     return {
       id: draft.id,
@@ -636,12 +631,23 @@ export class BoletoDraftsService {
     if (draft.status !== 'open') throw new ProblemException('finance.boleto_draft_closed');
   }
 
-  private async targetOf(tx: TenantTransactionClient, auth: RequestAuth, id: string): Promise<Obligation> {
+  /** A conta de onde a conferência parte é sempre da unidade dela. */
+  private async targetOf(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    id: string,
+    unitId: string,
+  ): Promise<Obligation> {
     const [o] = await loadObligations(tx, [id], utcToday());
     if (!o || o.rows[0]!.direction !== 'payable' || !hasAt(auth.grants, o.plan.unitId, 'finance.read')) {
       throw new ProblemException('resource.not_found');
     }
     if (!hasAt(auth.grants, o.plan.unitId, 'finance.write')) throw new ProblemException('access.forbidden');
+    if (o.plan.unitId !== unitId) {
+      throw new ProblemException('validation_failed', {
+        errors: [{ path: 'unitId', message: 'A conta é de outra unidade. Mude a unidade para vincular o boleto dela' }],
+      });
+    }
     return o;
   }
 

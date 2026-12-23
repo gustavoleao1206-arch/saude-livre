@@ -10,6 +10,8 @@ import { useProfile } from "./support/env";
 
 test.skip(process.env.FINANCE_REDESIGN_UNITS !== "*", "Ativar o Financeiro novo para as unidades de demonstração");
 test.use({ reducedMotion: "reduce", timezoneId: "America/Maceio", actionTimeout: 15_000 });
+// Com os boletos vinculados à nota ligados (ADR-0071), o boleto vai para a conferência: `boletos.spec.ts`.
+const OLD_BOLETO = [process.env.BOLETO_LINKING_UNITS === "*", "O boleto abre a conferência nova"] as const;
 
 interface Screen {
   readonly path: string;
@@ -374,6 +376,7 @@ test("leitura: enquanto o arquivo sobe não dá para lançar a conta outra vez, 
   page,
   context,
 }) => {
+  test.skip(...OLD_BOLETO);
   await useProfile(context, "admin");
   await readings(page, [draftOf({ description: "Conta de luz fictícia", dueOn: "2027-01-15", amount: "150.00" })]);
   let created = 0;
@@ -413,6 +416,7 @@ test("leitura: enquanto o arquivo sobe não dá para lançar a conta outra vez, 
 });
 
 test("leitura: o segundo arquivo não herda os dados do primeiro", async ({ page, context }) => {
+  test.skip(...OLD_BOLETO);
   await useProfile(context, "admin");
   await readings(page, [
     draftOf({ description: "Conta do primeiro arquivo", documentNumber: "7001", amount: "150.00" }),
@@ -437,6 +441,7 @@ test("conta sem vencimento: o carnê pergunta qual parcela é a desta conta, e a
   page,
   context,
 }) => {
+  test.skip(...OLD_BOLETO);
   await useProfile(context, "admin");
   const parcels = ["2027-01-10", "2027-02-10", "2027-03-10"].map((dueOn) => ({
     dueOn,

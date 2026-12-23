@@ -21182,6 +21182,8 @@ export interface components {
       /** @default false */
       excluded: boolean;
       /** @default [] */
+      rejectedIds: string[];
+      /** @default [] */
       acknowledged: (
         | 'code_invalid'
         | 'code_missing'
@@ -21343,6 +21345,7 @@ export interface components {
       alreadyLinked: string;
       newAmount: string;
       withoutBoleto: string;
+      remainder: string;
       difference: string;
       parcels: components['schemas']['BoletoPlanParcel'][];
       /** @enum {string} */
@@ -21464,6 +21467,8 @@ export interface components {
       targetId: string | null;
       /** @default false */
       excluded: boolean;
+      /** @default [] */
+      rejectedIds: string[];
       /** @default [] */
       acknowledged: (
         | 'code_invalid'
@@ -21644,6 +21649,8 @@ export interface components {
       amount: string | null;
       /** Format: date */
       dueOn: string;
+      /** @default false */
+      dueConfirmed: boolean;
       /**
        * @description Valor em reais, texto decimal com ponto
        * @default 0.00

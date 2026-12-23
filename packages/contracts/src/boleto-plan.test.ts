@@ -13,9 +13,12 @@ import {
   type BoletoPlanTitle,
   type BoletoReadings,
   boletoParcelNumber,
+  describeBoletoPlan,
   documentNumberKey,
   NO_BOLETO_READINGS,
+  obligationStatus,
   planBoletoLinks,
+  sameDocumentNumber,
 } from './boleto-plan.js';
 import { moneyToCents } from './money.js';
 
@@ -104,6 +107,131 @@ describe('0.94.0 (ADR-0071): a prévia dos boletos', () => {
     expect(boletoParcelNumber(null, '4521/3')).toBe(3);
     expect(boletoParcelNumber(null, '4521')).toBeNull();
     expect(Object.keys(BOLETO_ISSUE_LABELS).sort()).toEqual([...BOLETO_ISSUES].sort());
+  });
+
+  it('o mesmo número de nota vale escrito de vários jeitos; competências diferentes não são a mesma conta', () => {
+    for (const [a, b] of [
+      ['4521', 'NF-e 04.521'],
+      ['4521', '4521/1'],
+      ['NF 4521/2', '4521-2'],
+    ] as const)
+      expect(sameDocumentNumber(a, b)).toBe(true);
+    for (const [a, b] of [
+      ['4521', '4522'],
+      ['Fatura 2026/11', 'Fatura 2026/12'],
+      ['4521/1', '4521/2'],
+      ['4521', null],
+      [null, null],
+      ['sem número', 'sem número'],
+    ] as const)
+      expect(sameDocumentNumber(a, b)).toBe(false);
+  });
+
+  it('a prova confere o número inteiro: a fatura do mês passado não recebe o boleto deste mês', () => {
+    const code = barcode('2027-01-15', 105493);
+    const invoice = account([title(1, '1054.93')], { documentNumber: 'Fatura 2026/11' });
+    const p = plan({ rows: [row(code, { ...proven, documentRef: '2026/12' })], obligations: [invoice] });
+    expect(p.groups).toEqual([]);
+    // Continua como sugestão, e escolher mesmo assim pede a confirmação da divergência.
+    expect(p.unassigned[0]!.candidates[0]!.reasons).toEqual(['same_supplier', 'sum_is_balance', 'no_due_date']);
+    const chosen = plan({
+      rows: [row(code, { ...proven, documentRef: '2026/12', targetId: invoice.id })],
+      obligations: [invoice],
+    });
+    expect(codes(chosen.groups[0]!.issues, 'confirm')).toEqual(['reference_differs']);
+    // Contas lançadas uma por parcela: cada boleto acha a sua.
+    const [one, two] = [1, 2].map((n) => account([title(n, '1054.93')], { documentNumber: `4521/${String(n)}` }));
+    const own = plan({ rows: [row(code, { ...proven, documentRef: '4521/2' })], obligations: [one!, two!] });
+    expect(own.groups.map((g) => g.obligation.id)).toEqual([two!.id]);
+  });
+
+  it('a nota que a pessoa recusou não volta sozinha nem como sugestão, mas ainda pode ser escolhida', () => {
+    const code = barcode('2027-01-15', 105493);
+    const nota = account([title(1, '1054.93')]);
+    const rejectedIds = [nota.id];
+    expect(plan({ rows: [row(code, proven)], obligations: [nota] }).groups).toHaveLength(1);
+    const refused = plan({ rows: [row(code, { ...proven, rejectedIds })], obligations: [nota] });
+    expect(refused.groups).toEqual([]);
+    expect(refused.unassigned).toMatchObject([{ candidates: [] }]);
+    const chosen = plan({ rows: [row(code, { ...proven, rejectedIds, targetId: nota.id })], obligations: [nota] });
+    expect(chosen.groups).toMatchObject([{ identification: 'person', state: 'ready' }]);
+  });
+
+  it('só o fornecedor sugere pouco: as três contas mais novas que esperam boleto e onde ele cabe', () => {
+    const at = (n: number, amount: string, extra: Partial<BoletoPlanObligation> = {}, t = {}) =>
+      account([title(n, amount, t)], {
+        documentNumber: String(9000 + n),
+        issuedOn: `2026-12-${String(n + 10)}`,
+        ...extra,
+      });
+    const notes = [
+      at(1, '500.00'),
+      at(2, '600.00'),
+      at(3, '700.00'),
+      at(4, '800.00'),
+      at(5, '50.00'),
+      at(6, '900.00', {}, { dueOn: '2027-01-05' }),
+    ];
+    const code = barcode('2027-01-15', 12345);
+    const ids = (rows: BoletoPlanInput['rows'], obligations = notes) =>
+      plan({ rows, obligations }).unassigned[0]!.candidates.map((c) => c.obligation.id);
+    expect(ids([row(code, { beneficiaryCnpj: SUPPLIER })])).toEqual([uid(4), uid(3), uid(2)]);
+    // Com o valor a favor de uma, as outras do fornecedor saem da frente.
+    expect(ids([row(code, { beneficiaryCnpj: SUPPLIER })], [...notes, at(7, '123.45')])).toEqual([uid(7)]);
+    expect(ids([row(barcode('2027-01-15', 999_999), { beneficiaryCnpj: SUPPLIER })])).toEqual([]);
+  });
+
+  it('o código que já está na parcela com outra data pede a conferência do vencimento', () => {
+    const code = barcode('2027-01-15', 105493);
+    const nota = account([title(1, '1054.93', { barcode: code, dueOn: '2027-01-10' })]);
+    const links = [{ barcode: code, obligationId: nota.id, label: 'Nota 4521', boleto: false }];
+    const p = plan({ rows: [row(code, proven)], obligations: [nota], links });
+    expect(p.groups[0]).toMatchObject({ identification: 'linked_code', state: 'confirm' });
+    expect(codes(p.groups[0]!.issues, 'confirm')).toEqual(['due_differs']);
+    const seen = plan({ rows: [row(code, { ...proven, acknowledged: ['due_differs'] })], obligations: [nota], links });
+    expect(seen.groups[0]!.state).toBe('ready');
+  });
+
+  it('a situação da compra resume as parcelas que valem', () => {
+    const of = (...titles: [BoletoPlanTitle['status'], bigint?][]) =>
+      obligationStatus(titles.map(([status, settled = 0n]) => ({ status, settled })));
+    expect(of(['open'], ['cancelled'])).toBe('open');
+    expect(of(['cancelled'])).toBe('cancelled');
+    expect(of(['approved'], ['approved'])).toBe('approved');
+    expect(of(['approved'], ['open'])).toBe('open');
+    expect(of(['to_review'], ['open'])).toBe('to_review');
+    expect(of(['settled', 100n], ['settled', 100n], ['cancelled'])).toBe('settled');
+    expect(of(['settled', 100n], ['open'])).toBe('partially_settled');
+    expect(of(['partially_settled', 30n])).toBe('partially_settled');
+  });
+
+  it('a soma da tela sai das mesmas linhas que ela mostra: o que falta não entra e o repetido conta uma vez', () => {
+    const first = barcode('2027-01-15', 105493, 1);
+    const p = plan({
+      rows: [
+        row(first, {}, { pages: [1] }),
+        row(first, {}, { pages: [2] }),
+        row(barcode(null, 0, 2), {}, { pages: [3] }),
+      ],
+    });
+    const seen = describeBoletoPlan(p, () => {
+      throw new Error('sem conta');
+    }, [{ pages: 3, pagesRead: 2 }]);
+    expect(seen.totals).toEqual({
+      codes: 2,
+      pages: 3,
+      pagesRead: 2,
+      ready: 0,
+      identified: '1054.93',
+      missingAmount: 1,
+      missingDue: 1,
+    });
+    expect(seen.rows.map((r) => [r.effectiveAmount, r.effectiveDueOn, r.pages])).toEqual([
+      ['1054.93', '2027-01-15', [1]],
+      ['1054.93', '2027-01-15', [2]],
+      [null, null, [3]],
+    ]);
+    expect(codes(seen.rows[1]!.issues)).toContain('code_repeated');
   });
 
   it('teste 01: três boletos na conta sem vencimento viram três parcelas da mesma compra', () => {
@@ -231,6 +359,14 @@ describe('0.94.0 (ADR-0071): a prévia dos boletos', () => {
     expect(accept('1054.94')).toBe('ready');
     // O aceite vale para o saldo que a pessoa viu.
     expect(accept('1000.00')).toBe('confirm');
+    // Falta o valor de um boleto: a sobra ainda vai mudar, e não se pede para confirmar.
+    const unread = plan({
+      rows: [...rows, row(barcode('2027-03-15', 0, 3), proven)],
+      obligations,
+      targetId: uid(1),
+    }).groups[0]!;
+    expect(unread.state).toBe('blocked');
+    expect(codes(unread.issues, 'confirm')).toEqual([]);
 
     const linked = account([
       title(1, '1054.93', { dueOn: '2027-01-15', boleto: true, barcode: barcode('2027-01-15', 105493, 1) }),

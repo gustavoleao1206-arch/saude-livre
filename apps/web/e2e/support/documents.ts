@@ -2,6 +2,8 @@
 // Helvetica, sem compressão (o leitor de texto grátis da API o lê sem IA), e o código de barras de um boleto
 // fictício com os dígitos verificadores certos. Mesmo formato de `apps/api/test/support/documents.ts`.
 
+import { parsePaymentCode } from "@sl/contracts";
+
 const escapePdf = (text: string) => text.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
 
 /** O marcador do documento sintético que a leitura por IA SIMULADA da API lê (`SYNTHETIC_DOCUMENT_MARKER`). */
@@ -36,10 +38,10 @@ export function syntheticPdf(lines: readonly string[], ai?: Record<string, unkno
   return Buffer.from(pdf, "latin1");
 }
 
-/** Código de barras (44 dígitos) de um boleto fictício do banco 341, no ciclo novo do fator de vencimento. */
-export function boletoBarcode(dueOn: string, cents: number): string {
+/** Código de barras (44 dígitos) de um boleto fictício do banco 341, no ciclo novo do fator. Cada `free` é outro boleto. */
+export function boletoBarcode(dueOn: string, cents: number, free = "1".repeat(25)): string {
   const days = (Date.parse(`${dueOn}T00:00:00Z`) - Date.parse("2025-02-22T00:00:00Z")) / 86_400_000;
-  const body = `3419${String(1000 + days)}${String(cents).padStart(10, "0")}${"1".repeat(25)}`;
+  const body = `3419${String(1000 + days)}${String(cents).padStart(10, "0")}${free}`;
   let sum = 0;
   let weight = 2;
   for (let i = body.length - 1; i >= 0; i -= 1) {
@@ -50,6 +52,13 @@ export function boletoBarcode(dueOn: string, cents: number): string {
   return `${body.slice(0, 4)}${String(dv === 0 || dv >= 10 ? 1 : dv)}${body.slice(4)}`;
 }
 
+/** A linha digitável de um boleto fictício; `n` diferente é outro boleto. */
+export function boletoLine(dueOn: string, cents: number, n = 1): string {
+  const parsed = parsePaymentCode(boletoBarcode(dueOn, cents, String(n).padStart(25, "4")), dueOn);
+  if (!parsed.ok) throw new Error("boleto sintético inválido");
+  return parsed.digitableLine;
+}
+
 const BAR_PATTERNS = ["00110", "10001", "01001", "11000", "00101", "10100", "01100", "00011", "10010", "01010"];
 
 /** O código de barras (Intercalado 2 de 5) desenhado em SVG, com a margem branca que o leitor procura. */
@@ -57,8 +66,7 @@ export function barcodeSvg(code: string, module = 3, height = 90): string {
   const widths: number[] = [1, 1, 1, 1];
   for (let i = 0; i < code.length; i += 2)
     for (let k = 0; k < 5; k++)
-      for (const digit of [code[i], code[i + 1]])
-        widths.push(BAR_PATTERNS[Number(digit)]![k] === "1" ? 3 : 1);
+      for (const digit of [code[i], code[i + 1]]) widths.push(BAR_PATTERNS[Number(digit)]![k] === "1" ? 3 : 1);
   widths.push(3, 1, 1);
   let x = 0;
   const bars = widths.map((w, i) => {

@@ -47,6 +47,9 @@ parcelas de uma conta já conferida. Ela trava as linhas em ordem, confere vers�
 identidade contábil (origem, nota, categoria, competência e emissão), numera de novo e registra quem mudou. As travas dos
 títulos só se abrem para ela: exigem que quem executa não seja `sl_app` e que a função tenha ligado `app.title_schedule`.
 
+Cada item do pedido faz uma coisa só: mudar o valor, cancelar a parcela juntada ou pedir nova aprovação. A combinação é
+recusada, para que pedir aprovação nunca sirva de caminho para mudar um valor.
+
 - **Já pago em parte:** a parcela original fecha no valor pago, com as baixas e a conciliação intactas. Só o que falta pagar
   vira parcela nova.
 - **Retenção prevista:** a conta não se divide. O boleto único pelo líquido completa a conta.
@@ -55,7 +58,10 @@ títulos só se abrem para ela: exigem que quem executa não seja `sl_app` e que
 ### 3. Aprovação
 
 - Dividir ou mudar parcelas de uma conta em aberto ou aprovada a deixa "a aprovar por outra pessoa". Quem dividiu não
-  aprova, como já valia para quem muda o valor. A tela avisa antes.
+  aprova, como já valia para quem muda o valor. A tela avisa antes. Desfazer a divisão não devolve essa possibilidade: quem
+  mexeu nos valores continua fora da aprovação daquela conta.
+- Trocar ou apagar o código de uma conta aprovada que já tem boleto pede quem aprova, também nas telas antigas
+  (`PATCH /finance/titles/:id` e `link-document`). Sem isso, o código do boleto conferido poderia mudar depois do aceite.
 - O boleto que só completa a conta (mesmo valor) segue a regra que já existia para vencimento e código: a aprovação continua.
 - Divergência aceita com motivo (outro beneficiário, número diferente, filial) sempre devolve a conta para a aprovação de
   outra pessoa. É essa a "conferência autorizada" do pedido.
@@ -69,7 +75,12 @@ títulos só se abrem para ela: exigem que quem executa não seja `sl_app` e que
 - `finance_title_operations` só recebe inclusão: a foto de antes e depois de cada vínculo, parcelamento, troca ou
   desfazimento, sem códigos.
 - O código continua também em `finance_titles.payment_code`, que as telas de pagamento já usam. Se outra tela mudar o
-  código ou cancelar a conta, um gatilho encerra o boleto. A conferência diária do razão ganhou a comparação dos dois.
+  código, o valor da conta "a conferir" ou cancelar a conta, um gatilho encerra o boleto, com o motivo. A conferência diária do
+  razão ganhou a comparação dos dois.
+- **Desfazer é exato.** A foto guarda qual boleto estava em cada parcela e uma marca irreversível do código (16 letras de um
+  resumo), nunca o código. Desfazer encerra os boletos que aquela mudança trouxe, devolve valor, vencimento e o boleto
+  anterior só às parcelas que ela tocou, e apaga o código que não dá para devolver. Se o código ou o boleto mudou depois,
+  a mudança não se desfaz inteira: a mensagem diz para desfazer a mais recente ou corrigir na parcela.
 - Juros, multa, desconto, abatimento e retenção do boleto ficam separados do principal, com motivo. O valor lido nunca
   é ajustado para fechar a soma.
 
@@ -80,7 +91,7 @@ nada financeiro acontece até confirmar. Os arquivos passam para a conta na conf
 termina ou é descartado.
 
 A cada alteração a API devolve um **plano**: grupos por nota, parcelas de antes e depois, saldos e pendências, com uma
-assinatura (`planKey`) das versões das contas. A confirmação manda a assinatura de volta: se algo mudou (uma baixa, outra
+assinatura (`planKey`) das versões das contas. A conferência só aponta para contas da própria unidade. A confirmação manda a assinatura de volta: se algo mudou (uma baixa, outra
 pessoa), nada é gravado e a tela recebe a prévia nova (`finance.preview_changed`). Confirmar de novo devolve o resultado que
 já existe.
 
@@ -97,18 +108,26 @@ já existe.
 "Ligar sozinho" quer dizer preparar a prévia. A gravação sempre tem uma confirmação da pessoa. CNPJ do pagador de outra
 empresa bloqueia. Beneficiário diferente, filial diferente e número diferente pedem motivo.
 
+O número é comparado inteiro, com o que vem depois da barra: "2026/11" e "2026/12" são contas diferentes, e "4521/1" é a
+parcela 1 da nota 4521. A nota que a pessoa recusou ("Não é esta nota") fica anotada no boleto (`rejectedIds`): não volta
+sozinha nem como sugestão, mas ainda pode ser escolhida na busca. Vencimento do papel diferente do que está no código, ou do
+que já está na parcela, pede a confirmação da pessoa, também na troca do boleto (`dueConfirmed`).
+
 ### 7. As mesmas regras para as duas telas e para as importações
 
 - As rotas novas e as antigas (`link-document`, `split`) passam pela mesma função e pelas mesmas conferências.
 - `POST /finance/titles` avisa quando a compra parece já lançada (`finance.possible_duplicate`) e só segue com a
-  confirmação da pessoa. O recebimento de estoque ganha a marca `possible_duplicate` no mesmo caso.
+  confirmação da pessoa.
+- **O recebimento de estoque ficou de fora.** A conta que nasce da nota recebida não passa por esse aviso, porque o arquivo
+  dela (`receipt-payables.ts`) está em outra entrega (ADR-0070, T-0107). O quadro da conta mostra "Contas parecidas" quando há outra
+  com o mesmo fornecedor e número. A marca no recebimento é um acréscimo para depois das duas entregas.
 - A busca de contas passa a usar a soma dos boletos, como indício.
 
 ### 8. Chave por unidade
 
-`BOLETO_LINKING_UNITS`, própria e vazia por padrão. O Financeiro novo já está ligado na Serraria: usar a chave dele faria a
-novidade aparecer lá na publicação, sem uma decisão separada. A tela nova serve às duas versões do Financeiro. As regras do
-servidor valem com a chave desligada.
+`BOLETO_LINKING_UNITS`, própria e vazia por padrão. O Financeiro novo já está ligado nas duas unidades: usar a chave dele faria a
+novidade aparecer nelas na publicação, sem uma decisão separada. A tela nova serve às duas versões do Financeiro. As regras do
+servidor valem com a chave desligada. Na lista da tela anterior as parcelas não se abrem: elas aparecem dentro da conta.
 
 ## Consequências
 
@@ -116,6 +135,8 @@ servidor valem com a chave desligada.
   e a versão anterior do site funciona com o banco novo.
 - Quem lançou a conta e quem vinculou os boletos não a aprovam. Numa rede com duas pessoas autorizadas, a mesma pessoa deve
   lançar e vincular, e a outra aprovar. A tela avisa antes de confirmar.
+- Desfazer um parcelamento não libera quem o fez para aprovar. Com só duas pessoas autorizadas, se uma lança a conta e a outra
+  a divide, ninguém pode aprovar: é preciso uma terceira pessoa. A tela avisa antes de dividir.
 - Boleto antigo, lançado antes desta entrega, não ganha registro em `finance_boletos`: a tela o mostra pelo código da conta.
 - Dividir uma conta de um mês contábil já fechado gera, no próximo fechamento, partidas que se anulam: o mesmo valor sai da
   conta original e entra nas parcelas, na mesma categoria.

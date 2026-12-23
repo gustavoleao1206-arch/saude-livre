@@ -11,6 +11,8 @@ const READING_SIDE = 2400;
 const BARCODE_SIDE = 3200;
 /** Páginas escaneadas examinadas num PDF: as contas têm poucas, e o celular é lento. */
 const MAX_PDF_IMAGES = 6;
+/** (ADR-0071) Na conferência dos boletos, um carnê tem uma imagem por página, e a tela mostra o andamento. */
+const MAX_BOLETO_IMAGES = 40;
 
 export interface PreparedPhoto {
   readonly canvas: HTMLCanvasElement;
@@ -121,7 +123,7 @@ export async function photoPaymentCodes(file: Blob, today: string): Promise<C.Pa
 }
 
 /** As imagens JPEG guardadas num PDF: a página escaneada é uma delas. As pequenas são logotipos. */
-export function pdfPhotos(bytes: Uint8Array): Uint8Array[] {
+export function pdfPhotos(bytes: Uint8Array, limit = MAX_PDF_IMAGES): Uint8Array[] {
   const out: Uint8Array[] = [];
   const find = (text: string, from: number) => {
     const first = text.charCodeAt(0);
@@ -132,7 +134,7 @@ export function pdfPhotos(bytes: Uint8Array): Uint8Array[] {
     }
     return -1;
   };
-  for (let at = find("stream", 0); at >= 0 && out.length < MAX_PDF_IMAGES; at = find("stream", at + 6)) {
+  for (let at = find("stream", 0); at >= 0 && out.length < limit; at = find("stream", at + 6)) {
     let start = at + 6;
     if (bytes[start] === 13) start++;
     if (bytes[start] === 10) start++;
@@ -144,6 +146,9 @@ export function pdfPhotos(bytes: Uint8Array): Uint8Array[] {
   }
   return out;
 }
+
+/** As páginas escaneadas de um PDF de boletos, na ordem do arquivo. */
+export const pdfPagePhotos = (bytes: Uint8Array) => pdfPhotos(bytes, MAX_BOLETO_IMAGES);
 
 /** Os códigos das páginas escaneadas do PDF, uma vez cada um. */
 export async function pdfPaymentCodes(file: Blob, today: string): Promise<C.PaymentCodeOk[]> {

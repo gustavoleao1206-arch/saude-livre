@@ -303,7 +303,7 @@ jobs:
         run: bash scripts/e2e-fullstack.sh --project=fullstack-pdv --workers=1 --retries=0 --reporter=list
 
   telas-novas:
-    name: Telas novas (Financeiro, cadastro, termo, DATASUS, empresas e Central de Vacinação)
+    name: Telas novas (Financeiro, boletos, cadastro, termo, DATASUS, empresas e Central de Vacinação)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     # Banco efêmero próprio, ao lado do job do balcão, que já leva de 17 a 25 min.
@@ -360,6 +360,19 @@ jobs:
         env:
           FINANCE_REDESIGN_UNITS: '*'
         run: bash scripts/e2e-fullstack.sh --project=fullstack-finance-redesign --workers=1 --retries=0 --reporter=list
+
+      # Os boletos vinculados à nota (ADR-0071) entram desligados: os passos sem a variável conferem o "Ler documento" de antes.
+      - name: Boletos nas notas no Chrome e no Firefox
+        env:
+          FINANCE_REDESIGN_UNITS: '*'
+          BOLETO_LINKING_UNITS: '*'
+        run: pnpm --filter @sl/web test:e2e boletos.spec.ts --project=chromium --project=firefox --workers=1 --retries=0 --reporter=list
+
+      - name: Do PDF dos boletos às parcelas da nota, com API e PostgreSQL de teste
+        env:
+          FINANCE_REDESIGN_UNITS: '*'
+          BOLETO_LINKING_UNITS: '*'
+        run: bash scripts/e2e-fullstack.sh --project=fullstack-boletos --workers=1 --retries=0 --reporter=list
 
       # O cadastro novo, a contratação e o termo (ADR-0065) entram desligados: os passos sem a variável conferem as telas
       # anteriores.

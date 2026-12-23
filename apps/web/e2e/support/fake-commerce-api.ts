@@ -31,6 +31,8 @@ import { createAccountingMock } from "../../src/mocks/accounting/data";
 import { createCashMock } from "../../src/mocks/commerce/cash";
 import { createCompaniesMock } from "../../src/mocks/commerce/companies";
 import { createDocumentReadingMock } from "../../src/mocks/commerce/documents";
+import type { BoletosData } from "../../src/features/finance/boletos-data";
+import { createBoletosMock } from "../../src/mocks/commerce/boletos";
 import { createFinanceMock } from "../../src/mocks/commerce/finance";
 import type { DocumentReadingData } from "../../src/features/finance/document-reading-data";
 import { createFiscalMock, getFiscalStore } from "../../src/mocks/fiscal/data";
@@ -56,6 +58,7 @@ interface Apis {
   cash: CashData;
   finance: FinanceData;
   documents: DocumentReadingData;
+  boletos: BoletosData;
   companies: CompaniesData;
   fiscal: FiscalData;
   packages: PackagesData;
@@ -462,6 +465,30 @@ const ROUTES = [
   route("GET", "finance/titles/:id/attachments", 200, async (a, [id]) => ({
     items: await a.documents.attachments(id!),
   })),
+  // os boletos vinculados à nota (0.94.0, ADR-0071); o corpo do arquivo é o próprio arquivo (`BOLETO_FILE_PATH`)
+  route("GET", "finance/boleto-drafts", 200, async (a, _i, q) => ({ items: await a.boletos.drafts(q.unitId ?? "") })),
+  route("POST", "finance/boleto-drafts", 201, (a, _i, _q, b) => a.boletos.create(b), IDEM),
+  route("GET", "finance/boleto-drafts/:id", 200, (a, [id]) => a.boletos.draft(id!)),
+  route("PUT", "finance/boleto-drafts/:id", 200, (a, [id], _q, b) => a.boletos.update(id!, b)),
+  route("POST", "finance/boleto-drafts/:id/files", 200, (a, [id], _q, b) => a.boletos.addFile(id!, b), IDEM),
+  route("DELETE", "finance/boleto-drafts/:id/files/:id", 200, (a, [id, file], q) =>
+    a.boletos.removeFile(id!, file!, Number(q.version)),
+  ),
+  route("GET", "finance/boleto-drafts/:id/files/:id/file", 200, (a, [id, file]) => a.boletos.file(id!, file!)),
+  route(
+    "POST",
+    "finance/boleto-drafts/:id/discard",
+    200,
+    (a, [id], _q, b: { version: number }) => a.boletos.discard(id!, b.version),
+    IDEM,
+  ),
+  route("POST", "finance/boleto-drafts/:id/confirm", 200, (a, [id], _q, b) => a.boletos.confirm(id!, b), IDEM),
+  route("POST", "finance/boleto-targets", 200, async (a, _i, _q, b) => ({ items: await a.boletos.targets(b) })),
+  route("GET", "finance/titles/:id/obligation", 200, (a, [id]) => a.boletos.obligation(id!)),
+  route("POST", "finance/titles/:id/schedule", 200, (a, [id], _q, b) => a.boletos.schedule(id!, b), IDEM),
+  route("POST", "finance/title-operations/:id/undo", 200, (a, [id], _q, b) => a.boletos.undo(id!, b), IDEM),
+  route("POST", "finance/boletos/:id/removal", 200, (a, [id], _q, b) => a.boletos.removeBoleto(id!, b), IDEM),
+  route("POST", "finance/boletos/:id/replacement", 200, (a, [id], _q, b) => a.boletos.replaceBoleto(id!, b), IDEM),
   // receita recebida e despesa já paga (0.16.1): rotas fixas antes das com `:id`
   route("POST", "finance/titles/received", 201, (a, _i, _q, b) => a.finance.createReceivedTitle(b), IDEM),
   route("POST", "finance/titles/paid", 201, (a, _i, _q, b) => a.finance.createPaidTitle(b), IDEM),
@@ -832,6 +859,7 @@ export function createFakeCommerceApi(tenantOf: (world: string) => string) {
       cash: createCashMock(scoped),
       finance: createFinanceMock(scoped),
       documents: createDocumentReadingMock(scoped),
+      boletos: createBoletosMock(scoped),
       companies: createCompaniesMock(scoped),
       accounting: createAccountingMock(scoped),
       fiscal: createFiscalMock(scoped),

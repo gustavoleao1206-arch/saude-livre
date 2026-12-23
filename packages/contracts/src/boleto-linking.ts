@@ -291,6 +291,8 @@ const rowFields = {
   targetId: UuidSchema.nullable().default(null),
   /** Fica fora desta vinculação. */
   excluded: z.boolean().default(false),
+  /** As contas que a pessoa disse que não são deste boleto: não voltam sozinhas, só pela busca. */
+  rejectedIds: z.array(UuidSchema).max(20).default([]),
   acknowledged: z.array(BoletoIssueCodeSchema).max(BOLETO_ISSUES.length).default([]),
 };
 export const BoletoDraftRowInputSchema = z.object(rowFields).meta({ id: 'BoletoDraftRowInput' });
@@ -370,6 +372,8 @@ export const BoletoPlanGroupSchema = z
     newAmount: MoneyValueSchema,
     /** O saldo que continua sem boleto. */
     withoutBoleto: MoneyValueSchema,
+    /** O que sobra numa parcela sem boleto por causa desta vinculação: volta em `confirmedRemainder` com o aceite. */
+    remainder: MoneyValueSchema,
     /** Saldo a distribuir menos os boletos novos: positivo sobra, negativo passa. */
     difference: SignedMoneyValueSchema,
     parcels: z.array(BoletoPlanParcelSchema),
@@ -684,6 +688,8 @@ export const FinanceBoletoReplacementRequestSchema = z
     /** Só quando o código não traz o valor. */
     amount: PositiveMoneySchema.nullable().default(null),
     dueOn: IsoDateSchema,
+    /** O vencimento informado é diferente do que está no código, e a pessoa conferiu no papel. */
+    dueConfirmed: z.boolean().default(false),
     interest: MoneySchema.default('0.00'),
     fine: MoneySchema.default('0.00'),
     discount: MoneySchema.default('0.00'),

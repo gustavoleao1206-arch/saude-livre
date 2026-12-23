@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   type BoletoPlanObligation,
   type BoletoPlanTitle,
@@ -199,7 +200,7 @@ export async function lockObligations(
   return loadObligations(tx, titleIds, today);
 }
 
-/** As parcelas que valem, como ficam no histórico: valores e datas, sem código de pagamento. */
+/** As parcelas que valem, como ficam no histórico: valores e datas, nunca o código de pagamento. */
 export interface ParcelPhoto {
   readonly id: string;
   readonly number: number;
@@ -208,10 +209,13 @@ export interface ParcelPhoto {
   readonly open: string;
   readonly dueOn: string | null;
   readonly status: string;
-  readonly boleto: boolean;
-  /** Tem código de pagamento (só se tem, nunca o código). */
-  readonly code: boolean;
+  /** O boleto que valia na parcela. O que a própria mudança trouxe aponta para ela (`operation_id`). */
+  readonly boletoId: string | null;
+  /** Uma marca do código de pagamento, para saber se ele mudou depois; dela não se volta ao código. */
+  readonly code: string | null;
 }
+export const codeMark = (r: Pick<TitleRow, 'id' | 'paymentCode'>): string | null =>
+  r.paymentCode === null ? null : createHash('sha256').update(`${r.id}:${r.paymentCode}`).digest('hex').slice(0, 16);
 export const photoOf = (o: Obligation): ParcelPhoto[] =>
   o.rows.filter(isLive).map((r) => ({
     id: r.id,
@@ -221,8 +225,8 @@ export const photoOf = (o: Obligation): ParcelPhoto[] =>
     open: centsToMoney(openOf(r)),
     dueOn: r.dueOn ? dateOf(r.dueOn) : null,
     status: r.status,
-    boleto: o.boletos.has(r.id),
-    code: r.paymentCode !== null,
+    boletoId: o.boletos.get(r.id)?.id ?? null,
+    code: codeMark(r),
   }));
 export const photoTotals = (photo: readonly ParcelPhoto[]) => ({
   amount: centsToMoney(photo.reduce((sum, p) => sum + moneyToCents(p.amount), 0n)),

@@ -43,6 +43,7 @@ import { stampOf, userNames } from '../stock/stock-views.js';
 import {
   type BoletoRow,
   cents,
+  codeMark,
   dateColumn,
   dateOf,
   isLive,
@@ -64,6 +65,8 @@ export type BoletoRemovalInput = z.output<typeof FinanceBoletoRemovalRequestSche
 export type BoletoReplacementInput = z.output<typeof FinanceBoletoReplacementRequestSchema>;
 type OperationRow = Prisma.FinanceTitleOperationGetPayload<object>;
 type TitleRow = Prisma.FinanceTitleGetPayload<object>;
+/** Onde está cada boleto e a mudança que o trouxe. */
+type BroughtBoleto = Pick<BoletoRow, 'titleId' | 'operationId'>;
 /** Uma parcela do documento ligado pela tela anterior. */
 export interface DocumentParcel {
   readonly dueOn: string | null;
@@ -173,6 +176,7 @@ export class FinanceObligationsService {
     const free = o.plan.titles.filter((t) => t.status !== 'cancelled' && !t.boleto && t.barcode === null);
     const freeOpen = free.reduce((sum, t) => sum + boletoTitleOpen(t), 0n);
     const open = moneyToCents(o.summary.openAmount);
+    const boletos = [...ended, ...o.boletos.values()];
     return {
       summary: o.summary,
       parcels: items.map((title) => {
@@ -200,7 +204,7 @@ export class FinanceObligationsService {
         parcelsAfter: photosOf(x.after).length,
         balance: x.openAfter.toFixed(2),
         undoneAt: undone.get(x.id)?.toISOString() ?? null,
-        canUndo: x.id === last?.id && writable && this.undoRefusal(auth, x, o) === null,
+        canUndo: x.id === last?.id && writable && this.undoRefusal(auth, x, o, boletos) === null,
       })),
       drafts: drafts.map((d) => ({ id: d.id, updated: stampOf(names, d.updatedAt, d.updatedBy)! })),
       similar,
@@ -417,6 +421,9 @@ export class FinanceObligationsService {
     const [o] = await loadObligations(tx, [row.id], today());
     const before = photoOf(o!);
     const [first, ...rest] = parcels;
+    if (rest.length > 0 || (first!.paymentCode && first!.paymentCode !== row.paymentCode)) {
+      await this.titles.assertCodeChange(tx, auth, row);
+    }
     let { version } = row;
     if (rest.length > 0 && o!.boletos.has(row.id)) {
       // O boleto do valor inteiro deixa de valer: a conta agora se paga pelos das parcelas (o gatilho encerra o registro).
@@ -663,6 +670,14 @@ export class FinanceObligationsService {
         });
       }
       if (code.barcode === boleto.barcode) throw noChanges();
+      if (code.dueOn && code.dueOn !== input.dueOn && !input.dueConfirmed) {
+        const [y, m, d] = code.dueOn.split('-');
+        throw new ProblemException('validation_failed', {
+          errors: [
+            { path: 'dueOn', message: `O código diz ${d!}/${m!}/${y!}. Compare com o papel e confirme a data certa.` },
+          ],
+        });
+      }
       const amount = code.amount ?? input.amount;
       if (amount === null) {
         throw new ProblemException('validation_failed', {
@@ -755,24 +770,24 @@ export class FinanceObligationsService {
       if (history.find((x) => x.kind !== 'undo' && !undone.has(x.id))?.id !== operation.id) {
         throw new ProblemException('finance.operation_not_last');
       }
-      const refusal = this.undoRefusal(auth, operation, o);
+      const brought = await tx.financeBoleto.findMany({
+        where: { operationId: operation.id },
+        select: { titleId: true, operationId: true },
+      });
+      const refusal = this.undoRefusal(auth, operation, o, brought);
       if (refusal) throw new ProblemException(refusal);
       const [was, became] = [photosOf(operation.before), photosOf(operation.after)];
+      const left = new Map(became.map((p) => [p.id, p]));
+      const touched = this.touchedBy(operation, brought);
       const before = photoOf(o);
 
       // 1. Os boletos que a mudança trouxe deixam de valer.
       const mine = [...o.boletos.values()].filter((b) => b.operationId === operation.id);
-      const kept = new Set(was.map((p) => p.id));
-      for (const b of mine) {
-        await this.end(tx, auth, b.id, 'undone', reason);
-        // O código que já estava na conta antes do boleto continua nela.
-        if (was.find((p) => p.id === b.titleId)?.code !== false) continue;
-        await this.titles.write(tx, b.titleId, { paymentCode: null, version: { increment: 1 } });
-      }
+      for (const b of mine) await this.end(tx, auth, b.id, 'undone', reason);
 
       // 2. Os valores voltam: a parcela que nasceu sai, a que saiu nasce de novo com o mesmo valor e a mesma data.
-      const [now] = await loadObligations(tx, [o.id], today());
-      const live = new Map(now!.rows.filter(isLive).map((r) => [r.id, r]));
+      const kept = new Set(was.map((p) => p.id));
+      const live = new Map(o.rows.filter(isLive).map((r) => [r.id, r]));
       const changes: Change[] = [];
       for (const p of became)
         if (!kept.has(p.id)) changes.push({ id: p.id, version: live.get(p.id)!.version, cancel: true });
@@ -791,25 +806,29 @@ export class FinanceObligationsService {
         changes.map((c) => ('from' in c ? { ...c, from: model } : c)),
         reason,
       );
+
+      // 3. O vencimento, o código e o boleto de antes, só nas parcelas em que esta mudança mexeu.
       for (const p of was) {
         const row = live.get(p.id);
-        if (!row || (row.dueOn ? dateOf(row.dueOn) : null) === p.dueOn) continue;
-        await this.titles.write(tx, p.id, {
-          dueOn: p.dueOn ? dateColumn(p.dueOn) : null,
-          version: { increment: 1 },
-        });
-      }
-
-      // 3. O boleto que tinha sido trocado ou tirado volta como um registro novo.
-      const revive =
-        operation.kind === 'replace' || operation.kind === 'remove'
-          ? await this.revivable(tx, operation, was, became)
-          : null;
-      if (revive) {
-        if (revive.paymentCode) {
-          await assertPaymentCodesFree(tx, auth.session.tenantId, [revive.paymentCode], [revive.titleId]);
+        if (!row || !touched.has(p.id)) continue;
+        // O boleto que valia antes volta como um registro novo, que continua da mudança que o trouxe.
+        const old =
+          p.boletoId && o.boletos.get(p.id)?.id !== p.boletoId
+            ? await tx.financeBoleto.findUniqueOrThrow({ where: { id: p.boletoId } })
+            : null;
+        const data: { dueOn?: Date | null; paymentCode?: string | null } = {};
+        if (left.get(p.id)?.dueOn !== p.dueOn) data.dueOn = p.dueOn ? dateColumn(p.dueOn) : null;
+        if (old) data.paymentCode = old.paymentCode;
+        // Nunca fica na conta o código de um boleto desfeito. O código que estava antes, sem boleto, a pessoa informa de novo.
+        else if (codeMark(row) !== p.code) data.paymentCode = null;
+        if (old?.paymentCode) {
+          await assertPaymentCodesFree(tx, auth.session.tenantId, [old.paymentCode], [p.id]);
         }
-        await this.titles.write(tx, revive.titleId, { paymentCode: revive.paymentCode, version: { increment: 1 } });
+        if (Object.keys(data).length > 0) await this.titles.write(tx, p.id, { ...data, version: { increment: 1 } });
+        if (old) {
+          const { id: _id, status: _s, endedAt: _a, endedBy: _b, endReason: _r, createdAt: _c, ...same } = old;
+          await tx.financeBoleto.create({ data: { ...same, createdBy: auth.user.id } });
+        }
       }
       const [after] = await loadObligations(tx, [o.id], today());
       const record = await this.record(tx, auth, after!, before, {
@@ -818,69 +837,56 @@ export class FinanceObligationsService {
         boletos: mine.length,
         undoesId: operation.id,
       });
-      if (revive) {
-        // Continua da mudança que o trouxe: desfazê-la depois também tira este.
-        const { id: _id, status: _s, endedAt: _a, endedBy: _b, endReason: _r, createdAt: _c, ...same } = revive;
-        await tx.financeBoleto.create({ data: { ...same, createdBy: auth.user.id } });
-      }
       await this.log(tx, auth, client, after!, 'finance.title_operation_undone', record, before, {
         undoes: operation.kind,
         reason,
       });
-      const [done] = await loadObligations(tx, [o.id], today());
-      return this.view(tx, auth, done!);
+      return this.view(tx, auth, after!);
     });
   }
 
-  /** O boleto que valia antes da troca ou da retirada. */
-  private async revivable(
-    tx: TenantTransactionClient,
-    operation: OperationRow,
-    was: readonly ParcelPhoto[],
-    became: readonly ParcelPhoto[],
-  ): Promise<BoletoRow | null> {
-    const titles = was
-      .filter((p) => p.boleto && (operation.kind === 'replace' || !became.find((x) => x.id === p.id)?.boleto))
-      .map((p) => p.id);
-    return tx.financeBoleto.findFirst({
-      where: {
-        titleId: { in: titles },
-        status: operation.kind === 'replace' ? 'replaced' : 'undone',
-        operationId: { not: operation.id },
-      },
-      orderBy: [{ endedAt: 'desc' }, { id: 'desc' }],
-    });
+  /** As parcelas em que a mudança mexeu: valor, vencimento, código ou boleto, e as que nasceram dela. */
+  private touchedBy(operation: OperationRow, boletos: readonly BroughtBoleto[]): ReadonlySet<string> {
+    const was = new Map(photosOf(operation.before).map((p) => [p.id, p]));
+    const brought = new Set(boletos.filter((b) => b.operationId === operation.id).map((b) => b.titleId));
+    return new Set(
+      photosOf(operation.after)
+        .filter((p) => {
+          const old = was.get(p.id);
+          return (
+            !old ||
+            old.amount !== p.amount ||
+            old.dueOn !== p.dueOn ||
+            old.code !== p.code ||
+            old.boletoId !== p.boletoId ||
+            brought.has(p.id)
+          );
+        })
+        .map((p) => p.id),
+    );
   }
 
   /** Por que esta mudança não se desfaz agora; nulo quando pode. */
-  private undoRefusal(auth: RequestAuth, operation: OperationRow, o: Obligation): ProblemCode | null {
+  private undoRefusal(
+    auth: RequestAuth,
+    operation: OperationRow,
+    o: Obligation,
+    boletos: readonly BroughtBoleto[],
+  ): ProblemCode | null {
     const became = photosOf(operation.after);
-    const was = new Map(photosOf(operation.before).map((p) => [p.id, p]));
-    const live = new Map(o.rows.filter(isLive).map((r) => [r.id, r]));
-    if (live.size !== became.length || became.some((p) => !live.has(p.id))) return 'finance.operation_not_last';
-    if (became.some((p) => cents(live.get(p.id)!.amount) !== moneyToCents(p.amount)))
-      return 'finance.operation_not_last';
-    const touched = became.filter((p) => {
-      const old = was.get(p.id);
-      const boleto = o.boletos.get(p.id);
-      return (
-        !old ||
-        old.amount !== p.amount ||
-        old.dueOn !== p.dueOn ||
-        old.boleto !== p.boleto ||
-        boleto?.operationId === operation.id
-      );
-    });
+    const now = new Map(photoOf(o).map((p) => [p.id, p]));
+    if (now.size !== became.length || became.some((p) => !now.has(p.id))) return 'finance.operation_not_last';
+    if (became.some((p) => now.get(p.id)!.amount !== p.amount)) return 'finance.operation_not_last';
+    const ids = this.touchedBy(operation, boletos);
+    const touched = became.filter((p) => ids.has(p.id));
     // A parcela que já estava paga antes da mudança continua como está; o pagamento novo trava.
-    if (touched.some((p) => cents(live.get(p.id)!.settledAmount) !== moneyToCents(p.settled)))
-      return 'finance.boleto_paid';
-    if (
-      this.needsApprover(
-        o,
-        touched.map((p) => p.id),
-      ) &&
-      !hasAt(auth.grants, o.plan.unitId, 'finance.approve')
-    ) {
+    if (touched.some((p) => now.get(p.id)!.settled !== p.settled)) return 'finance.boleto_paid';
+    // O código ou o boleto que a pessoa pôs depois não se perde num desfazer.
+    const brought = new Set(boletos.filter((b) => b.operationId === operation.id).map((b) => b.titleId));
+    const replaced = (p: ParcelPhoto) =>
+      now.get(p.id)!.code !== p.code || (brought.has(p.id) && o.boletos.get(p.id)?.operationId !== operation.id);
+    if (touched.some(replaced)) return 'finance.operation_not_last';
+    if (this.needsApprover(o, [...ids]) && !hasAt(auth.grants, o.plan.unitId, 'finance.approve')) {
       return 'access.forbidden';
     }
     return null;

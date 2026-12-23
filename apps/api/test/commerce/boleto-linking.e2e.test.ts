@@ -12,7 +12,7 @@ import {
   rowInput,
   SUPPLIER_CNPJ,
 } from '../support/boletos.js';
-import { createOwnerClient } from '../support/db.js';
+import { createAppClient, createOwnerClient } from '../support/db.js';
 import { chave } from '../support/patients.js';
 
 /**
@@ -680,6 +680,188 @@ describe('ADR-0071: boletos vinculados à nota (sl_test)', () => {
     });
   });
 
+  it('11b: cada desfazer devolve exatamente o boleto de antes, e nunca deixa na conta o código de um desfeito', async () => {
+    const undo = (id: string) => w.admin.post(`/finance/title-operations/${id}/undo`, { reason: 'Engano' }, chave());
+    const remove = async (noteId: string, at = 0) => {
+      const p = (await w.obligation(noteId)).parcels[at]!;
+      expectStatus(
+        await w.admin.post(
+          `/finance/boletos/${p.boleto!.id}/removal`,
+          { version: p.title.version, reason: 'Boleto errado' },
+          chave(),
+        ),
+        200,
+      );
+    };
+    const tail = (line: string) => line.slice(-6);
+    const [b1, b3] = [boletoLine(w.due(20), 90_000, freeDigits(1)), boletoLine(w.due(40), 90_000, freeDigits(3))];
+
+    // Vincular um, tirar, vincular outro: os dois desfazimentos voltam ao primeiro, com a data dele.
+    const single = await w.note(5001, '900.00');
+    await w.confirm(await w.save(await w.draft(single.id), { rows: [w.typed(b1)] }));
+    await remove(single.id);
+    await w.confirm(await w.save(await w.draft(single.id), { rows: [w.typed(b3)] }));
+    let o = await w.obligation(single.id);
+    expectStatus(await undo(o.operations[0]!.id), 200);
+    expectStatus(await undo(o.operations[1]!.id), 200);
+    o = await w.obligation(single.id);
+    expect(o.parcels).toMatchObject([
+      { title: { dueOn: w.due(20) }, boleto: { codeTail: tail(b1), status: 'active' } },
+    ]);
+
+    // Duas trocas em parcelas diferentes, desfeitas na ordem inversa: cada parcela recebe o seu de volta.
+    const pair = await w.note(5002, '1000.00');
+    const [p1, p2] = [boletoLine(w.due(20), 50_000, freeDigits(11)), boletoLine(w.due(50), 50_000, freeDigits(12))];
+    await w.confirm(await w.save(await w.draft(pair.id), { rows: [w.typed(p1), w.typed(p2)] }));
+    for (const [i, free] of [21, 22].entries()) {
+      const p = (await w.obligation(pair.id)).parcels[i]!;
+      const body = {
+        version: p.title.version,
+        dueOn: w.due(70 + i),
+        paymentCode: boletoLine(w.due(70 + i), 50_000, freeDigits(free)),
+        reason: 'Segunda via',
+      };
+      // A data diferente da do código para e pede a conferência.
+      const path = `/finance/boletos/${p.boleto!.id}/replacement`;
+      expectProblem(await w.admin.post(path, { ...body, dueOn: w.due(90) }, chave()), 400, 'validation_failed');
+      expectStatus(await w.admin.post(path, body, chave()), 200);
+    }
+    o = await w.obligation(pair.id);
+    expectStatus(await undo(o.operations[0]!.id), 200);
+    expectStatus(await undo(o.operations[1]!.id), 200);
+    o = await w.obligation(pair.id);
+    expect(o.parcels.map((p) => [p.title.dueOn, p.boleto?.codeTail])).toEqual([
+      [w.due(20), tail(p1)],
+      [w.due(50), tail(p2)],
+    ]);
+
+    // A conta com código próprio, dividida pelo documento: ao desfazer, não fica com o código de uma parcela.
+    const coded = await w.note(5003, '900.00', { reviewed: false });
+    const patch = (id: string, body: object) => w.admin.patch(`/finance/titles/${id}`, body);
+    expectStatus(
+      await patch(coded.id, {
+        version: coded.version,
+        paymentCode: boletoLine(w.due(15), 90_000, freeDigits(31)),
+      }),
+      200,
+    );
+    const parcels = [1, 2, 3].map((n) => ({
+      dueOn: w.due(30 * n),
+      amount: '300.00',
+      paymentCode: boletoLine(w.due(30 * n), 30_000, freeDigits(40 + n)),
+    }));
+    const titles = [{ titleId: coded.id, version: (await w.title(coded.id)).version, parcels }];
+    expectStatus(await w.admin.post('/finance/titles/link-document', { titles, documentNumber: null }, chave()), 200);
+    o = await w.obligation(coded.id);
+    expect(o.parcels).toHaveLength(3);
+    expectStatus(await undo(o.operations[0]!.id), 200);
+    const back = await w.title(coded.id);
+    expect(back).toMatchObject({ amount: '900.00', paymentCode: null });
+
+    // O código digitado depois de parcelar não some num desfazer: ele trava.
+    const manual = await w.note(5004, '900.00');
+    const { version } = await w.title(manual.id);
+    expectStatus(
+      await w.admin.post(
+        `/finance/titles/${manual.id}/schedule`,
+        {
+          versions: [{ titleId: manual.id, version }],
+          parcels: parcels.map(({ dueOn, amount }) => ({ dueOn, amount })),
+        },
+        chave(),
+      ),
+      200,
+    );
+    o = await w.obligation(manual.id);
+    expect(o.operations[0]!.canUndo).toBe(true);
+    const first = o.parcels[0]!.title;
+    const typed = boletoLine(w.due(30), 30_000, freeDigits(51));
+    expectStatus(await patch(first.id, { version: first.version, paymentCode: typed }), 200);
+    expect((await w.obligation(manual.id)).operations[0]!.canUndo).toBe(false);
+    expectProblem(await undo(o.operations[0]!.id), 409, 'finance.operation_not_last');
+    expect((await w.title(first.id)).paymentCode).toBe(typed);
+  });
+
+  it('11c: as outras telas não passam por cima do boleto: nem o código da conta aprovada, nem o valor da conta a conferir', async () => {
+    const { browser: writer } = await createUser(
+      w.t,
+      w.admin,
+      {
+        memberships: [
+          {
+            roleId: await (async () => {
+              const role = await w.admin.post('/roles', {
+                name: 'Lança sem aprovar',
+                scope: 'unit',
+                permissions: ['finance.read', 'finance.write'],
+              });
+              expectStatus(role, 201);
+              return (role.body as { id: string }).id;
+            })(),
+            unitId: w.unit,
+          },
+        ],
+      },
+      { login: true },
+    );
+    const approved = await w.note(5101, '900.00');
+    await w.confirm(
+      await w.save(await w.draft(approved.id), { rows: [w.typed(boletoLine(w.due(20), 90_000, freeDigits(1)))] }),
+    );
+    expectStatus(await w.approve(approved.id), 200);
+    const { version } = await w.title(approved.id);
+    const other = boletoLine(w.due(25), 90_000, freeDigits(2));
+    for (const paymentCode of [other, null]) {
+      expectProblem(
+        await writer!.patch(`/finance/titles/${approved.id}`, { version, paymentCode }),
+        403,
+        'access.forbidden',
+      );
+    }
+    const parcels = [{ dueOn: w.due(25), amount: '900.00', paymentCode: other }];
+    expectProblem(
+      await writer!.post(
+        '/finance/titles/link-document',
+        { titles: [{ titleId: approved.id, version, parcels }], documentNumber: null },
+        chave(),
+      ),
+      403,
+      'access.forbidden',
+    );
+    expect((await w.obligation(approved.id)).parcels[0]).toMatchObject({ boleto: { status: 'active' } });
+
+    // A conta a conferir ainda muda de valor: o boleto do valor antigo deixa de valer, e o razão continua certo.
+    const reviewing = await w.note(5102, '900.00', { reviewed: false });
+    await w.confirm(
+      await w.save(await w.draft(reviewing.id), { rows: [w.typed(boletoLine(w.due(20), 90_000, freeDigits(3)))] }),
+    );
+    const now = await w.title(reviewing.id);
+    expectStatus(
+      await w.admin.patch(`/finance/titles/${reviewing.id}`, { version: now.version, amount: '890.00' }),
+      200,
+    );
+    const o = await w.obligation(reviewing.id);
+    expect(o.parcels[0]).toMatchObject({ title: { amount: '890.00' }, boleto: null });
+    expect(o.endedBoletos).toMatchObject([{ status: 'undone', ended: { reason: 'O valor da conta mudou' } }]);
+
+    // A função do banco faz uma coisa por vez: pedir nova aprovação não abre caminho para mudar o valor.
+    const app = createAppClient(1);
+    const { id: userId } = await w.inT((tx) => tx.user.findFirstOrThrow({ select: { id: true } }));
+    const call = (change: object) =>
+      app.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('app.tenant_id', ${w.net.tenantId}, true), set_config('app.user_id', ${userId}, true)`;
+        await tx.$queryRaw`SELECT finance_title_reschedule(${approved.id}::uuid, ${JSON.stringify([change])}::jsonb, 'Teste')::text[]`;
+      });
+    for (const change of [
+      { id: approved.id, version, reapprove: true, amount: '1.00' },
+      { id: approved.id, version, reapprove: true, cancel: true },
+      { from: approved.id, reapprove: true, amount: '1.00', dueOn: null, code: null },
+      { id: approved.id, version },
+    ])
+      await expect(call(change)).rejects.toThrow(/finance_schedule_locked/);
+    await app.$disconnect();
+  });
+
   it('12: quem não lança na unidade não vê nem vincula, e a lista e os filtros continuam certos', async () => {
     const note = await w.note(4521, '3164.80');
     const draft = await w.addFile((await w.draft()).id, w.pdf(three()));
@@ -705,6 +887,14 @@ describe('ADR-0071: boletos vinculados à nota (sl_test)', () => {
       'resource.not_found',
     );
     expectProblem(await w.confirmRaw(draft, chave(), outsider!), 404, 'resource.not_found');
+    // A conferência de uma unidade não aponta para a conta de outra: o número e o fornecedor não aparecem do outro lado.
+    const own = await outsider!.post('/finance/boleto-drafts', { unitId: elsewhere, targetId: null }, chave());
+    expectStatus(own, 201);
+    const { id: ownId, version: ownVersion } = own.body as { id: string; version: number };
+    const point = (b: typeof outsider) =>
+      b!.put(`/finance/boleto-drafts/${ownId}`, { version: ownVersion, targetId: note.id, rows: [], targets: [] });
+    expectProblem(await point(outsider), 404, 'resource.not_found');
+    expectProblem(await point(w.admin), 400, 'validation_failed');
     expectProblem(await outsider!.get(`/finance/titles/${note.id}/obligation`), 404, 'resource.not_found');
     expectProblem(
       await outsider!.post(

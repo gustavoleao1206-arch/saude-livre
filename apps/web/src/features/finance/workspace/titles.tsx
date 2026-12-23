@@ -1,6 +1,6 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronDown, FileUp, PencilLine, ReceiptText, WalletCards } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { ChevronDown, FileUp, Link2, PencilLine, ReceiptText, WalletCards } from "lucide-react";
 import { toast } from "sonner";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Modal, optionsFor, useCommerce, useDebounced, useLoad } from "@/features/sales/shared";
+import { BoletoLinkDialog } from "../boletos/link-dialog";
+import { ObligationParcels, OpenBoletoDrafts } from "../boletos/obligation";
+import { useBoletoLinking } from "../boletos/rollout";
 import { groupingIssue } from "../calculations";
 import { useDocumentReadingStatus } from "../document-reader";
 import { DocumentTitleDialog } from "../documents/flow";
@@ -115,6 +118,9 @@ function Titles({ direction, title }: { direction: C.FinanceTitleDirection; titl
   const [batch, setBatch] = useState<C.FinanceTitleListItem[]>([]);
   const [dialog, setDialog] = useState<"new" | "settled" | "batch" | null>(null);
   const [task, setTask] = useState<TitleTask | null>(null);
+  /** Muda quando uma janela fecha: a conferência de boletos pode ter ficado guardada. */
+  const [closed, setClosed] = useState(0);
+  const linking = useBoletoLinking(session.activeUnitId) && payable;
 
   // ?conferencia=pendente e ?recurringId= já eram atalhos de outras telas: continuam valendo.
   const recurringId = validId(params.get("recurringId"));
@@ -196,6 +202,7 @@ function Titles({ direction, title }: { direction: C.FinanceTitleDirection; titl
   const refresh = () => {
     list.reload();
     summary.reload();
+    setClosed((n) => n + 1);
   };
   const finished = (message: string) => {
     setDialog(null);
@@ -252,6 +259,9 @@ function Titles({ direction, title }: { direction: C.FinanceTitleDirection; titl
   const canWrite = canAt(session.activeUnitId, "finance.write");
   const today = summary.data?.today ?? "";
   const data = summary.data;
+  // (ADR-0071) Uma compra em três parcelas é uma conta só: o quadro diz as duas contagens, e as linhas são parcelas.
+  const split = linking && !!data && data.accounts !== data.open.count;
+  const noun: readonly [string, string] = split ? ["parcela", "parcelas"] : ["conta", "contas"];
   const opened = validId(params.get("conta"));
   const issue = selected.length ? groupingIssue(selected) : null;
 
@@ -261,7 +271,9 @@ function Titles({ direction, title }: { direction: C.FinanceTitleDirection; titl
       scoped
       description={
         data
-          ? plural(data.open.count, "conta em aberto", "contas em aberto")
+          ? split
+            ? `${plural(data.accounts, "conta", "contas")} em aberto, em ${plural(data.open.count, "parcela", "parcelas")}`
+            : plural(data.open.count, "conta em aberto", "contas em aberto")
           : payable
             ? "O que a clínica tem a pagar"
             : "O que a clínica tem a receber"
@@ -274,6 +286,7 @@ function Titles({ direction, title }: { direction: C.FinanceTitleDirection; titl
             onManual={() => setDialog("new")}
             onSettled={() => setDialog("settled")}
             onDone={finished}
+            onChange={refresh}
           />
         ) : (
           <NewIncome ready={!!options.data} onManual={() => setDialog("new")} onSettled={() => setDialog("settled")} />
@@ -289,7 +302,7 @@ function Titles({ direction, title }: { direction: C.FinanceTitleDirection; titl
             key,
             label: C.FINANCE_DUE_WINDOW_LABELS[key],
             value: data ? <Money value={data.due[key].amount} /> : <span className="text-muted-foreground">…</span>,
-            hint: data ? plural(data.due[key].count, "conta", "contas") : "\u00a0",
+            hint: data ? plural(data.due[key].count, ...noun) : "\u00a0",
             tone:
               !data || !data.due[key].count
                 ? "neutral"
@@ -329,6 +342,14 @@ function Titles({ direction, title }: { direction: C.FinanceTitleDirection; titl
               ),
           )}
         </div>
+      )}
+      {linking && canWrite && (
+        <OpenBoletoDrafts
+          unitId={session.activeUnitId!}
+          options={options.data}
+          refreshKey={closed}
+          onChange={refresh}
+        />
       )}
       <div className="space-y-2">
         <Toolbar>
@@ -455,7 +476,7 @@ function Titles({ direction, title }: { direction: C.FinanceTitleDirection; titl
         )}
         <ListFooter
           list={list}
-          noun={["conta", "contas"]}
+          noun={noun}
           filtered={applied.length > 0 || !!search.trim()}
           onClear={clear}
           empty={{
@@ -616,7 +637,10 @@ function TitleRow({
             ? ["postReview", "Conferir"]
             : [null, "Abrir"];
   const name = `${t.counterparty.name}, ${t.description}`;
-  return (
+  const expandable = useBoletoLinking(t.unitId) && payable && t.installments > 1;
+  const [expanded, setExpanded] = useState(false);
+  const parcelsId = useId();
+  const row = (
     <Row data-open={open} data-selected={selected}>
       {checkbox && (
         <Cell kind="check">
@@ -663,6 +687,19 @@ function TitleRow({
         <span className="block text-xs break-words text-muted-foreground">
           {[t.description, details].filter(Boolean).join(" · ")}
         </span>
+        {expandable && (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={expanded ? parcelsId : undefined}
+            onClick={() => setExpanded((on) => !on)}
+            className="inline-flex min-h-6 items-center gap-1 text-xs text-link outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {expanded ? "Fechar" : "Ver"} as {t.installments} parcelas
+            <span className="sr-only"> de {t.counterparty.name}</span>
+            <ChevronDown aria-hidden="true" className={cn("size-3.5", expanded && "rotate-180")} />
+          </button>
+        )}
       </Cell>
       <Cell kind="money" lead className="font-semibold">
         {["settled", "cancelled"].includes(t.status) ? (
@@ -696,6 +733,17 @@ function TitleRow({
       </Cell>
     </Row>
   );
+  if (!expanded) return row;
+  return (
+    <>
+      {row}
+      <Row id={parcelsId}>
+        <Cell kind="wide" colSpan={checkbox ? 6 : 5}>
+          <ObligationParcels titleId={t.id} />
+        </Cell>
+      </Row>
+    </>
+  );
 }
 
 /** "Ler documento" à vista e as outras formas no mesmo botão. Soltar um arquivo na página também começa a leitura. */
@@ -704,19 +752,25 @@ function NewExpense({
   onManual,
   onSettled,
   onDone,
+  onChange,
 }: {
   options?: Parameters<typeof DocumentTitleDialog>[0]["options"];
   onManual: () => void;
   onSettled: () => void;
   onDone: (message: string) => void;
+  /** Boletos vinculados ou uma conferência guardada: a lista e o resumo recarregam. */
+  onChange: () => void;
 }) {
   const status = useDocumentReadingStatus();
+  const { session } = useCommerce();
+  const linking = useBoletoLinking(session.activeUnitId);
+  const [boletos, setBoletos] = useState<{ files?: File[] } | null>(null);
   const [reading, setReading] = useState<{ file?: File } | null>(null);
   const [over, setOver] = useState(false);
   const busy = useRef(false);
   useEffect(() => {
-    busy.current = !!reading;
-  }, [reading]);
+    busy.current = !!reading || !!boletos;
+  }, [reading, boletos]);
   useEffect(() => {
     // Sem isto, o arquivo solto fora de uma área própria abriria no lugar do sistema e a pessoa perderia o que digitou.
     const loose = (e: DragEvent) =>
@@ -737,8 +791,11 @@ function NewExpense({
       setOver(false);
       if (!loose(e)) return;
       e.preventDefault();
-      const file = e.dataTransfer?.files[0];
-      if (file && free()) setReading({ file });
+      const files = [...(e.dataTransfer?.files ?? [])];
+      if (!files[0] || !free()) return;
+      // Vários arquivos de uma vez só fazem sentido como boletos; um só passa pela leitura, que descobre o que ele é.
+      if (linking && files.length > 1) setBoletos({ files });
+      else setReading({ file: files[0] });
     };
     window.addEventListener("dragover", drag);
     window.addEventListener("dragleave", leave);
@@ -748,7 +805,7 @@ function NewExpense({
       window.removeEventListener("dragleave", leave);
       window.removeEventListener("drop", drop);
     };
-  }, []);
+  }, [linking]);
   return (
     <>
       <div className="flex">
@@ -770,6 +827,14 @@ function NewExpense({
               text="PDF, foto ou XML: os campos vêm preenchidos"
               onSelect={() => setReading({})}
             />
+            {linking && (
+              <MenuOption
+                icon={Link2}
+                title="Vincular boletos"
+                text="A nota já está aqui: os boletos só dividem o saldo dela"
+                onSelect={() => setBoletos({})}
+              />
+            )}
             <MenuOption
               icon={PencilLine}
               title="Preencher manualmente"
@@ -798,11 +863,26 @@ function NewExpense({
           options={options}
           status={status}
           initialFile={reading.file}
-          onClose={() => setReading(null)}
+          onClose={() => {
+            setReading(null);
+            if (linking) onChange();
+          }}
           onDone={(message) => {
             setReading(null);
             onDone(message);
           }}
+        />
+      )}
+      {boletos && options && (
+        <BoletoLinkDialog
+          unitId={session.activeUnitId!}
+          options={options}
+          initialFiles={boletos.files}
+          onClose={() => {
+            setBoletos(null);
+            onChange();
+          }}
+          onChange={onChange}
         />
       )}
     </>

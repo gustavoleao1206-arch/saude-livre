@@ -40,6 +40,7 @@ import { type Comercial, idsComerciais } from '../support/commerce.js';
 import { postStock } from '../support/stock.js';
 import type { Suprimentos } from '../support/supplies.js';
 import { idsSanitarios, PDF_SINTETICO, type Sanitario } from '../support/sanitary-api.js';
+import { boletoLine, freeDigits } from '../support/boletos.js';
 import { boletoBarcode, syntheticPdf } from '../support/documents.js';
 import type { InsumosSemeados } from '../support/consumables.js';
 import { formularioDaConferencia } from '../support/receipt-drafts.js';
@@ -13640,7 +13641,12 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       'post',
       (id) => `/finance/boletos/${id}/replacement`,
       (vic) => vic.comercial.boletoId,
-      () => ({ version: 1, reason: ISOLAMENTO, paymentCode: null, amount: '80.00', dueOn: '2027-01-15' }),
+      () => ({
+        version: 1,
+        reason: ISOLAMENTO,
+        paymentCode: boletoLine('2027-01-15', 8_000, freeDigits(770_001)),
+        dueOn: '2027-01-15',
+      }),
     ),
     contencao: na(SEM_ALVO),
   },

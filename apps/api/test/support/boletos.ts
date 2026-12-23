@@ -363,6 +363,7 @@ export function rowInput(row: BoletoDraftRow): BoletoDraftRowInput {
     differenceReason: row.differenceReason,
     targetId: row.targetId,
     excluded: row.excluded,
+    rejectedIds: row.rejectedIds,
     acknowledged: row.acknowledged,
   };
 }
