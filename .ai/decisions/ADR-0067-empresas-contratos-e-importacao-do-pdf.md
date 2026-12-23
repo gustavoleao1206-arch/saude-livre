@@ -43,6 +43,10 @@ unidade só e nenhum documento. No contrato ativo nada muda, nem por aditivo. Pa
     arquivo vai em cabeçalho, nunca na URL. Log e auditoria levam só metadados.
 15. **O PDF aparece na tela com o `pdfjs-dist` 6.5.438** (Mozilla, Apache-2.0, publicado em 01/11/2026). O leitor do navegador não destaca o trecho e não abre
     no celular. O arquivo do programa é servido pelo próprio site; a política de segurança da página (CSP) não muda.
+16. **O limite do corpo no site subiu de 10 MB para 16 MB** (`experimental.proxyClientMaxBodySize`). Acima do limite, o Next corta o arquivo sem avisar, e um
+    contrato de 12 MB chegaria pela metade. Quem recusa continua sendo a API, em 15 MB. Vale para qualquer pedido que passa pelo proxy: o custo é até 6 MB a mais
+    de memória por envio simultâneo.
+17. **Escolha recusada em definitivo não segura a fila.** Na conferência, cada campo é gravado sozinho. Se o servidor recusa um valor, a tela avisa e grava o resto.
 
 ## 3. O que a importação não faz
 
