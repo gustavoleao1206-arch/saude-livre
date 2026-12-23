@@ -2,7 +2,17 @@
 
 _Atualizado em 23/12/2026 pelo Claude._
 
-## Na `develop` em 23/12/2026: dois avisos novos no sino (ADR-0025, contratos 0.92.0)
+## No ar desde 23/12/2026, 12h24: sexo pelo primeiro nome, dois avisos e as telas da Serraria (contratos 0.92.0)
+
+- **Publicação 154** (`producao` bae9dc47, `main` 84072310), com o backup e o OK do proprietário. A migração `20261224110000` entrou na subida. Conferido sem login: a entrada
+  responde, as telas internas pedem a entrada e as rotas novas recusam quem não entrou.
+- **Central de Vacinação e a tela nova do Envio ao DATASUS estão ligadas só na Serraria** (`VACCINATION_CENTER_UNITS` e `OFFICIAL_RECORDS_REDESIGN_UNITS`), com o OK do
+  proprietário, no mesmo reinício. A Ponta Verde só com novo OK.
+- **O envio à RNDS continua desligado** (`RNDS_PROVIDER` sem valor): nada é transmitido.
+- **Conferência dos dois pedidos em 23/12/2026:** relidos item a item contra o código. As duas telas passaram juntas no navegador, com todas as chaves da Serraria ligadas (31 testes,
+  Chrome, API fictícia); o que usa a ficha anterior de paciente passou à parte. Faltam dois pontos do DATASUS, em construção na T-0109: a substituição oficial na correção de uma dose já aceita e o aviso de prazo no sino.
+
+## Dois avisos novos no sino (ADR-0025, contratos 0.92.0)
 
 Construídos em 29/11 e parados numa branch, porque a tela era de outra frente. Trazidos para a versão atual na revisão pedida pelo proprietário.
 
@@ -13,7 +23,7 @@ Construídos em 29/11 e parados numa branch, porque a tela era de outra frente. 
 - **Acessibilidade:** cada campo de prazo tem o próprio nome (antes, dois teriam o mesmo).
 - **Migração** `20261224110000_m14c_avisos_titulo_e_compra`: só amplia três listas aceitas pelo banco. Nenhuma linha muda.
 
-## Na `develop` em 23/12/2026: o sexo que falta, preenchido pelo primeiro nome (ADR-0069, contratos 0.91.0, T-0106)
+## O sexo que falta, preenchido pelo primeiro nome (ADR-0069, contratos 0.91.0, T-0106)
 
 Pedido do proprietário de 18/12/2026, que tinha ficado parado com a CI vermelha. A importação do sistema antigo não trouxe o sexo, e cerca
 de 2.300 cadastros ficaram com a pendência "Paciente sem o sexo informado".
@@ -28,7 +38,7 @@ de 2.300 cadastros ficaram com a pendência "Paciente sem o sexo informado".
 ## No ar desde 23/12/2026, 10h00: DATASUS, Empresas e contratos e Central de Vacinação, desligados (contratos 0.90.0)
 
 - **Empresas e contratos está ligado na Serraria** desde 23/12/2026, 10h19 (`COMPANIES_REDESIGN_UNITS`, reinício 153), com o OK do proprietário, e conferido no login dele sem
-  gravar. DATASUS e Central continuam desligados nas duas unidades.
+  gravar. DATASUS e Central entraram desligados e foram ligados na Serraria às 12h24 (publicação 154).
 - **O que entrou:** Envio ao DATASUS (T-0103), Empresas e contratos (T-0104) e Central de Vacinação (T-0105), nesta ordem, com o OK do proprietário de 23/12/2026.
   Ligar cada um é outro OK.
 - **No ar desde 23/12/2026, 10h00** (publicação 152, `producao` d0d6a393, `main` 321dd316), com o backup e o OK do proprietário. As quatro migrações entraram na subida.
@@ -58,7 +68,7 @@ de 2.300 cadastros ficaram com a pendência "Paciente sem o sexo informado".
 - **Migração** `20261224100000_m08_central_de_vacinacao`: quatro colunas vazias, quatro tabelas novas e cinco funções do banco atualizadas e duas restrições ampliadas. Nenhuma linha existente muda. A publicação
   exige o backup do proprietário.
 - **Desligada por padrão.** `VACCINATION_CENTER_UNITS` liga por unidade. Como ligar, conferir e voltar: `docs/central-vacinacao/README.md`.
-- **Situação:** no ar desde 23/12/2026 (publicação 152), desligada. Parecer e dez cenários em `.ai/reports/T-0105-review.md` e `docs/central-vacinacao/CENARIOS.md`.
+- **Situação:** no ar desde 23/12/2026 (publicação 152), ligada só na Serraria desde as 12h24 (publicação 154). Parecer e dez cenários em `.ai/reports/T-0105-review.md` e `docs/central-vacinacao/CENARIOS.md`.
 
 ## Empresas e contratos, com importação do contrato em PDF (23/12/2026, contratos 0.89.0, ADR-0067, T-0104)
 
@@ -92,7 +102,7 @@ de 2.300 cadastros ficaram com a pendência "Paciente sem o sexo informado".
 - **Desligado por padrão**, com duas chaves: `OFFICIAL_RECORDS_REDESIGN_UNITS` (tela) e `RNDS_PROVIDER` (envio). Como ligar, conferir e voltar:
   `docs/envio-datasus/ATIVACAO.md`.
 - **Não homologado.** Nada foi enviado à RNDS. Faltam a credencial de cada unidade, a homologação e as decisões de `docs/envio-datasus/PENDENCIAS.md`.
-- **Situação:** no ar desde 23/12/2026 (publicação 152), desligado. Parecer e testes em `.ai/reports/T-0103-review.md`.
+- **Situação:** no ar desde 23/12/2026 (publicação 152). Tela ligada só na Serraria desde as 12h24 (publicação 154); envio desligado. Parecer e testes em `.ai/reports/T-0103-review.md`.
 
 ## Cadastro de pacientes e Termo do Pacote preenchido pela contratação (22/12/2026, contratos 0.87.0, ADR-0065, T-0102)
 
