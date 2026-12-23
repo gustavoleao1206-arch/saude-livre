@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarPlus, Syringe } from "lucide-react";
 import * as C from "@sl/contracts";
 import { toast } from "sonner";
@@ -18,8 +18,6 @@ import {
   shortDate,
   Toolbar,
 } from "@/features/finance/workspace/ui";
-import { useList } from "@/features/finance/workspace/use-list";
-import { useDebounced } from "@/features/purchases/shared";
 import { problemMessage } from "@/lib/api/problem";
 import { DosePanel } from "./dose-panel";
 import { ForecastDialog, type ForecastTarget } from "./forecast-dialog";
@@ -40,13 +38,13 @@ import {
   useVaccineOptions,
 } from "./shared";
 import { scheduleHref } from "./links";
+import { useCountedList } from "./lists";
 import { SwitchUnit } from "./switch-unit";
 import { CenterCell, CenterRow, CenterTable, CountTabs, ListState, RowMenu } from "./table";
-import { oneOf, useCenterScope, useCenterUrl, useRemembered, validDate, validId, zoneOf } from "./url";
+import { oneOf, useCenterScope, useCenterUrl, useSearch, validDate, validId, zoneOf } from "./url";
 
 const PERIODS = C.VACCINATION_QUEUE_PERIODS;
 type QueueItem = C.VaccinationDose & { id: string };
-type Meta = Pick<C.VaccinationQueuePage, "today" | "counts" | "elsewhere">;
 
 /**
  * A fila de doses contratadas ainda não aplicadas. A mesma lista serve a Sala (hoje) e as Doses pendentes (sem horário, em
@@ -57,8 +55,7 @@ export function RoomView({ pending = false }: { pending?: boolean }) {
   const scope = useCenterScope();
   const { params, update } = useCenterUrl();
   const summary = useSummary();
-  const [typed, setTyped] = useRemembered(pending ? "central-pendentes" : "central-sala");
-  const search = useDebounced(typed.trim(), 350);
+  const { typed, setTyped, search } = useSearch(pending ? "pendentes" : "sala");
   const canApply = can("applications.write");
   const canSell = can("sales.read");
 
@@ -79,30 +76,33 @@ export function RoomView({ pending = false }: { pending?: boolean }) {
   // Quem não aplica chega pelo atalho à linha da dose, e não à conferência.
   const only = linked && !canApply ? linked : null;
 
-  const [meta, setMeta] = useState<Meta>();
-  const loader = useCallback(
-    async (cursor?: string) => {
-      const page = await api.queue({
-        unitId: scope.unitId,
-        status,
-        period,
-        from: range ? from : null,
-        to: range ? to : null,
-        focus,
-        search,
-        entitlementId: only,
-        vaccineId,
-        lot,
-        origin,
-        payment,
-        cursor: cursor ?? null,
-      });
-      if (!cursor) setMeta({ today: page.today, counts: page.counts, elsewhere: page.elsewhere });
-      return { items: page.items.map((i): QueueItem => ({ ...i, id: i.entitlementId })), nextCursor: page.nextCursor };
-    },
-    [api, scope.unitId, status, period, range, from, to, focus, search, only, vaccineId, lot, origin, payment],
+  const { list, meta, fresh } = useCountedList(
+    useCallback(
+      async (cursor?: string) => {
+        const page = await api.queue({
+          unitId: scope.unitId,
+          status,
+          period,
+          from: range ? from : null,
+          to: range ? to : null,
+          focus,
+          search,
+          entitlementId: only,
+          vaccineId,
+          lot,
+          origin,
+          payment,
+          cursor: cursor ?? null,
+        });
+        return {
+          items: page.items.map((i): QueueItem => ({ ...i, id: i.entitlementId })),
+          nextCursor: page.nextCursor,
+          meta: page,
+        };
+      },
+      [api, scope.unitId, status, period, range, from, to, focus, search, only, vaccineId, lot, origin, payment],
+    ),
   );
-  const list = useList(loader);
   const seen = useMemo(() => list.items.map((i) => i.vaccine), [list.items]);
   const vaccines = useVaccineOptions(seen);
   const today = meta?.today ?? C.localDateTimeOf(new Date(), scope.timezone).date;
@@ -184,7 +184,7 @@ export function RoomView({ pending = false }: { pending?: boolean }) {
       subtitle={longDay(today)}
       action={
         canApply && !scope.all ? (
-          <NextPatient waiting={summary.data?.indicators.waiting ?? 0} />
+          <NextPatient key={session.activeUnitId} waiting={summary.data?.indicators.waiting} />
         ) : can("appointments.manage") ? (
           <Button asChild>
             <Link href="/agendamentos/novo">
@@ -337,9 +337,15 @@ export function RoomView({ pending = false }: { pending?: boolean }) {
           }}
         />
       </Panel>
-      {!!meta?.elsewhere.length && (
+      {fresh?.elsewhereLimited && (
+        <Note tone="warning">
+          Você chegou ao limite de buscas desta hora, e as outras unidades não foram procuradas. A fila desta unidade
+          está completa. Para as outras, troque a unidade ou busque de novo mais tarde.
+        </Note>
+      )}
+      {!!fresh?.elsewhere.length && (
         <Elsewhere
-          items={meta.elsewhere}
+          items={fresh.elsewhere}
           today={today}
           onHere={canApply && !scope.all ? (id) => update({ entitlementId: id }) : undefined}
           onThere={canApply ? (entitlementId, unit) => setMoving({ entitlementId, unit }) : undefined}
@@ -374,19 +380,29 @@ export function RoomView({ pending = false }: { pending?: boolean }) {
   );
 }
 
-/** A ação principal da sala: abre a conferência de quem está esperando há mais tempo. Nada é registrado ao abrir. */
-function NextPatient({ waiting }: { waiting: number }) {
+/**
+ * A ação principal da sala: abre a conferência de quem está esperando há mais tempo. Nada é registrado ao abrir. Sem o
+ * número (carregando, ou com falha), o botão continua valendo: não saber não é o mesmo que ninguém esperar.
+ */
+function NextPatient({ waiting }: { waiting: number | undefined }) {
   const { api, session } = useCenter();
   const { update } = useCenterUrl();
   const [busy, setBusy] = useState(false);
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => void (here.current = false);
+  }, []);
   return (
     <Button
       loading={busy}
-      disabled={!waiting}
+      disabled={waiting === 0}
       onClick={async () => {
         setBusy(true);
         try {
           const page = await api.queue({ unitId: session.activeUnitId, period: "all", focus: "waiting", limit: 1 });
+          // Enquanto a resposta vinha, a pessoa saiu da sala ou já abriu outra dose: a conferência aberta não muda sozinha.
+          if (!here.current || new URLSearchParams(window.location.search).has("entitlementId")) return;
           const first = page.items[0];
           if (first) update({ entitlementId: first.entitlementId });
           else toast.info("Ninguém está aguardando agora.");
@@ -398,7 +414,7 @@ function NextPatient({ waiting }: { waiting: number }) {
       }}
     >
       <Syringe aria-hidden="true" />
-      {waiting ? "Atender próximo" : "Ninguém aguardando"}
+      {waiting === 0 ? "Ninguém aguardando" : "Atender próximo"}
     </Button>
   );
 }

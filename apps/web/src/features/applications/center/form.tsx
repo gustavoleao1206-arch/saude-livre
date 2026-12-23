@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Field, Modal, selectClass } from "../shared";
 import { problemFieldErrors, problemMessage } from "@/lib/api/problem";
+import { LeaveQuestion, useLeaveGuard } from "./guard";
 import { isUncertain, useAttempt } from "./shared";
 
 /**
@@ -225,7 +226,10 @@ export function RadioCards<T extends string>({
   );
 }
 
-/** Um formulário numa janela: título, erro no alto, ações no pé. Não fecha enquanto grava. */
+/**
+ * Um formulário numa janela: título, erro no alto, ações no pé. Não fecha enquanto grava, e pergunta antes de descartar o
+ * que foi preenchido.
+ */
 export function FormDialog({
   title,
   description,
@@ -249,12 +253,21 @@ export function FormDialog({
   onClose: () => void;
   children: ReactNode;
 }) {
+  const [touched, setTouched] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const close = () => {
+    if (saving.busy) return;
+    if (touched) setLeaving(true);
+    else onClose();
+  };
+  useLeaveGuard(touched, close);
   return (
-    <Modal title={title} description={description} wide={wide} onClose={() => !saving.busy && onClose()}>
+    <Modal title={title} description={description} wide={wide} onClose={close}>
       <form
         method="post"
         autoComplete="off"
         className="min-w-0 space-y-4"
+        onChange={() => setTouched(true)}
         onSubmit={(e) => {
           e.preventDefault();
           // Um formulário aberto por cima de outro não envia o de baixo.
@@ -267,7 +280,7 @@ export function FormDialog({
           {children}
         </fieldset>
         <div className="flex flex-wrap gap-3">
-          <Button type="button" variant="outline" disabled={saving.busy} onClick={onClose}>
+          <Button type="button" variant="outline" disabled={saving.busy} onClick={close}>
             Cancelar
           </Button>
           <Button
@@ -280,6 +293,20 @@ export function FormDialog({
           </Button>
         </div>
       </form>
+      {leaving && (
+        <LeaveQuestion
+          title={saving.uncertain ? "Fechar sem saber se gravou?" : "Fechar sem gravar?"}
+          description={
+            saving.uncertain
+              ? "A resposta do envio não chegou, e pode ter sido gravado. Confira na lista antes de registrar de novo."
+              : "O que foi preenchido não fica guardado."
+          }
+          stay="Continuar preenchendo"
+          leave={saving.uncertain ? "Fechar e conferir" : "Fechar sem gravar"}
+          onStay={() => setLeaving(false)}
+          onLeave={onClose}
+        />
+      )}
     </Modal>
   );
 }

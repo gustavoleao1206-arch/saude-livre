@@ -23,7 +23,8 @@ export function OverviewView() {
   const clinical = can("applications.read") || can("applications.write");
   const attention: {
     key: string;
-    n: number;
+    /** Nulo: quem está vendo não tem acesso a este número, e a linha não aparece. */
+    n: number | null;
     text: string;
     tone: Tone;
     view: CenterView;
@@ -56,7 +57,7 @@ export function OverviewView() {
         },
         {
           key: "followup",
-          n: d.reactionsToFollowUp ?? 0,
+          n: d.reactionsToFollowUp,
           text: "reações com contato para hoje ou atrasado",
           tone: "danger",
           view: "reacoes",
@@ -64,6 +65,7 @@ export function OverviewView() {
         },
       ]
     : [];
+  const shown = attention.flatMap(({ n, ...a }) => (n === null ? [] : [{ ...a, n }]));
   return (
     <CenterFrame
       view="visao"
@@ -92,7 +94,7 @@ export function OverviewView() {
           <div className="grid items-start gap-4 @4xl:grid-cols-2">
             <Panel title="Pede atenção">
               <ul className="divide-y">
-                {attention.map((a) => (
+                {shown.map((a) => (
                   <li key={a.key} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-sm">
                     <span className="flex min-w-0 items-center gap-3">
                       <Chip tone={a.n ? a.tone : "neutral"}>{a.n.toLocaleString("pt-BR")}</Chip>

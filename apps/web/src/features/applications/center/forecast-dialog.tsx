@@ -106,11 +106,16 @@ function Form({
   const { api } = useCenter();
   const saving = useSaving();
   const current = s.current;
-  const [choice, setChoice] = useState<string>(s.options.length ? "0" : "manual");
+  const [choice, setChoice] = useState<string>(() => {
+    if (!current?.dueOn) return s.options.length ? "0" : "manual";
+    // Validar é decidir sobre a data que está esperando, e não sobre a primeira que o sistema calculou.
+    const same = s.options.findIndex((o) => o.dueOn === current.dueOn && o.basis === current.basis);
+    return same < 0 ? "manual" : String(same);
+  });
   const picked = choice === "manual" ? undefined : s.options[Number(choice)];
   const [dueOn, setDueOn] = useState(current?.dueOn ?? "");
   const [dose, setDose] = useState<C.ApplicationDose | "">(current?.dose ?? "");
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(current?.note ?? "");
   const [cancelling, setCancelling] = useState(false);
   const mayConfirm = s.canConfirm && (picked ? picked.canConfirm : true);
   const [decision, setDecision] = useState<"confirm" | "review">(mayConfirm ? "confirm" : "review");

@@ -19,11 +19,29 @@ import { installBrowserMocks } from "../browser-mocks";
 const spy = vi.hoisted(() => ({
   apply: vi.fn(),
   queue: vi.fn(),
+  suggest: vi.fn(),
+  push: vi.fn(),
+  classic: vi.fn(),
+  changeUnit: vi.fn(),
   failQueue: undefined as unknown,
+  failSummary: undefined as unknown,
+  /** Segura a resposta de uma consulta da fila, para ela chegar depois da seguinte. */
+  holdQueue: undefined as ((input: C.VaccinationQueueRequest) => Promise<void> | undefined) | undefined,
+  elsewhereLimited: false,
   beforeApply: undefined as (() => void) | undefined,
 }));
+vi.mock("@/features/applications/queue", async (original) => {
+  const { ApplicationsPage } = await original<typeof import("@/features/applications/queue")>();
+  return {
+    ApplicationsPage: (props: { entitlementId?: string }) => {
+      spy.classic(props.entitlementId);
+      return <ApplicationsPage {...props} />;
+    },
+  };
+});
+vi.mock("@/lib/session/data", () => ({ changeActiveUnit: spy.changeUnit }));
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  useRouter: () => ({ push: spy.push, replace: vi.fn(), refresh: vi.fn() }),
   usePathname: () => "/aplicacoes",
   useSearchParams: () => new URLSearchParams(),
 }));
@@ -35,7 +53,17 @@ vi.mock("@/features/applications/center/data", () => ({
       queue: async (input: C.VaccinationQueueRequest) => {
         spy.queue(input);
         if (spy.failQueue) throw spy.failQueue;
-        return api.queue(input);
+        const page = await api.queue(input);
+        await spy.holdQueue?.(input);
+        return { ...page, elsewhereLimited: spy.elsewhereLimited };
+      },
+      summary: async (input: C.VaccinationSummaryRequest) => {
+        if (spy.failSummary) throw spy.failSummary;
+        return api.summary(input);
+      },
+      suggestForecast: async (input: C.VaccinationForecastSuggestionRequest) => {
+        spy.suggest(input);
+        return api.suggestForecast(input);
       },
       apply: async (input: C.ApplicationCreateRequest, key: string) => {
         spy.apply(input, key);
@@ -65,7 +93,13 @@ beforeEach(() => {
   resetCenterStore();
   spy.apply.mockClear();
   spy.queue.mockClear();
+  spy.suggest.mockClear();
+  spy.push.mockClear();
+  spy.changeUnit.mockReset();
   spy.failQueue = undefined;
+  spy.failSummary = undefined;
+  spy.holdQueue = undefined;
+  spy.elsewhereLimited = false;
   spy.beforeApply = undefined;
 });
 
@@ -136,6 +170,25 @@ describe("ativação por unidade", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Aplicações");
     await u.click(screen.getByRole("button", { name: "Usar a Central de Vacinação" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Central de Vacinação" })).toBeVisible();
+  });
+  it("de volta à tela anterior, vale a dose que está no endereço agora, e não a do carregamento", async () => {
+    const u = user();
+    const s = session();
+    window.history.replaceState(null, "", `/aplicacoes?entitlementId=${CENTER.anaFirst}`);
+    render(
+      <CenterUnitsProvider units={[HERE.id]}>
+        <SessionProvider session={s}>
+          <VaccinationCenterEntry entitlementId={CENTER.anaFirst} />
+        </SessionProvider>
+      </CenterUnitsProvider>,
+    );
+    const panel = await screen.findByRole("dialog", { name: "Ana Exemplo" });
+    await within(panel).findByRole("checkbox", { name: /Confirmei o nome/ });
+    await u.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await u.click(await screen.findByRole("button", { name: "Usar a tela anterior de Aplicações" }));
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Aplicações");
+    expect(spy.classic).toHaveBeenLastCalledWith(undefined);
   });
   it("o menu troca só o nome, no mesmo endereço; a recepção ganha a entrada só com a Central ligada", () => {
     const find = (profile: MockProfile, center: boolean) => {
@@ -256,10 +309,100 @@ describe("a sala e a fila", () => {
     await u.click(within(row).getByRole("button", { name: /^Conferir dose/ }));
     expect(await screen.findByRole("dialog", { name: `Trocar para ${SISTER.name}?` })).toBeVisible();
     expect(new URLSearchParams(window.location.search).get("entitlementId")).toBeNull();
+
+    // A troca falhou: a dose da outra unidade não abre na unidade de agora.
+    spy.changeUnit.mockRejectedValueOnce(new ProblemError(problemFromCode("internal_error")));
+    await u.click(screen.getByRole("button", { name: "Trocar e conferir" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/A unidade não foi trocada, e a dose não foi aberta/);
+    expect(new URLSearchParams(window.location.search).get("entitlementId")).toBeNull();
+    // A troca deu certo: a conferência abre na unidade nova.
+    spy.changeUnit.mockImplementationOnce(async (id: string) => ({ ...session(), activeUnitId: id }));
+    await u.click(screen.getByRole("button", { name: "Trocar e conferir" }));
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get("entitlementId")).toBe(CENTER.sister));
+    expect(spy.changeUnit).toHaveBeenLastCalledWith(SISTER.id);
+  });
+  it("a resposta atrasada da busca anterior não troca os números nem as outras unidades da busca atual", async () => {
+    const u = user();
+    open("/aplicacoes?periodo=all");
+    await rows();
+    const all = tab("Situação", /^Todas/).textContent;
+    let release = () => undefined as void;
+    spy.holdQueue = (input) =>
+      input.search ? new Promise<void>((resolve) => void (release = () => resolve())) : undefined;
+    await u.type(screen.getByLabelText("Buscar na fila"), "Ana Exemplo");
+    await waitFor(() => expect(spy.queue).toHaveBeenLastCalledWith(expect.objectContaining({ search: "Ana Exemplo" })));
+    await u.clear(screen.getByLabelText("Buscar na fila"));
+    await waitFor(async () => expect((await rows()).length).toBeGreaterThan(5));
+    await act(async () => release());
+    expect(screen.queryByText("Também em outras unidades")).not.toBeInTheDocument();
+    expect(tab("Situação", /^Todas/).textContent).toBe(all);
+    // A consulta nova falhou: a contagem da anterior não fica à vista como se fosse dela.
+    spy.holdQueue = undefined;
+    spy.failQueue = new ProblemError(problemFromCode("internal_error"));
+    await u.click(tab("Situação", /^Reservadas/));
+    await screen.findByRole("button", { name: "Recarregar" });
+    expect(tab("Situação", /^Todas/).textContent).not.toMatch(/\d/);
+  });
+  it("o indicador abre a lista que ele conta, mesmo com uma busca que tinha ficado na visão", async () => {
+    const u = user();
+    open();
+    await rows();
+    await u.type(screen.getByLabelText("Buscar na fila"), "jose exemplo");
+    await waitFor(async () => expect(await rows()).toHaveLength(2));
+    await u.click(await indicator(/Aguardando agora/));
+    await waitFor(async () => expect(await rows()).toHaveLength(2));
+    expect(screen.getByLabelText("Buscar na fila")).toHaveValue("");
+    expect((await rows())[0]).toHaveTextContent("Ana Exemplo");
+    expect(spy.queue).toHaveBeenLastCalledWith(expect.objectContaining({ search: "", focus: "waiting" }));
+    // Só mudar de aba, sem filtro, guarda a busca para a volta.
+    await u.type(screen.getByLabelText("Buscar na fila"), "ana");
+    await u.click(screen.getByRole("link", { name: "Aprazamentos" }));
+    await u.click(await screen.findByRole("link", { name: "Sala de vacinação" }));
+    expect(await screen.findByLabelText("Buscar na fila")).toHaveValue("ana");
+  });
+  it("sem o número de quem espera, atender continua valendo; e a resposta tardia não troca a dose aberta", async () => {
+    const u = user();
+    spy.failSummary = new ProblemError(problemFromCode("internal_error"));
+    open();
+    await rows();
+    let release = () => undefined as void;
+    spy.holdQueue = (input) =>
+      input.limit === 1 ? new Promise<void>((resolve) => void (release = () => resolve())) : undefined;
+    const next = screen.getByRole("button", { name: "Atender próximo" });
+    expect(next).toBeEnabled();
+    await u.click(next);
+    await u.click((await screen.findAllByRole("button", { name: /^Conferir dose: .*José Exemplo/ }))[0]!);
+    const opened = new URLSearchParams(window.location.search).get("entitlementId");
+    expect(opened).not.toBeNull();
+    await act(async () => release());
+    expect(new URLSearchParams(window.location.search).get("entitlementId")).toBe(opened);
+  });
+  it("no limite de buscas, diz que as outras unidades não foram procuradas", async () => {
+    const u = user();
+    spy.elsewhereLimited = true;
+    open();
+    await rows();
+    await u.type(screen.getByLabelText("Buscar na fila"), "Ana Exemplo");
+    expect(await screen.findByText(/as outras unidades não foram procuradas/)).toBeVisible();
+  });
+  it("os atalhos da linha andam pelo sistema, sem recarregar a página", async () => {
+    const u = user();
+    open();
+    await u.click(within((await rows())[0]!).getByRole("button", { name: /^Mais:/ }));
+    await u.click(await screen.findByRole("menuitem", { name: "Abrir o cadastro" }));
+    expect(spy.push).toHaveBeenCalledWith(`/pacientes/${CENTER.ana}`);
   });
 });
 
 describe("quem vê o quê", () => {
+  it("a visão geral não mostra um zero no lugar do número que a pessoa não pode ver", async () => {
+    const view = open("/aplicacoes?aba=visao");
+    expect(await screen.findByText("reações com contato para hoje ou atrasado")).toBeVisible();
+    view.unmount();
+    open("/aplicacoes?aba=visao", session("recepcao"));
+    expect(await screen.findByText("doses contratadas sem data")).toBeVisible();
+    expect(screen.queryByText("reações com contato para hoje ou atrasado")).not.toBeInTheDocument();
+  });
   it("a recepção vê a fila e os retornos, sem dado clínico e sem registrar", async () => {
     open("/aplicacoes?aba=historico", session("recepcao"));
     const nav = await screen.findByRole("navigation", { name: "Áreas da Central de Vacinação" });
@@ -307,6 +450,82 @@ describe("a conferência", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(spy.apply).not.toHaveBeenCalled();
     expect(centerStore.doses.find((d) => d.entitlementId === CENTER.anaFirst)!.status).toBe("open");
+  });
+  it("a confirmação que perdeu a resposta não é tratada como dose não registrada", async () => {
+    const u = user();
+    open(`/aplicacoes?entitlementId=${CENTER.anaFirst}`);
+    const panel = await screen.findByRole("dialog", { name: "Ana Exemplo" });
+    await conference(u, panel);
+    spy.beforeApply = () => {
+      throw new TypeError("sem conexão");
+    };
+    await u.click(within(panel).getByRole("button", { name: "Confirmar aplicação" }));
+    expect(await within(panel).findByText(/pode ter sido gravado/)).toBeVisible();
+    // Voltar limpa o erro, e a dúvida continua dita.
+    await u.click(within(panel).getByRole("button", { name: "Voltar" }));
+    expect(within(panel).getByText(/a aplicação pode ter sido registrada/)).toBeVisible();
+    await u.keyboard("{Escape}");
+    const leave = await screen.findByRole("dialog", { name: "Sair sem saber se registrou?" });
+    expect(leave).not.toHaveTextContent(/Nenhuma aplicação foi registrada/);
+    await u.click(within(leave).getByRole("button", { name: "Continuar a conferência" }));
+    // Reenviar sem mudar nada usa a mesma chave, e o sistema reconhece o pedido.
+    spy.beforeApply = undefined;
+    await u.click(within(panel).getByRole("button", { name: "Continuar" }));
+    await u.click(await within(panel).findByRole("checkbox", { name: /A dose já foi administrada/ }));
+    await u.click(within(panel).getByRole("button", { name: "Confirmar aplicação" }));
+    expect(await screen.findByRole("dialog", { name: "Aplicação registrada" })).toBeVisible();
+    expect(spy.apply.mock.calls[1]).toEqual(spy.apply.mock.calls[0]);
+  });
+  it("ao voltar para mudar um dado, “os dados acima estão certos” pede nova marca", async () => {
+    const u = user();
+    open(`/aplicacoes?entitlementId=${CENTER.anaFirst}`);
+    const panel = await screen.findByRole("dialog", { name: "Ana Exemplo" });
+    await conference(u, panel);
+    const p = within(panel);
+    await u.click(p.getByRole("button", { name: "Voltar" }));
+    await u.selectOptions(p.getByLabelText("Local da aplicação"), "right_deltoid");
+    await u.click(p.getByRole("button", { name: "Continuar" }));
+    expect(await p.findByRole("checkbox", { name: /A dose já foi administrada/ })).not.toBeChecked();
+    await u.click(p.getByRole("button", { name: "Confirmar aplicação" }));
+    expect(p.getByText("Marque que a dose foi administrada.")).toBeVisible();
+    expect(spy.apply).not.toHaveBeenCalled();
+  });
+  it("o “voltar” do navegador e o recarregar perguntam antes de perder a conferência", async () => {
+    const u = user();
+    window.history.pushState(null, "", "/dashboard");
+    window.history.pushState(null, "", `/aplicacoes?entitlementId=${CENTER.anaFirst}`);
+    render(tree(session()));
+    const panel = await screen.findByRole("dialog", { name: "Ana Exemplo" });
+    const reload = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(reload()).toBe(false);
+    await u.click(await within(panel).findByRole("checkbox", { name: /Confirmei o nome/ }));
+    expect(reload()).toBe(true);
+    act(() => window.history.back());
+    const leave = await screen.findByRole("dialog", { name: "Sair sem registrar?" });
+    expect(window.location.search).toContain(CENTER.anaFirst);
+    await u.click(within(leave).getByRole("button", { name: "Continuar a conferência" }));
+    expect(within(panel).getByRole("checkbox", { name: /Confirmei o nome/ })).toBeChecked();
+    act(() => window.history.back());
+    await u.click(await screen.findByRole("button", { name: "Sair sem registrar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(reload()).toBe(false);
+  });
+  it("programar o retorno propõe a próxima dose da mesma compra, e não a de outra venda da mesma vacina", async () => {
+    const u = user();
+    const other = { ...centerStore.doses.find((d) => d.entitlementId === CENTER.anaSecond)! };
+    centerStore.doses.unshift({ ...other, entitlementId: centerId(990), saleNumber: 999 });
+    open(`/aplicacoes?entitlementId=${CENTER.anaFirst}`);
+    const panel = await screen.findByRole("dialog", { name: "Ana Exemplo" });
+    await conference(u, panel);
+    await u.click(within(panel).getByRole("button", { name: "Confirmar aplicação" }));
+    await u.click(await screen.findByRole("button", { name: "Programar retorno" }));
+    await waitFor(() =>
+      expect(spy.suggest).toHaveBeenCalledWith(expect.objectContaining({ entitlementId: CENTER.anaSecond })),
+    );
   });
   it("não avança sem a pessoa, a triagem, o frasco e o local conferidos", async () => {
     const u = user();
@@ -437,6 +656,81 @@ describe("registro, retorno, reação e carteira", () => {
       "confirmed",
       "superseded",
     ]);
+  });
+  it("validar começa na data que está esperando, e não na primeira que o sistema calculou", async () => {
+    const u = user();
+    const waiting = centerStore.forecasts.find((f) => f.entitlementId === CENTER.review)!;
+    Object.assign(waiting, { entitlementId: CENTER.anaSecond, personId: CENTER.ana, dueOn: plusDays(today, 45) });
+    Object.assign(waiting, { vaccine: { id: CENTER.hexa, name: "Hexavalente de demonstração" }, note: "Combinado" });
+    open("/aplicacoes?aba=retornos&ver=review");
+    await u.click(await screen.findByRole("button", { name: /^Validar data: .*Ana Exemplo/ }));
+    const form = within(await screen.findByRole("dialog", { name: /^Retorno de/ }));
+    // O pacote calcula outra data, que continua à vista para escolher.
+    expect(form.getByRole("radio", { name: /como no pacote contratado/ })).not.toBeChecked();
+    expect(form.getByLabelText("Data")).toHaveValue(plusDays(today, 45));
+    await u.click(form.getByRole("button", { name: "Validar a data" }));
+    expect(await screen.findByRole("dialog", { name: "Retorno definido" })).toBeVisible();
+    expect(centerStore.forecasts[0]).toMatchObject({
+      status: "confirmed",
+      dueOn: plusDays(today, 45),
+      note: "Combinado",
+    });
+  });
+  it("o formulário preenchido pergunta antes de fechar; o vazio fecha direto", async () => {
+    const u = user();
+    open(`/aplicacoes?aba=historico&registro=${RECORD}`);
+    const drawer = await screen.findByRole("dialog", { name: /Maria Aparecida/ });
+    const start = async () => {
+      await u.click(await within(drawer).findByRole("button", { name: /^Mais:/ }));
+      await u.click(await screen.findByRole("menuitem", { name: "Registrar reação" }));
+      return within(await screen.findByRole("dialog", { name: "Registrar reação" }));
+    };
+    await u.click((await start()).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Registrar reação" })).not.toBeInTheDocument());
+    const form = await start();
+    await u.type(form.getByLabelText("O que a pessoa relatou"), "Relato comprido");
+    await u.keyboard("{Escape}");
+    const ask = within(await screen.findByRole("dialog", { name: "Fechar sem gravar?" }));
+    await u.click(ask.getByRole("button", { name: "Continuar preenchendo" }));
+    expect(form.getByLabelText("O que a pessoa relatou")).toHaveValue("Relato comprido");
+    await u.click(form.getByRole("button", { name: "Cancelar" }));
+    await u.click(await screen.findByRole("button", { name: "Fechar sem gravar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Registrar reação" })).not.toBeInTheDocument());
+    expect(centerStore.reactions).toHaveLength(0);
+  });
+  it("se outra pessoa anotou antes, o relato escrito continua ali, ao lado da anotação nova", async () => {
+    const u = user();
+    const api = createVaccinationCenterMock(session());
+    const state = {
+      onsetAt: centerStore.records[0]!.application.applied.at,
+      severity: "not_serious",
+      followUpOn: null,
+      notification: "not_applicable",
+      notifiedOn: null,
+      notificationProtocol: null,
+      conduct: null,
+    } as const;
+    const { id } = await api.createReaction(
+      { applicationId: RECORD, ...state, description: "Primeiro relato" },
+      "chave-da-criacao",
+    );
+    open(`/aplicacoes?aba=reacoes&reacao=${id}`);
+    await u.click(await screen.findByRole("button", { name: "Registrar acompanhamento" }));
+    const form = within(await screen.findByRole("dialog", { name: "Registrar acompanhamento" }));
+    await u.type(form.getByLabelText("O que mudou"), "Meu relato comprido");
+    await api.addReactionEntry(
+      id,
+      { ...state, kind: "follow_up", lastSeq: 1, severity: "serious", description: "Anotação de outra pessoa" },
+      "chave-de-outra-pessoa",
+    );
+    await u.click(form.getByRole("button", { name: "Gravar acompanhamento" }));
+    expect(await form.findByText("Anotação de outra pessoa")).toBeVisible();
+    expect(form.getByLabelText("O que mudou")).toHaveValue("Meu relato comprido");
+    // O que não foi mexido acompanha a anotação nova, em vez de desfazê-la.
+    expect(form.getByLabelText("Gravidade")).toHaveValue("serious");
+    await u.click(form.getByRole("button", { name: "Gravar acompanhamento" }));
+    expect(await screen.findByText("Meu relato comprido")).toBeVisible();
+    expect(centerStore.reactions[0]!.entries.map((e) => e.seq)).toEqual([3, 2, 1]);
   });
   it("a reação aparece no registro e na lista, sem o relato na lista e sem mexer no estoque", async () => {
     const u = user();

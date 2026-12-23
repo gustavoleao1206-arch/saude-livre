@@ -19,15 +19,15 @@ import {
   shortDate,
   Toolbar,
 } from "@/features/finance/workspace/ui";
-import { useList } from "@/features/finance/workspace/use-list";
-import { useDebounced, useLoad } from "@/features/purchases/shared";
+import { useLoad } from "@/features/purchases/shared";
 import { ProblemError } from "@/lib/api/problem";
 import { LotBox, RangeBox } from "./filters";
 import { CenterFrame } from "./frame";
+import { useCountedList } from "./lists";
 import { ReactionDialog } from "./record-dialogs";
 import { ageText, dayAndHour, Note, PersonLine, SEVERITY_TONES, useCenter } from "./shared";
 import { CenterCell, CenterRow, CenterTable, CountTabs, ListState, RowMenu } from "./table";
-import { oneOf, useCenterScope, useCenterUrl, useRemembered, validDate, validId, viewHref, zoneOf } from "./url";
+import { oneOf, useCenterScope, useCenterUrl, useSearch, validDate, validId, viewHref, zoneOf } from "./url";
 
 const TABS = ["abertas", "contato", "encerradas", "todas"] as const;
 type Tab = (typeof TABS)[number];
@@ -43,8 +43,7 @@ export function ReactionsView() {
   const { api, session, can } = useCenter();
   const scope = useCenterScope();
   const { params, update } = useCenterUrl();
-  const [typed, setTyped] = useRemembered("central-reacoes");
-  const search = useDebounced(typed.trim(), 350);
+  const { typed, setTyped, search } = useSearch("reacoes");
   const tab = oneOf(TABS, params.get("situacao")) ?? (search ? "todas" : "abertas");
   const severity = oneOf(C.REACTION_SEVERITIES, params.get("gravidade"));
   const lot = params.get("lote") ?? "";
@@ -52,25 +51,24 @@ export function ReactionsView() {
   const to = validDate(params.get("ate"));
   const range = !!from && !!to && from <= to;
   const opened = validId(params.get("reacao"));
-  const [meta, setMeta] = useState<Pick<C.ReactionPage, "today" | "counts">>();
-  const loader = useCallback(
-    async (cursor?: string) => {
-      const page = await api.reactions({
-        unitId: scope.unitId,
-        ...QUERY[tab],
-        severity,
-        from: range ? from : null,
-        to: range ? to : null,
-        search,
-        lot,
-        cursor: cursor ?? null,
-      });
-      if (!cursor) setMeta({ today: page.today, counts: page.counts });
-      return page;
-    },
-    [api, scope.unitId, tab, severity, range, from, to, search, lot],
+  const { list, meta } = useCountedList(
+    useCallback(
+      async (cursor?: string) => {
+        const page = await api.reactions({
+          unitId: scope.unitId,
+          ...QUERY[tab],
+          severity,
+          from: range ? from : null,
+          to: range ? to : null,
+          search,
+          lot,
+          cursor: cursor ?? null,
+        });
+        return { ...page, meta: page };
+      },
+      [api, scope.unitId, tab, severity, range, from, to, search, lot],
+    ),
   );
-  const list = useList(loader);
   const today = meta?.today ?? C.localDateTimeOf(new Date(), scope.timezone).date;
   const c = meta?.counts;
   const clear = () => {
@@ -395,8 +393,8 @@ function ReactionDrawer({
           kind={writing}
           onClose={() => setWriting(undefined)}
           onError={(error) => {
+            // O relato que a pessoa escreveu continua no formulário, ao lado da anotação que chegou antes.
             if (error instanceof ProblemError && error.code === "reaction.changed") {
-              setWriting(undefined);
               setStale(true);
               state.reload();
             }

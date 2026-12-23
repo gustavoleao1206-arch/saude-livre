@@ -459,6 +459,7 @@ export function createVaccinationCenterMock(
               period: periodCounts(base.filter((d) => inStatus(d, v.status))),
             },
         elsewhere,
+        elsewhereLimited: false,
       });
     },
     async dose(entitlementId, unitId) {
@@ -512,6 +513,7 @@ export function createVaccinationCenterMock(
             count: x.count,
             day: x.day,
             waiting: x.waiting,
+            sameItem: x.saleNumber === d.saleNumber && x.vaccine.id === d.vaccineId,
           })),
         permissions: { backdate: has("applications.reverse", unitId), forecast: true },
       });

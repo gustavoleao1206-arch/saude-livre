@@ -300,6 +300,19 @@ export function ReactionDialog({
   const [protocol, setProtocol] = useState(last?.notificationProtocol ?? "");
   const [description, setDescription] = useState("");
   const [conduct, setConduct] = useState("");
+  // Outra pessoa anotou enquanto esta escrevia: o relato fica, e o que não foi mexido acompanha a anotação nova.
+  const [opened] = useState(last?.seq);
+  const [base, setBase] = useState(last);
+  const newer = last && last.seq !== opened ? last : undefined;
+  if (last && base && last.seq !== base.seq) {
+    setBase(last);
+    if (onset === toLocalInput(base.onsetAt, zone)) setOnset(toLocalInput(last.onsetAt, zone));
+    if (severity === base.severity) setSeverity(last.severity);
+    if (kind !== "closing" && followUpOn === (base.followUpOn ?? "")) setFollowUp(last.followUpOn ?? "");
+    if (notification === base.notification) setNotification(last.notification);
+    if (notifiedOn === (base.notifiedOn ?? "")) setNotifiedOn(last.notifiedOn ?? "");
+    if (protocol === (base.notificationProtocol ?? "")) setProtocol(last.notificationProtocol ?? "");
+  }
   const texts = kind ? ENTRY_TITLES[kind] : { title: "Registrar reação", submit: "Registrar reação" };
   return (
     <FormDialog
@@ -359,6 +372,21 @@ export function ReactionDialog({
         }
       }}
     >
+      {newer && (
+        <Note tone="warning">
+          <span className="block font-medium">
+            {newer.recorded.name} anotou neste caso em {dayAndHour(newer.recorded.at, zone)}. O que você escreveu
+            continua aqui: leia e confira antes de gravar.
+          </span>
+          <span className="mt-1 block">
+            {C.REACTION_ENTRY_KIND_LABELS[newer.kind]} · {C.REACTION_SEVERITY_LABELS[newer.severity]}
+          </span>
+          {newer.description && <span className="mt-1 block break-words whitespace-pre-wrap">{newer.description}</span>}
+          {newer.conduct && (
+            <span className="mt-1 block break-words whitespace-pre-wrap">Conduta: {newer.conduct}</span>
+          )}
+        </Note>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <InputField
           id="onsetAt"

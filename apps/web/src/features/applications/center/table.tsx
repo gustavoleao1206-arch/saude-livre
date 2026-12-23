@@ -1,5 +1,6 @@
 "use client";
 import { useId, useState, type ComponentProps, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { ChevronDown } from "lucide-react";
 import { cn } from "cn";
 import { EmptyState } from "@/components/ds/empty-state";
@@ -210,9 +211,10 @@ export function RowMenu({
   actions: readonly RecordAction[];
   links?: readonly { key: string; label: string; href: string }[];
 }) {
+  const router = useRouter();
   const items: RecordAction[] = [
     ...actions,
-    ...links.map((l) => ({ key: l.key, label: l.label, onSelect: () => window.location.assign(l.href) })),
+    ...links.map((l) => ({ key: l.key, label: l.label, onSelect: () => router.push(l.href) })),
   ];
   return items.length ? <RecordActions label={label} items={items} text="Mais" /> : null;
 }

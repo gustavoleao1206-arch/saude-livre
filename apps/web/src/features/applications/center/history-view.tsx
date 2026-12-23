@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useState } from "react";
+import { useCallback } from "react";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,14 +13,13 @@ import {
   shortDate,
   Toolbar,
 } from "@/features/finance/workspace/ui";
-import { useList } from "@/features/finance/workspace/use-list";
-import { useDebounced } from "@/features/purchases/shared";
 import { LotBox, RangeBox } from "./filters";
 import { CenterFrame } from "./frame";
+import { useCountedList } from "./lists";
 import { RecordDrawer } from "./record-drawer";
 import { addDays, hour, originText, PersonLine, RECORD_TONES, useCenter, useVaccineOptions } from "./shared";
 import { CenterCell, CenterRow, CenterTable, CountTabs, ListState } from "./table";
-import { oneOf, useCenterScope, useCenterUrl, useRemembered, validDate, validId, zoneOf } from "./url";
+import { oneOf, useCenterScope, useCenterUrl, useSearch, validDate, validId, zoneOf } from "./url";
 
 type Row = C.VaccinationHistoryRow & { id: string };
 const QUICK = [
@@ -37,8 +36,7 @@ export function HistoryView() {
   const { api, session } = useCenter();
   const scope = useCenterScope();
   const { params, update } = useCenterUrl();
-  const [typed, setTyped] = useRemembered("central-historico");
-  const search = useDebounced(typed.trim(), 350);
+  const { typed, setTyped, search } = useSearch("historico");
   const today = C.localDateTimeOf(new Date(), scope.timezone).date;
   const customFrom = validDate(params.get("de"));
   const customTo = validDate(params.get("ate"));
@@ -66,26 +64,29 @@ export function HistoryView() {
   const personId = validId(params.get("pessoa"));
   const opened = validId(params.get("registro"));
 
-  const [total, setTotal] = useState<number | null>(null);
-  const loader = useCallback(
-    async (cursor?: string) => {
-      const page = await api.history({
-        unitId: scope.unitId,
-        from,
-        to,
-        status,
-        search,
-        personId,
-        vaccineId,
-        lot,
-        cursor: cursor ?? null,
-      });
-      if (!cursor) setTotal(page.total);
-      return { items: page.items.map((i): Row => ({ ...i, id: i.applicationId })), nextCursor: page.nextCursor };
-    },
-    [api, scope.unitId, from, to, status, search, personId, vaccineId, lot],
+  const { list, meta } = useCountedList(
+    useCallback(
+      async (cursor?: string) => {
+        const page = await api.history({
+          unitId: scope.unitId,
+          from,
+          to,
+          status,
+          search,
+          personId,
+          vaccineId,
+          lot,
+          cursor: cursor ?? null,
+        });
+        return {
+          items: page.items.map((i): Row => ({ ...i, id: i.applicationId })),
+          nextCursor: page.nextCursor,
+          meta: page.total,
+        };
+      },
+      [api, scope.unitId, from, to, status, search, personId, vaccineId, lot],
+    ),
   );
-  const list = useList(loader);
   const vaccines = useVaccineOptions(NONE);
   const person = personId ? list.items[0]?.patient.name : undefined;
   const clear = () => {
@@ -235,7 +236,7 @@ export function HistoryView() {
         <ListState
           list={list}
           noun={["dose aplicada", "doses aplicadas"]}
-          total={total}
+          total={meta}
           empty={{
             title: "Nenhuma aplicação encontrada para estes filtros",
             description: search

@@ -17,12 +17,12 @@ import {
   shortDate,
   Toolbar,
 } from "@/features/finance/workspace/ui";
-import { useList } from "@/features/finance/workspace/use-list";
-import { useDebounced, useLoad } from "@/features/purchases/shared";
+import { useLoad } from "@/features/purchases/shared";
 import { CancelForecast, ForecastDialog, type ForecastTarget } from "./forecast-dialog";
 import { FormDialog, TextField, useSaving } from "./form";
 import { CenterFrame } from "./frame";
 import { scheduleHref } from "./links";
+import { useCountedList } from "./lists";
 import {
   APPOINTMENT_TEXT,
   dayAndHour,
@@ -35,7 +35,7 @@ import {
   useVaccineOptions,
 } from "./shared";
 import { CenterCell, CenterRow, CenterTable, CountTabs, ListState, RowMenu } from "./table";
-import { oneOf, useCenterScope, useCenterUrl, useRemembered, validId, zoneOf } from "./url";
+import { oneOf, useCenterScope, useCenterUrl, useSearch, validId, zoneOf } from "./url";
 
 type Row = C.VaccinationReturn & { id: string };
 const EMPTY: Record<C.VaccinationReturnView, string> = {
@@ -51,20 +51,18 @@ export function ReturnsView() {
   const { api, session, can } = useCenter();
   const scope = useCenterScope();
   const { params, update, go } = useCenterUrl();
-  const [typed, setTyped] = useRemembered("central-retornos");
-  const search = useDebounced(typed.trim(), 350);
+  const { typed, setTyped, search } = useSearch("retornos");
   const view = oneOf(C.VACCINATION_RETURN_VIEWS, params.get("ver")) ?? (search ? "all" : "overdue");
   const vaccineId = validId(params.get("vacina"));
-  const [meta, setMeta] = useState<Pick<C.VaccinationReturnsPage, "today" | "counts">>();
-  const loader = useCallback(
-    async (cursor?: string) => {
-      const page = await api.returns({ unitId: scope.unitId, view, search, vaccineId, cursor: cursor ?? null });
-      if (!cursor) setMeta({ today: page.today, counts: page.counts });
-      return { items: page.items.map((i): Row => ({ ...i, id: i.key })), nextCursor: page.nextCursor };
-    },
-    [api, scope.unitId, view, search, vaccineId],
+  const { list, meta } = useCountedList(
+    useCallback(
+      async (cursor?: string) => {
+        const page = await api.returns({ unitId: scope.unitId, view, search, vaccineId, cursor: cursor ?? null });
+        return { items: page.items.map((i): Row => ({ ...i, id: i.key })), nextCursor: page.nextCursor, meta: page };
+      },
+      [api, scope.unitId, view, search, vaccineId],
+    ),
   );
-  const list = useList(loader);
   const seen = useMemo(() => list.items.map((i) => i.vaccine), [list.items]);
   const vaccines = useVaccineOptions(seen);
   const today = meta?.today ?? C.localDateTimeOf(new Date(), scope.timezone).date;

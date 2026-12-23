@@ -1,9 +1,10 @@
 "use client";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import * as C from "@sl/contracts";
+import { useDebounced } from "@/features/purchases/shared";
 import { useSession } from "@/lib/session/session-provider";
 
-export { oneOf, useRemembered, validDate, validId } from "@/features/finance/workspace/url";
+export { oneOf, validDate, validId } from "@/features/finance/workspace/url";
 
 export const CENTER_PATH = "/aplicacoes";
 export const CENTER_VIEWS = ["visao", "sala", "retornos", "carteira", "pendentes", "reacoes", "historico"] as const;
@@ -18,6 +19,10 @@ function subscribe(listener: () => void) {
     window.removeEventListener(event, listener);
   };
 }
+/** O endereço que a guarda do que não foi gravado segura: enquanto ela vale, o "voltar" não muda o que está na tela. */
+let held: string | null = null;
+export const holdAddress = (search: string | null) => void (held = search);
+
 type Values = Record<string, string | null | undefined>;
 const withValues = (params: URLSearchParams, values: Values) => {
   for (const [key, value] of Object.entries(values)) {
@@ -38,24 +43,61 @@ export const viewHref = (view: CenterView, values: Values = {}) =>
 export function useCenterUrl() {
   const search = useSyncExternalStore(
     subscribe,
-    () => window.location.search,
+    () => held ?? window.location.search,
     () => "",
   );
   const params = useMemo(() => new URLSearchParams(search), [search]);
   /** Muda os filtros no mesmo lugar do histórico do navegador. */
   const update = useCallback((values: Values) => {
     const next = withValues(new URLSearchParams(window.location.search), values);
+    held = null;
     window.history.replaceState(null, "", addressOf(next));
     window.dispatchEvent(new Event(event));
   }, []);
   /** Vai para outra visão: o "voltar" do navegador traz a anterior, com os filtros dela. */
   const go = useCallback((view: CenterView, values: Values = {}) => {
     const all = new URLSearchParams(window.location.search).get("escopo");
+    // Um atalho com filtros abre a lista que ele conta: a busca que ficou naquela visão não entra na conta.
+    if (Object.values(values).some(Boolean)) forgetSearch(view);
+    held = null;
     window.history.pushState(null, "", viewHref(view, { escopo: all, ...values }));
     window.dispatchEvent(new Event(event));
     window.scrollTo?.({ top: 0 });
   }, []);
   return { params, update, go };
+}
+
+// ---------------------------------------------------------------- a busca de cada visão
+
+const typedTexts = new Map<string, string>();
+const typedListeners = new Set<() => void>();
+const setText = (key: string, value: string) => {
+  if (value) typedTexts.set(key, value);
+  else typedTexts.delete(key);
+  typedListeners.forEach((listener) => listener());
+};
+function forgetSearch(view: CenterView) {
+  for (const key of [...typedTexts.keys()]) if (key.endsWith(`:${view}`)) setText(key, "");
+}
+const listenText = (listener: () => void) => {
+  typedListeners.add(listener);
+  return () => void typedListeners.delete(listener);
+};
+/**
+ * O texto da busca volta como estava quando a pessoa sai da visão e retorna. Fica só na memória da página, porque pode ser
+ * um nome: nem no endereço nem no armazenamento do navegador. Apagar vale na hora; digitar espera a pausa.
+ */
+export function useSearch(view: CenterView) {
+  const s = useSession();
+  const key = [s.tenant.id, s.user.id, s.activeUnitId, view].join(":");
+  const typed = useSyncExternalStore(
+    listenText,
+    () => typedTexts.get(key) ?? "",
+    () => "",
+  );
+  const now = typed.trim();
+  const settled = useDebounced(now, 350);
+  return { typed, setTyped: useCallback((next: string) => setText(key, next), [key]), search: now ? settled : "" };
 }
 
 /**

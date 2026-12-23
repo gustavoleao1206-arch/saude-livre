@@ -30,17 +30,24 @@ const evidence = async (page: Page, name: string) => {
   await settled(page);
   await page.screenshot({ path: join(process.env.CCA_EVIDENCE, `${name}.png`), animations: "disabled" });
 };
+/** O que passa da borda. A barra do alto do sistema leva um instante para se ajustar à largura nova: mede depois disso. */
 const fits = async (page: Page, name: string) => {
-  const over = await page.evaluate(() => ({
-    page: document.documentElement.scrollWidth - innerWidth,
-    // A tabela também não passa da borda do quadro em que está: a página não rola, mas o botão ficaria para fora.
-    table: Math.max(
-      0,
-      ...[...document.querySelectorAll("main table")].map(
-        (t) => t.getBoundingClientRect().right - t.parentElement!.getBoundingClientRect().right,
+  const measure = () =>
+    page.evaluate(() => ({
+      page: document.documentElement.scrollWidth - innerWidth,
+      // A tabela também não passa da borda do quadro em que está: a página não rola, mas o botão ficaria para fora.
+      table: Math.max(
+        0,
+        ...[...document.querySelectorAll("main table")].map(
+          (t) => t.getBoundingClientRect().right - t.parentElement!.getBoundingClientRect().right,
+        ),
       ),
-    ),
-  }));
+    }));
+  await expect
+    .poll(async () => (await measure()).page, { timeout: 2_000 })
+    .toBeLessThanOrEqual(0)
+    .catch(() => undefined);
+  const over = await measure();
   expect.soft(over.page, `rolagem lateral: ${name}`).toBeLessThanOrEqual(0);
   expect.soft(over.table, `tabela fora do quadro: ${name}`).toBeLessThanOrEqual(1);
 };
@@ -305,6 +312,44 @@ test("só com o teclado: abre, confere, volta sem registrar, e o foco retorna à
   await page.keyboard.press("Enter");
   await expect(panel).toHaveCount(0);
   await expect(confer).toBeFocused();
+  expect(sent).toHaveLength(0);
+});
+
+test("o voltar do navegador e o recarregar não levam embora a conferência sem perguntar", async ({ page, context }) => {
+  await signIn(context, "admin");
+  const sent = applications(page);
+  await page.goto("/agendamentos");
+  // Pelo menu, sem recarregar: o "voltar" passa pelo roteador do Next, e não pela pergunta do navegador.
+  await page.getByRole("link", { name: "Central de Vacinação" }).first().click();
+  await page
+    .getByRole("button", { name: /^Conferir dose: .*Ana Exemplo/ })
+    .first()
+    .click();
+  const panel = page.getByRole("dialog", { name: "Ana Exemplo" });
+  const identity = panel.getByRole("checkbox", { name: /Confirmei o nome/ });
+  await identity.check();
+  const leave = page.getByRole("dialog", { name: "Sair sem registrar?" });
+  await page.goBack();
+  await expect(leave).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/aplicacoes\\?entitlementId=${CENTER.anaFirst}`));
+  await leave.getByRole("button", { name: "Continuar a conferência" }).click();
+  await expect(identity).toBeChecked();
+  let asked = 0;
+  page.once("dialog", (d) => {
+    asked += d.type() === "beforeunload" ? 1 : 0;
+    void d.dismiss();
+  });
+  await page.reload({ timeout: 3_000 }).catch(() => undefined);
+  expect(asked).toBe(1);
+  await expect(identity).toBeChecked();
+  await page.goBack();
+  await leave.getByRole("button", { name: "Sair sem registrar" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(rows(page)).toHaveCount(3);
+  // Sem nada por gravar, o "voltar" volta mesmo.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/agendamentos/);
+  await expect(page.locator("main h1")).toContainText(/Agenda/);
   expect(sent).toHaveLength(0);
 });
 

@@ -6,7 +6,7 @@ import { CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Details, Drawer, Facts, Loading, Problem, shortDate } from "@/features/finance/workspace/ui";
 import { useKeyboardInset } from "@/features/patients/redesign/keyboard-inset";
-import { Modal, useLoad } from "@/features/purchases/shared";
+import { useLoad } from "@/features/purchases/shared";
 import { CodeReader, readLotNumber } from "@/features/stock/scan/code-reader";
 import { ProblemError, problemFieldErrors } from "@/lib/api/problem";
 import { suggestedDose } from "../flow";
@@ -22,8 +22,20 @@ import {
   toLocalInput,
   useSaving,
 } from "./form";
+import { LeaveQuestion, useLeaveGuard } from "./guard";
 import { useRia } from "./ria";
-import { ageText, Blocks, dayAndHour, doseNumber, hour, Note, originText, PaymentChip, useCenter } from "./shared";
+import {
+  ageText,
+  Blocks,
+  dayAndHour,
+  doseNumber,
+  hour,
+  isUncertain,
+  Note,
+  originText,
+  PaymentChip,
+  useCenter,
+} from "./shared";
 import styles from "./center.module.css";
 import { useCenterScope, useCenterUrl } from "./url";
 
@@ -67,6 +79,8 @@ export function DosePanel({
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  /** A resposta da confirmação se perdeu: até prova em contrário, a dose pode ter sido registrada. */
+  const [uncertain, setUncertain] = useState(false);
   const [applied, setApplied] = useState<C.VaccineApplication>();
   const state = useLoad(
     useCallback(async () => {
@@ -89,6 +103,7 @@ export function DosePanel({
     if (dirty && !applied) setLeaving(true);
     else onClose(!!applied);
   };
+  useLeaveGuard(dirty && !applied, close, "entitlementId");
   return (
     <Drawer
       title={applied ? "Aplicação registrada" : (p?.name ?? "Conferir dose")}
@@ -123,6 +138,8 @@ export function DosePanel({
           options={d.options}
           onDirty={setDirty}
           onBusy={setBusy}
+          uncertain={uncertain}
+          onUncertain={() => setUncertain(true)}
           onReload={(text) => {
             setNotice(text);
             state.reload();
@@ -135,26 +152,18 @@ export function DosePanel({
         />
       )}
       {leaving && (
-        <Modal
-          title="Sair sem registrar?"
-          description="O que foi preenchido nesta conferência não fica guardado. Nenhuma aplicação foi registrada."
-          onClose={() => setLeaving(false)}
-        >
-          <div className="flex flex-wrap gap-3">
-            <Button variant="outline" onClick={() => setLeaving(false)}>
-              Continuar a conferência
-            </Button>
-            <Button
-              onClick={() => {
-                setLeaving(false);
-                // O painel fecha depois da pergunta: assim o foco volta à linha da fila, e não ao título da página.
-                setTimeout(() => onClose(false));
-              }}
-            >
-              Sair sem registrar
-            </Button>
-          </div>
-        </Modal>
+        <LeaveQuestion
+          title={uncertain ? "Sair sem saber se registrou?" : "Sair sem registrar?"}
+          description={
+            uncertain
+              ? "A resposta da confirmação não chegou, e a aplicação pode ter sido registrada. Procure a pessoa no Histórico antes de registrar de novo."
+              : "O que foi preenchido nesta conferência não fica guardado. Nenhuma aplicação foi registrada."
+          }
+          stay="Continuar a conferência"
+          leave={uncertain ? "Sair e conferir" : "Sair sem registrar"}
+          onStay={() => setLeaving(false)}
+          onLeave={() => onClose(uncertain)}
+        />
       )}
     </Drawer>
   );
@@ -175,16 +184,20 @@ function Unavailable({ error, reload }: { error: unknown; reload: () => void }) 
 function Conference({
   context: c,
   options: o,
+  uncertain,
   onDirty,
   onBusy,
+  onUncertain,
   onReload,
   onDone,
   onClose,
 }: {
   context: C.VaccinationDoseContext;
   options: C.ApplicationOptions | null;
+  uncertain: boolean;
   onDirty: (value: boolean) => void;
   onBusy: (value: boolean) => void;
+  onUncertain: () => void;
   onReload: (notice: string) => void;
   onDone: (application: C.VaccineApplication) => void;
   onClose: () => void;
@@ -194,7 +207,7 @@ function Conference({
   const inset = useKeyboardInset();
   const saving = useSaving();
   const ria = useRia();
-  const [step, setStep] = useState(0);
+  const [step, setStepTo] = useState(0);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const [identity, setIdentity] = useState(false);
@@ -218,6 +231,11 @@ function Conference({
   const [notes, setNotes] = useState("");
   const [guidance, setGuidance] = useState("");
   const [sure, setSure] = useState(false);
+  /** "Os dados acima estão certos" vale para o que estava na tela: ao sair da confirmação, a marca cai. */
+  const setStep = (next: number) => {
+    if (next !== 3) setSure(false);
+    setStepTo(next);
+  };
 
   const heading = useRef<HTMLHeadingElement>(null);
   const first = useRef(true);
@@ -338,6 +356,7 @@ function Conference({
         try {
           return await api.apply(input, key);
         } catch (e) {
+          if (isUncertain(e)) onUncertain();
           if (e instanceof ProblemError) {
             if (e.code === "application.screening_outdated")
               onReload(
@@ -346,7 +365,6 @@ function Conference({
             if (e.code === "application.lot_unavailable") {
               setVerified(false);
               setLot("");
-              setSure(false);
               setStep(1);
               onReload(
                 "O lote escolhido não tem mais dose livre. Os lotes foram carregados de novo: confira outra vez.",
@@ -401,6 +419,12 @@ function Conference({
       )}
       <Blocks codes={blocks} />
       <SavingError saving={saving} />
+      {uncertain && !saving.uncertain && (
+        <Note tone="warning">
+          Uma confirmação foi enviada, e a resposta não chegou: a aplicação pode ter sido registrada. Procure a pessoa
+          no Histórico antes de confirmar com outros dados.
+        </Note>
+      )}
       {ready && (
         <h3 ref={heading} tabIndex={-1} className="text-base font-semibold outline-none">
           {step + 1}. {STEPS[step]}
@@ -923,7 +947,7 @@ function Done({
   const [forecasting, setForecasting] = useState<ForecastTarget>();
   const ok = useRef<HTMLParagraphElement>(null);
   useEffect(() => ok.current?.focus(), []);
-  const next = c.siblings.find((s) => s.vaccineName === c.dose.vaccine.name && s.number === c.dose.number + 1);
+  const next = c.siblings.find((s) => s.sameItem && s.number === c.dose.number + 1);
   const person = c.patient!;
   return (
     <div className="space-y-5">

@@ -17,7 +17,7 @@ import {
   type Tone,
 } from "@/features/finance/workspace/ui";
 import { createPatientsData } from "@/features/patients/data";
-import { SupplyError, useDebounced, useLoad } from "@/features/purchases/shared";
+import { SupplyError, useLoad } from "@/features/purchases/shared";
 import { AdultVaccinationCard } from "../adult-vaccination-card";
 import { ExternalDoseForm } from "../external-doses";
 import { PrintVaccinationCard, VaccinationCard } from "../vaccination-card";
@@ -28,7 +28,7 @@ import { scheduleHref } from "./links";
 import { RecordDrawer } from "./record-drawer";
 import { ageText, dayAndHour, doseNumber, Note, originText, PersonLine, useCenter } from "./shared";
 import { RowMenu } from "./table";
-import { useCenterScope, useCenterUrl, useRemembered, validId, viewHref, zoneOf } from "./url";
+import { useCenterScope, useCenterUrl, useSearch, validId, viewHref, zoneOf } from "./url";
 import "../print.css";
 
 /** A carteira: o que está confirmado, o que veio de outro local, o previsto e o contratado, sem misturar. */
@@ -55,8 +55,7 @@ export function CardView() {
 function Find({ onPick }: { onPick: (personId: string) => void }) {
   const { api, can } = useCenter();
   const scope = useCenterScope();
-  const [typed, setTyped] = useRemembered("central-carteira");
-  const search = useDebounced(typed.trim(), 350);
+  const { typed, setTyped, search } = useSearch("carteira");
   const long = search.length >= 3;
   const { unitId } = scope;
   const state = useLoad(

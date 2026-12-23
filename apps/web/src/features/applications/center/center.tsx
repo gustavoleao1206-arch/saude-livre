@@ -18,10 +18,13 @@ import { CENTER_VIEWS, type CenterView, oneOf, useCenterUrl, validId } from "./u
  */
 export function VaccinationCenterEntry({ entitlementId }: { entitlementId?: string }) {
   const center = useCenterView();
+  const { params } = useCenterUrl();
+  // Quem volta da Central à tela anterior abre a dose que está no endereço agora, e não a do carregamento da página.
+  const linked = center.available ? (validId(params.get("entitlementId")) ?? undefined) : entitlementId;
   if (!center.enabled)
     return (
       <>
-        <ApplicationsPage entitlementId={entitlementId} />
+        <ApplicationsPage entitlementId={linked} />
         {center.available && (
           <p className="mt-6 text-xs text-muted-foreground">
             <button type="button" onClick={center.toggle} className="min-h-6 underline underline-offset-2">
