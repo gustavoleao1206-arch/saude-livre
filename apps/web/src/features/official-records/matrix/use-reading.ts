@@ -44,6 +44,8 @@ export function useReading<T>(loader: () => Promise<T>) {
     last: state.last,
     error: same ? state.error : undefined,
     loading: !same || state.revision !== revision,
+    /** Sobe a cada releitura: diz se a que está em curso é a que a pessoa pediu. */
+    revision,
     reload: useCallback(() => setRevision((r) => r + 1), []),
   };
 }

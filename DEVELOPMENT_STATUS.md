@@ -2,6 +2,16 @@
 
 _Atualizado em 23/12/2026 pelo Claude._
 
+## Em branch em 23/12/2026: Envio ao DATASUS, a tela da matriz (ADR-0075, T-0112)
+
+Pronta em `feature/claude-datasus-matriz`, sem juntar nem publicar. **Só interface:** sem migração, sem mudança de contrato, e nada foi transmitido à RNDS.
+
+- **Na unidade matriz**, uma tela nova: se dá para enviar agora e por quê, quatro totais que filtram a fila, painel com o próximo passo, e a configuração só da matriz, com
+  o que a equipe resolve separado do que depende de liberação.
+- **Na filial, nada muda.** A tela só aparece na unidade que está em `OFFICIAL_RECORDS_MATRIX_UNITS` (vazia por padrão) e é matriz pelo CNPJ.
+- **O envio continua por unidade:** cada dose sai com o CNES, a credencial e o certificado de quem aplicou. Uma credencial única para as duas é outra decisão.
+- **Roteiro:** `docs/envio-datasus/MATRIZ.md`. **Parecer:** `.ai/reports/T-0112-review.md`.
+
 ## Na `develop` em 23/12/2026: as três entregas juntas (contratos 0.95.0)
 
 - **Juntas com o OK do proprietário ("Pode juntar"), sem publicar:** recebimento de vacinas, boletos nas notas e correção de dose no DATASUS, nos três blocos abaixo.

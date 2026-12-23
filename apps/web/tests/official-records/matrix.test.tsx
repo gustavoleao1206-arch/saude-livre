@@ -260,6 +260,32 @@ describe("leitura da fila", () => {
     expect(calls.settings).toHaveBeenCalledTimes(1);
   });
 
+  it("o botão Atualizar só acende na leitura que a pessoa pediu", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(tree(session()));
+    await queue();
+    const button = () => screen.getByRole("button", { name: /^Atualizar/ });
+    let answer!: () => void;
+    const hold = () =>
+      calls.overview.mockImplementationOnce(async (filter: C.OfficialRecordOverviewRequest) => {
+        await new Promise<void>((r) => (answer = r));
+        return createOfficialRecordsMock(session()).overview(filter);
+      });
+    hold();
+    await user.click(button());
+    expect(button()).toHaveAttribute("aria-busy", "true");
+    await act(async () => answer());
+    await waitFor(() => expect(button()).not.toHaveAttribute("aria-busy", "true"));
+    // A automática, 30 segundos depois, lê sem acender nada.
+    hold();
+    const before = calls.overview.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(31_000));
+    expect(calls.overview.mock.calls.length).toBe(before + 1);
+    expect(button()).not.toHaveAttribute("aria-busy", "true");
+    await act(async () => answer());
+  });
+
   it("carregando, reserva o lugar dos números sem mostrar zero", async () => {
     let answer!: (v: C.OfficialRecordOverview) => void;
     calls.overview.mockReturnValueOnce(new Promise<C.OfficialRecordOverview>((r) => (answer = r)));

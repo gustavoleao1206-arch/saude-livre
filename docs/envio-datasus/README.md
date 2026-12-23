@@ -27,6 +27,7 @@ fila parada. Com o envio desligado, não há aviso. O Administrador liga e desli
 | Documento | Para quem |
 |---|---|
 | [ATIVACAO.md](ATIVACAO.md) | Ligar, conferir e voltar atrás |
+| [MATRIZ.md](MATRIZ.md) | A tela da matriz: ligar, conferir, voltar e o que falta para enviar |
 | [ROTEIRO-GESTOR.md](ROTEIRO-GESTOR.md) | Credenciamento no portal do DATASUS |
 | [ROTEIRO-INTEGRADOR.md](ROTEIRO-INTEGRADOR.md) | Homologação e evidências |
 | [PENDENCIAS.md](PENDENCIAS.md) | O que falta por unidade e as decisões |
@@ -34,5 +35,5 @@ fila parada. Com o envio desligado, não há aviso. O Administrador liga e desli
 | [TABELAS.md](TABELAS.md) | Versões das tabelas e a conferência a cada 15 dias |
 | [FONTES.md](FONTES.md) | O que foi lido e o que não abriu |
 
-Decisões técnicas: `.ai/decisions/ADR-0066-envio-ao-datasus-rnds.md` e, para a correção de dose e o aviso de prazo,
-`.ai/decisions/ADR-0072-correcao-de-dose-como-retificacao-oficial.md`. As imagens em `capturas/` usam só dados fictícios.
+Decisões técnicas: `.ai/decisions/ADR-0066-envio-ao-datasus-rnds.md`; para a correção de dose e o aviso de prazo,
+`.ai/decisions/ADR-0072-correcao-de-dose-como-retificacao-oficial.md`; para a tela da matriz, `.ai/decisions/ADR-0075-envio-ao-datasus-na-matriz.md`. As imagens em `capturas/` usam só dados fictícios.

@@ -121,11 +121,11 @@ function Workspace() {
   const failed = !!reading.error;
   const reloadTotals = reading.reload;
   const now = useRefresh(overview, { overview: reloadTotals, list: list.refresh });
-  /** A leitura que a pessoa pediu para renovar: a atualização automática não acende o botão. */
-  const [asked, setAsked] = useState(false);
-  const busy = asked && (reading.loading || list.busy);
+  /** A releitura que a pessoa pediu: nem a atualização automática nem a troca de filtro acendem o botão. */
+  const [asked, setAsked] = useState<{ filter: unknown; revision: number }>();
+  const busy = reading.loading && asked?.filter === filter && asked.revision === reading.revision;
   const refresh = () => {
-    setAsked(true);
+    setAsked({ filter, revision: reading.revision + 1 });
     reloadTotals();
     list.refresh();
     if (manages) settings.reload();
