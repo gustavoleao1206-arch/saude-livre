@@ -228,10 +228,10 @@ it("filtra a lista por módulo e por não vistos", async () => {
   await userEvent.selectOptions(screen.getByRole("combobox"), "stock");
   expect(screen.getByText("Lote sintético perto do vencimento")).toBeVisible();
 });
-it("mostra onze rotinas, três prazos independentes e salva todas com liga/desliga", async () => {
+it("mostra treze rotinas, três prazos independentes e salva todas com liga/desliga", async () => {
   mount(<NotificationSettingsPage />);
   const switches = await screen.findAllByRole("switch");
-  expect(switches).toHaveLength(11);
+  expect(switches).toHaveLength(13);
   const input = screen.getByRole("spinbutton", { name: "Avisar quantos dias antes de o lote vencer" });
   expect(screen.getAllByRole("spinbutton")).toHaveLength(3);
   expect(input.closest("div.rounded-lg")).toHaveTextContent("Lote perto do vencimento");
@@ -358,6 +358,9 @@ it.each([
   ["companies", "contract_ends", null, "/empresas/contratos"],
   ["finance", "title_due_soon", refId, "/financeiro"],
   ["sales", "sale_request_pending", refId, "/vendas/aprovacoes"],
+  // ADR-0072: a lista já filtrada, sem nada da pessoa no endereço.
+  ["official_records", "send_late", null, "/aplicacoes/envios?prazo=atrasadas"],
+  ["official_records", "send_due_soon", null, "/aplicacoes/envios?prazo=perto"],
 ])("o aviso de %s (%s) abre a tela dele", (source, kind, ref, href) => {
   expect(
     notificationHref(

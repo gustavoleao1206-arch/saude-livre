@@ -32,8 +32,12 @@ export interface FakeRndsHit {
   readonly headers: IncomingHttpHeaders;
   readonly clientFingerprint: string;
 }
-/** `drop`: a RNDS grava e a conexão cai antes da resposta. `lost`: a conexão cai antes de a RNDS receber. */
-export type FakeRndsBehavior =
+/**
+ * `drop`: a RNDS grava e a conexão cai antes da resposta. `lost`: a conexão cai antes de a RNDS receber. A função roda com
+ * o pedido em curso (o que alguém faz no CRM enquanto a RNDS não responde) e devolve o que acontece depois.
+ */
+export type FakeRndsBehavior = FakeRndsAnswer | (() => Promise<FakeRndsAnswer | undefined>);
+type FakeRndsAnswer =
   'drop' | 'lost' | { readonly status: number; readonly body?: unknown; readonly headers?: Record<string, string> };
 
 export interface FakeRnds {
@@ -86,7 +90,7 @@ export async function startFakeRnds(): Promise<FakeRnds> {
       const peer = socket.getPeerCertificate();
       const chunks: Buffer[] = [];
       req.on('data', (c: Buffer) => chunks.push(c));
-      req.on('end', () => {
+      const respond = async (): Promise<void> => {
         const url = new URL(req.url!, 'https://local.invalid');
         const send = (status: number, body?: unknown, headers: Record<string, string> = {}) => {
           res.writeHead(status, { 'Content-Type': 'application/json', ...headers });
@@ -114,7 +118,8 @@ export async function startFakeRnds(): Promise<FakeRnds> {
         if (url.pathname === '/api/fhir/r4/metadata') return send(200, { resourceType: 'CapabilityStatement' });
 
         if (req.method === 'GET' && url.pathname === '/api/identifier') {
-          const planned = state.lookupPlan.shift();
+          const step = state.lookupPlan.shift();
+          const planned = typeof step === 'function' ? await step() : step;
           if (planned === 'drop' || planned === 'lost') return void req.socket.destroy();
           if (planned) return send(planned.status, planned.body, planned.headers);
           const rows = state.documents.filter((d) => d.localId === url.searchParams.get('value'));
@@ -132,7 +137,8 @@ export async function startFakeRnds(): Promise<FakeRnds> {
           );
         }
 
-        const planned = state.plan.shift();
+        const step = state.plan.shift();
+        const planned = typeof step === 'function' ? await step() : step;
         if (planned === 'lost') return void req.socket.destroy();
         if (planned && planned !== 'drop') return send(planned.status, planned.body, planned.headers);
 
@@ -174,7 +180,8 @@ export async function startFakeRnds(): Promise<FakeRnds> {
         if (planned === 'drop') return void req.socket.destroy();
         const location = `/api/fhir/r4/Bundle/${document.id}`;
         return send(201, undefined, { Location: location, 'Content-Location': location });
-      });
+      };
+      req.on('end', () => void respond());
     },
   );
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

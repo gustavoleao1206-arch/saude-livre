@@ -297,3 +297,65 @@ test("a pessoa volta à tela anterior e retorna à nova na mesma aba", async ({ 
   await page.getByRole("button", { name: "Voltar para a tela nova" }).click();
   await expect(heading(page, "Envio ao DATASUS")).toBeVisible();
 });
+
+test("o sino avisa o prazo sem dizer de quem é, e abre a lista já filtrada, também de dentro da tela (ADR-0072)", async ({
+  page,
+  context,
+}) => {
+  await useProfile(context, "admin");
+  const late = "4 registros fora do prazo de envio ao DATASUS";
+  const soon = "3 registros perto do prazo de envio ao DATASUS";
+  const { activeUnitId } = getMockSession("admin");
+  await page.route(/\/api\/v1\/notifications\?/, (route) =>
+    route.fulfill({
+      json: {
+        unseen: 2,
+        items: (
+          [
+            ["send_late", "critical", late],
+            ["send_due_soon", "warning", soon],
+          ] as const
+        ).map(([kind, severity, message]) => ({
+          source: "official_records",
+          kind,
+          entityType: null,
+          key: `official_records:${kind}:20261223-t8a1b2-0123456789ab`,
+          severity,
+          unitId: activeUnitId,
+          unitName: "Unidade Fictícia",
+          message,
+          refId: null,
+          at: "2026-12-23T12:00:00.000Z",
+          seen: false,
+        })),
+      },
+    }),
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page);
+  // A busca da visita anterior não pode esconder o que o aviso contou.
+  await page.getByRole("searchbox").fill("Alice");
+  await expect(rows(page)).toHaveCount(1);
+  await page.goto("/dashboard");
+  const bell = page.getByRole("button", { name: /^Avisos: 2 não vistos/ });
+  await bell.click();
+  const list = page.getByRole("list", { name: "Avisos da unidade" });
+  await expect(list).toContainText("Crítico");
+  await fits(page);
+  await axe(page);
+  await shot(page, "sino-prazo");
+  await list.getByRole("link", { name: late }).click();
+  await expect(page).toHaveURL(/\/aplicacoes\/envios\?prazo=atrasadas$/);
+  await expect(rows(page).first()).toBeVisible({ timeout: 20_000 });
+  await settled(page);
+  const pressed = page.getByRole("button", { name: /atrasadas?$/ });
+  await expect(pressed).toHaveAttribute("aria-pressed", "true");
+  const total = Number(/^\d+/.exec((await pressed.innerText()).trim())![0]);
+  await expect(rows(page)).toHaveCount(total);
+  // De dentro da própria tela, o outro aviso troca o filtro.
+  await bell.click();
+  await list.getByRole("link", { name: soon }).click();
+  await expect(page).toHaveURL(/prazo=perto$/);
+  await expect(page.getByRole("button", { name: /perto do prazo$/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(pressed).toHaveAttribute("aria-pressed", "false");
+});

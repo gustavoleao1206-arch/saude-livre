@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   type APPLICATION_DOSES,
+  NOTIFICATION_ROUTINE_CATALOG,
+  NotificationKeySchema,
+  NotificationSchema,
+  OFFICIAL_RECORD_ALERT_KINDS,
   OFFICIAL_RECORD_CHANNEL_MESSAGES,
   OFFICIAL_RECORD_CHANNEL_STATES,
   OFFICIAL_RECORD_GROUPS,
@@ -32,6 +36,30 @@ describe('Envio ao DATASUS (0.88.0, ADR-0066)', () => {
     // "Confirmado pela RNDS" é só a produção: homologação e simulação dizem o que são.
     expect(OFFICIAL_RECORD_STATE_LABELS.homologated).toMatch(/homologação/);
     expect(OFFICIAL_RECORD_STATE_LABELS.simulated).toMatch(/sem valor oficial/);
+  });
+
+  it('o prazo do envio entra na central de avisos com origem, chave e rotina próprias (0.95.0, ADR-0072)', () => {
+    const key = `official_records:send_late:20261223-t8a1b2-${uuid.slice(-12)}`;
+    expect(NotificationKeySchema.safeParse(key).success).toBe(true);
+    const notice = {
+      source: 'official_records',
+      kind: 'send_late',
+      entityType: null,
+      key,
+      severity: 'critical',
+      unitId: uuid,
+      unitName: 'Unidade Fictícia',
+      message: '2 registros fora do prazo de envio ao DATASUS',
+      refId: null,
+      at: '2026-12-23T12:00:00.000Z',
+      seen: false,
+    };
+    expect(NotificationSchema.safeParse(notice).success).toBe(true);
+    expect(NotificationSchema.safeParse({ ...notice, kind: 'title_overdue' }).success).toBe(false);
+    const routines = Object.values(NOTIFICATION_ROUTINE_CATALOG).filter((r) => r.source === 'official_records');
+    expect(routines.map((r) => r.kind)).toEqual([...OFFICIAL_RECORD_ALERT_KINDS]);
+    // O prazo é o oficial: a rede liga ou desliga, mas não escolhe os dias.
+    expect(routines.every((r) => r.days === null && r.enabledByDefault)).toBe(true);
   });
 
   it('a dose só tem código quando o significado é o mesmo e a tabela do PNI a admite para a vacina', () => {

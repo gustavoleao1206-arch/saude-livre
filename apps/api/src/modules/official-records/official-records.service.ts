@@ -12,7 +12,6 @@ import {
   type OfficialRecordSummary,
 } from '@sl/contracts';
 import type { z } from 'zod';
-import { RNDS_PROVIDER, type RndsProvider } from './rnds-provider.js';
 import { actorOf } from '../../core/audit/actor.js';
 import { AuditService } from '../../core/audit/audit.service.js';
 import type { RequestAuth } from '../../core/auth/request-auth.js';
@@ -22,7 +21,10 @@ import type { ClientInfo } from '../../core/http/client-info.js';
 import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
+import { sql } from '../../core/db/sql.js';
 import { requireUnit } from '../stock/stock-reads.service.js';
+import { officialEventAtSql } from './official-records-query.js';
+import { RNDS_PROVIDER, type RndsProvider } from './rnds-provider.js';
 
 export type OfficialRecordListInput = z.output<typeof OfficialRecordListQuerySchema>;
 
@@ -100,7 +102,7 @@ export class OfficialRecordsService {
                v.id AS vaccine_id, v.name AS vaccine_name, u.id AS vaccinator_id, u.name AS vaccinator_name
           FROM rnds_outbox d
           JOIN vaccine_applications a ON a.tenant_id = d.tenant_id AND a.id = d.application_id
-          CROSS JOIN LATERAL (SELECT CASE WHEN d.kind='register' THEN a.applied_at ELSE d.created_at END AS event_at) timing
+          CROSS JOIN LATERAL (SELECT ${officialEventAtSql(sql`d`, this.provider.environment, sql`d.created_at`)} AS event_at) timing
           JOIN units un ON un.tenant_id = a.tenant_id AND un.id = a.unit_id
           JOIN vaccine_products vp ON vp.tenant_id = a.tenant_id AND vp.id = a.product_id
           JOIN patients p ON p.tenant_id = a.tenant_id AND p.id = a.patient_person_id
@@ -181,7 +183,7 @@ export class OfficialRecordsService {
                min(timing.event_at) FILTER (WHERE d.status = ANY(${UNCONFIRMED}::text[])) AS oldest
           FROM rnds_outbox d
           JOIN vaccine_applications a ON a.tenant_id = d.tenant_id AND a.id = d.application_id
-          CROSS JOIN LATERAL (SELECT CASE WHEN d.kind='register' THEN a.applied_at ELSE d.created_at END AS event_at) timing
+          CROSS JOIN LATERAL (SELECT ${officialEventAtSql(sql`d`, this.provider.environment, sql`d.created_at`)} AS event_at) timing
          WHERE d.unit_id = ${unit.id}::uuid`;
       return {
         pending: row?.pending ?? 0,

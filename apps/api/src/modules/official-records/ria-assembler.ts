@@ -136,6 +136,25 @@ export class RiaAssembler {
     };
   }
 
+  /** O que a RNDS tem hoje de uma aplicação, pela última versão aceita dela. */
+  async accepted(
+    tx: TenantTransactionClient,
+    source: RiaSource & { readonly patientId: string },
+  ): Promise<RiaContent | null> {
+    const version = await tx.rndsVersion.findFirst({
+      where: { applicationId: source.applicationId },
+      orderBy: { number: 'desc' },
+      select: { documentSealed: true },
+    });
+    if (!version?.documentSealed) return null;
+    const owner = { tenantId: source.tenantId, patientId: source.patientId };
+    const data = JSON.parse(this.pii.openNote(owner, 'application_note', version.documentSealed)) as {
+      applicationId?: string;
+      content?: RiaContent;
+    };
+    return data.applicationId === source.applicationId ? (data.content ?? null) : null;
+  }
+
   /** O contexto cifrado só vale para a aplicação dele. */
   private openContext(
     owner: { tenantId: string; patientId: string },

@@ -2,6 +2,19 @@
 
 _Atualizado em 23/12/2026 pelo Claude._
 
+## Na `develop` em 23/12/2026: correção de dose no DATASUS e prazo no sino (ADR-0072, contratos 0.95.0, T-0109)
+
+Junto na `develop` com o OK do proprietário; falta publicar. São os dois pontos que faltavam no Envio ao DATASUS. **Nada foi transmitido à RNDS**, e o envio continua desligado em produção.
+
+- **Corrigir na Central uma dose já aceita** gera uma única retificação oficial, com o identificador original e o id anterior. Antes, ficava à espera de uma exclusão
+  manual. A janela "Corrigir registro" diz, antes de gravar, o que acontece na RNDS. Nenhuma exclusão é automática.
+- **Prazo no sino:** registros perto do prazo e fora do prazo, por unidade, só com a contagem, também com a fila parada. O aviso abre a lista filtrada. Com o envio
+  desligado, não há aviso: hoje, em produção, nada muda no sino.
+- **Dois pontos pequenos resolvidos junto:** a dose corrigida enquanto o envio estava no ar, e recusada pela RNDS, não fica mais presa em "Espera o registro anterior"; e a
+  dose anterior ao início do envio, quando corrigida, entra na marcação em lote.
+- **Migrações** `20261227090000_m08_correcao_como_retificacao` e `20261227100000_m14c_avisos_prazo_datasus`: só acrescentam. Nenhuma linha muda.
+- **Falta antes de ligar o envio:** a homologação na RNDS (credenciais, casos do roteiro do integrador) e o sistema anterior parar de enviar.
+
 ## Na `develop` em 23/12/2026: boletos vinculados à nota do Contas a pagar (ADR-0071, contratos 0.94.0, T-0108)
 
 Junto na `develop` com o OK do proprietário; falta publicar.
@@ -55,7 +68,7 @@ Pedido do proprietário de 23/12/2026. Junto na `develop` com o OK do proprietá
   proprietário, no mesmo reinício. A Ponta Verde só com novo OK.
 - **O envio à RNDS continua desligado** (`RNDS_PROVIDER` sem valor): nada é transmitido.
 - **Conferência dos dois pedidos em 23/12/2026:** relidos item a item contra o código. As duas telas passaram juntas no navegador, com todas as chaves da Serraria ligadas (31 testes,
-  Chrome, API fictícia); o que usa a ficha anterior de paciente passou à parte. Faltam dois pontos do DATASUS, em construção na T-0109: a substituição oficial na correção de uma dose já aceita e o aviso de prazo no sino.
+  Chrome, API fictícia); o que usa a ficha anterior de paciente passou à parte. Os dois pontos do DATASUS que faltavam estão prontos na branch da T-0109 (bloco no topo).
 
 ## Dois avisos novos no sino (ADR-0025, contratos 0.92.0)
 
@@ -91,10 +104,8 @@ de 2.300 cadastros ficaram com a pendência "Paciente sem o sexo informado".
 - **Memória da montagem:** o site monta com 1.800 MB e falha com 1.700; o servidor para em 2.048. Reduzir antes da próxima entrega grande.
 - **Ligação entre a Central e o DATASUS:** a conferência pergunta o contato com hanseníase na BCG. A dose corrigida depois de aceita pela RNDS espera a decisão de uma
   pessoa sobre o registro anterior, e nunca sai em dobro (cenário 08h de `rnds-scenarios.e2e.test.ts`).
-- **Falta antes de ligar o envio:** usar a substituição oficial (`replace`) quando a Central corrige lote, data ou dose de um registro já aceito. Hoje o caminho é
-  decidir na tela do envio entre excluir e manter o anterior.
-- **Dois pontos pequenos, também antes de ligar o envio:** a dose corrigida enquanto o envio está no ar, e recusada pela RNDS, continua na lista como "Espera o registro
-  anterior"; e a dose anterior ao início do envio, quando corrigida, é marcada uma a uma, porque o "marcar em lote" a pula.
+- **O que faltava no código antes de ligar o envio** (a substituição oficial na correção e dois pontos menores da lista) foi resolvido na T-0109 (ADR-0072). Enquanto ela
+  não entra no ar, o caminho continua sendo decidir na tela do envio entre excluir e manter o anterior.
 - **Atualização simulada:** num banco na versão 9359829a (a que está no ar), com 194 tabelas preenchidas e 2.845 linhas fictícias, as quatro migrações entraram em poucos
   segundos e nenhuma linha mudou.
 - **CI:** os testes da API correm em duas metades, e o E2E com a API real tem job próprio. Nenhuma verificação mudou.

@@ -1,5 +1,30 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.95.0 — 2026-12-23 (DATASUS: a correção como retificação oficial e o prazo no sino)
+
+ADR-0072, T-0109. Migrações `20261227090000` (duas colunas vazias em `rnds_outbox`, regras do banco) e `20261227100000` (dois CHECKs da central
+de avisos). As versões 0.93.0 e 0.94.0 são de outras entregas (recebimento de vacinas e boletos nas notas).
+
+### Novo
+- `RectificationOptions.officialEffect` (`GET /applications/:id/rectification`): o que a correção faz com o registro oficial da dose, para
+  a tela dizer antes de gravar: `first_send`, `replace`, `checking`, `already_replaced`, `other_system`, `before_start` ou nulo (dose sem
+  envio). Os textos estão em `RECTIFICATION_OFFICIAL_EFFECT_MESSAGES`.
+- Situação `corrected` ("Corrigida por outro registro") no envio ao DATASUS: o registro aceito que depois foi corrigido na Central. Sem
+  grupo: não pede ação nem entra em "Confirmadas".
+- `OfficialRecordDetail.correctedById`: em `corrected`, o registro que nasceu da correção.
+- Evento `unchanged`: a correção não mudou nenhum dado oficial, e nada foi enviado.
+- Central de avisos: origem `official_records` ("Envio ao DATASUS"), tipos `send_late` e `send_due_soon`, e as rotinas
+  `official_record_late` e `official_record_due_soon`, ligadas e sem prazo próprio (vale o oficial).
+
+### Mudou
+- `OfficialRecordDetail.localId`: na correção que vai como retificação, é o identificador do registro original, que a RNDS já conhece.
+- `OfficialRecordDetail.versions`: as versões do registro na RNDS, mesmo quando nasceram de aplicações diferentes.
+- `POST /applications/:id/rectification`: a dose já aceita gera uma retificação oficial, e não mais um pedido de exclusão e um registro novo.
+  O pedido e a resposta não mudam.
+
+### Atenção
+- `PUT /notification-settings` pede todas as rotinas: agora são 13.
+
 ## 0.94.0 — 2026-12-23 (boletos vinculados à nota em Contas a pagar)
 
 ADR-0071, T-0108, pedido do proprietário de 23/12/2026. Migração `20261226090000_m06_boletos_vinculados`: quatro tabelas, duas funções e

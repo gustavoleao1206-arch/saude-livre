@@ -10,13 +10,15 @@ import { sql } from '../../core/db/sql.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { RiaAssembler, type RiaLoaded } from './ria-assembler.js';
-import { riaContent } from './ria-bundle.js';
-import { missingInRegistry, previousRecordSql } from './official-records-query.js';
+import { riaChanges, riaContent } from './ria-bundle.js';
+import { leaveOriginal, openExclusion } from './official-correction.js';
+import { correctionSql, missingInRegistry, previousRecordSql } from './official-records-query.js';
 import { RNDS_CHANNEL_WAIT_MS } from './rnds-channel.service.js';
 import {
   MISSING_ISSUES,
   RNDS_DUPLICATE_CODE,
   RNDS_EXHAUSTED_CODE,
+  isReviewCode,
   RNDS_INVALID_DATA_CODE,
   rndsIssue,
 } from './rnds-errors.js';
@@ -54,8 +56,13 @@ interface Claimed {
   readonly tenantId: string;
   readonly unitId: string;
   readonly outboxId: string;
+  /** O que sai. A correção de um registro aceito é uma linha `register` que sai como `replace` (ADR-0072). */
   readonly kind: RndsKind;
   readonly applicationId: string;
+  /** O registro original que esta correção continua, saia ela como retificação ou não. */
+  readonly correctsId: string | null;
+  /** A aplicação que deu o identificador local do registro na RNDS: a própria, ou a original de uma correção. */
+  readonly localId: string;
   readonly attempt: number;
   readonly failures: number;
   readonly absentAt: Date | null;
@@ -75,7 +82,8 @@ type Settled = 'confirmed' | 'failed' | 'postponed' | 'withdrawn' | 'channel' | 
  * - o que vai sair fica guardado antes de sair: a consulta e a versão aceita falam do que foi enviado, não do cadastro de
  *   agora;
  * - a recusa espera a correção e volta sozinha quando o conteúdo do registro muda;
- * - a exclusão e a retificação só saem com a decisão de uma pessoa;
+ * - a exclusão e a retificação só saem com a decisão de uma pessoa. A correção feita na Central é uma delas (ADR-0072):
+ *   sai como a retificação do registro original, uma vez, e nunca como outra dose;
  * - nada aqui toca em estoque, pacote, cobrança ou nota.
  * Desligada nos testes (chamam `runOnce`) e com o transmissor `disabled`.
  */
@@ -173,7 +181,8 @@ export class RndsQueueService implements OnApplicationBootstrap, OnModuleDestroy
   /**
    * O que pode sair agora, só com o envio da unidade ligado. O registro anterior ao início do envio da unidade fica
    * separado, a não ser que uma pessoa o libere; o da dose estornada e aplicada de novo espera o anterior sair da RNDS; a
-   * exclusão espera a decisão e a retificação em curso; a retificação espera o registro aceito.
+   * exclusão espera a decisão e a retificação em curso; a retificação espera o registro aceito. A correção de um registro
+   * que a RNDS já tem sai como retificação dele, sem esses dois cortes: não há dose nova.
    */
   private readonly dueSql = (tx: TenantTransactionClient, unitId: string) => {
     const now = this.clock.now();
@@ -184,14 +193,18 @@ export class RndsQueueService implements OnApplicationBootstrap, OnModuleDestroy
         JOIN vaccine_applications a ON a.tenant_id = o.tenant_id AND a.id = o.application_id
         LEFT JOIN rnds_outbox r ON r.tenant_id = o.tenant_id AND r.application_id = o.application_id AND r.kind = 'register'
         LEFT JOIN rnds_unit_settings s ON s.tenant_id = o.tenant_id AND s.unit_id = o.unit_id AND s.environment = ${environment}
+        CROSS JOIN LATERAL (SELECT ${correctionSql(sql`o`, environment)} AS correction) doc
        WHERE o.unit_id = ${unitId}::uuid AND o.status = 'pending' AND o.next_attempt_at <= ${now}
          AND (o.environment IS NULL OR o.environment = ${environment})
          AND (NOT ${gated} OR coalesce(s.enabled, false)) AND a.applied_at <= ${now}
          AND CASE o.kind
-           WHEN 'register' THEN o.decision IS NOT DISTINCT FROM 'release'
-             OR coalesce(o.last_error_code = ANY(${OFFICIAL_RECORD_REVIEW_CODES}::text[]), false)
-             OR ((NOT ${gated} OR coalesce(a.applied_at >= s.sends_from, false))
-               AND ${previousRecordSql(environment, sql`s.sends_from`)} IS NULL)
+           WHEN 'register' THEN CASE
+             WHEN coalesce(o.last_error_code = ANY(${OFFICIAL_RECORD_REVIEW_CODES}::text[]), false) THEN true
+             WHEN doc.correction = 'open' THEN true
+             WHEN doc.correction = 'busy' THEN false
+             ELSE o.decision IS NOT DISTINCT FROM 'release'
+               OR ((NOT ${gated} OR coalesce(a.applied_at >= s.sends_from, false))
+                 AND ${previousRecordSql(environment, sql`s.sends_from`)} IS NULL) END
            WHEN 'replace' THEN r.status = 'confirmed' AND r.environment = ${environment}
            ELSE o.decision = 'exclude' AND r.status = 'confirmed' AND r.environment = ${environment}
              AND NOT EXISTS (SELECT 1 FROM rnds_outbox p
@@ -214,26 +227,44 @@ export class RndsQueueService implements OnApplicationBootstrap, OnModuleDestroy
       const [picked] = await this.dueSql(tx, unitId);
       if (!picked) return null;
       const now = this.clock.now();
-      const [row] = await tx.$queryRaw<Claimed[]>`
+      const reconcile = sql`coalesce(o.last_error_code = ANY(${OFFICIAL_RECORD_REVIEW_CODES}::text[]), false)`;
+      const [row] = await tx.$queryRaw<(Omit<Claimed, 'localId'> & { replacesId: string | null })[]>`
         UPDATE rnds_outbox d
            SET status = 'processing', environment = ${this.provider.environment}, attempts = d.attempts + 1,
-               processing_started_at = ${now}, updated_at = ${now}
-         WHERE d.id = ${picked.id}::uuid
+               processing_started_at = ${now}, updated_at = ${now}, replaces_external_id = f.replaces_external_id
+          FROM (SELECT o.id,
+                       -- O que saiu com resultado incerto continua sendo o que era: só a consulta responde.
+                       CASE WHEN ${reconcile} THEN o.replaces_external_id
+                            WHEN ${correctionSql(sql`o`, this.provider.environment)} = 'open' THEN (
+                              SELECT t.external_id FROM rnds_outbox t
+                               WHERE t.tenant_id = o.tenant_id AND t.application_id = o.corrects_application_id
+                                 AND t.kind = 'register') END AS replaces_external_id
+                  FROM rnds_outbox o WHERE o.id = ${picked.id}::uuid) f
+         WHERE d.id = f.id
         RETURNING d.tenant_id AS "tenantId", d.unit_id AS "unitId", d.id AS "outboxId", d.kind AS "kind",
                   d.application_id AS "applicationId", d.attempts AS "attempt", d.failures AS "failures",
                   d.absent_at AS "absentAt", d.last_error_code AS "lastErrorCode",
                   coalesce(d.last_error_code = ANY(${OFFICIAL_RECORD_REVIEW_CODES}::text[]), false) AS "reconcileOnly",
-                  d.sent_requester_id AS "sentRequesterId", NULL AS "registeredId"`;
+                  d.sent_requester_id AS "sentRequesterId", NULL AS "registeredId",
+                  d.corrects_application_id AS "correctsId", d.replaces_external_id AS "replacesId"`;
       if (!row) return null;
+      if (row.replacesId !== null && row.correctsId !== null)
+        return { ...row, kind: 'replace', registeredId: row.replacesId, localId: row.correctsId };
       // O registro em vigor na RNDS: o que a retificação substitui ou a exclusão apaga.
-      const [accepted] = await tx.$queryRaw<{ external_id: string | null; sent_requester_id: string | null }[]>`
-        SELECT external_id, sent_requester_id FROM rnds_outbox
+      const [accepted] = await tx.$queryRaw<
+        { external_id: string | null; sent_requester_id: string | null; local_id: string }[]
+      >`
+        SELECT external_id, sent_requester_id,
+               CASE WHEN replaces_external_id IS NULL THEN application_id ELSE corrects_application_id END AS local_id
+          FROM rnds_outbox
          WHERE application_id = ${row.applicationId}::uuid AND status = 'confirmed' AND kind <> 'cancel'
            AND (kind = 'register' OR ${row.kind} = 'cancel')
          ORDER BY (kind = 'replace') DESC LIMIT 1`;
       return {
         ...row,
         registeredId: accepted?.external_id ?? null,
+        // A exclusão de uma correção que saiu como retificação procura o registro pelo identificador do original.
+        localId: row.kind === 'cancel' ? (accepted?.local_id ?? row.applicationId) : row.applicationId,
         sentRequesterId: row.kind === 'cancel' ? (accepted?.sent_requester_id ?? null) : row.sentRequesterId,
       };
     });
@@ -244,7 +275,8 @@ export class RndsQueueService implements OnApplicationBootstrap, OnModuleDestroy
   private async process(item: Claimed, session: RndsSession): Promise<Settled> {
     let record: RiaLoaded;
     try {
-      record = await this.assembler.load({ tenantId: item.tenantId, applicationId: item.applicationId });
+      const loaded = await this.assembler.load({ tenantId: item.tenantId, applicationId: item.applicationId });
+      record = { ...loaded, localId: item.localId };
     } catch {
       // Nada saiu: ou é a mesma dúvida de antes, ou é uma falha passageira do próprio CRM.
       return this.settle(item, null, {
@@ -255,6 +287,7 @@ export class RndsQueueService implements OnApplicationBootstrap, OnModuleDestroy
     }
     // Estornada enquanto esperava a vez: o registro não sai.
     if (item.kind !== 'cancel' && record.reversed && !item.reconcileOnly) return this.withdraw(item);
+    if (await this.unchanged(item, record)) return this.leaveAsIs(item);
     if (!(await this.keep(item))) return 'lost';
     let held = false;
     const outcome = await session
@@ -381,6 +414,9 @@ export class RndsQueueService implements OnApplicationBootstrap, OnModuleDestroy
         return 'postponed';
       };
       const fail = async (code: string, message: string): Promise<Settled> => {
+        // Recusada, e a aplicação foi estornada ou corrigida enquanto ela saía: nada chegou lá, e não há o que consertar.
+        if (item.kind !== 'cancel' && !isReviewCode(code) && (await this.isReversed(tx, item)))
+          return this.withdrawIn(tx, item, now);
         await tx.rndsOutbox.update({
           where: { id: item.outboxId },
           data: {
@@ -510,6 +546,9 @@ export class RndsQueueService implements OnApplicationBootstrap, OnModuleDestroy
         },
       });
     }
+    // Corrigida enquanto a retificação dela saía: a RNDS já usou a única que aceita, e o que ficou lá é a versão anterior à
+    // correção. Só uma pessoa decide se ela sai (ADR-0072).
+    if (item.kind === 'replace' && (await this.isReversed(tx, item))) await openExclusion(tx, item);
     await this.event(tx, item, 'confirmed', { externalId: outcome.externalId });
     await this.record(tx, item, 'application.official_record_confirmed', {
       kind: item.kind,
@@ -539,12 +578,47 @@ export class RndsQueueService implements OnApplicationBootstrap, OnModuleDestroy
       data: { ...clean, status: 'pending', attempts: item.attempt - 1, absentAt: null },
     });
     await tx.rndsOutbox.update({ where: { id: item.outboxId }, data: { status: 'skipped' } });
-    if (item.kind === 'register')
+    // A correção que saía como retificação também é a linha `register` da aplicação dela.
+    if (item.kind === 'register' || item.correctsId)
       await tx.rndsOutbox.updateMany({
         where: { applicationId: item.applicationId, kind: 'cancel', status: { in: ['pending', 'error'] } },
         data: { ...clean, status: 'skipped' },
       });
+    // A correção que não chegou deixa na RNDS o registro original dela.
+    if (item.correctsId) await leaveOriginal(tx, item.correctsId);
     return 'withdrawn';
+  }
+
+  private async isReversed(tx: TenantTransactionClient, item: Claimed): Promise<boolean> {
+    return (await tx.vaccineApplication.count({ where: { id: item.applicationId, reversedAt: { not: null } } })) > 0;
+  }
+
+  // ---------------------------------------------------------------- correção (ADR-0072)
+
+  /** A correção que não muda nada do que a RNDS guarda (só a hora, no mesmo dia) não gasta a única retificação da dose. */
+  private unchanged(item: Claimed, record: RiaLoaded): Promise<boolean> {
+    const originalId = item.correctsId;
+    if (item.kind !== 'replace' || !originalId || item.reconcileOnly) return Promise.resolve(false);
+    return this.db.runAs({ tenantId: item.tenantId, userId: null }, async (tx) => {
+      const source = { tenantId: item.tenantId, applicationId: originalId, patientId: record.patientId };
+      const accepted = await this.assembler.accepted(tx, source);
+      return accepted !== null && riaChanges(accepted, riaContent(record)).length === 0;
+    });
+  }
+
+  private leaveAsIs(item: Claimed): Promise<Settled> {
+    return this.db.runAs({ tenantId: item.tenantId, userId: null }, async (tx) => {
+      if ((await this.lock(tx, item)).length === 0) return 'lost';
+      const now = this.clock.now();
+      const clean = { processingStartedAt: null, updatedAt: now, lastErrorCode: null, lastErrorMessage: null };
+      await tx.rndsOutbox.update({
+        where: { id: item.outboxId },
+        data: { ...clean, status: 'pending', attempts: item.attempt - 1 },
+      });
+      await tx.rndsOutbox.update({ where: { id: item.outboxId }, data: { status: 'skipped' } });
+      await this.event(tx, item, 'unchanged', { externalId: item.registeredId });
+      return 'withdrawn';
+    });
   }
 
   // ---------------------------------------------------------------- correção do cadastro

@@ -20,6 +20,7 @@ import { isoDateOf } from '../../patients/patient-rules.js';
 import { hasAt } from '../../purchases/purchase-rules.js';
 import { correctVialUse, useOpenVial } from '../../stock/open-vials.js';
 import { activeRecallOf, holdForRecall, lockLotNumber, lockStockCosts, postStock } from '../../stock/stock-ledger.js';
+import { OfficialRecordsWorkspaceService } from '../../official-records/official-records-workspace.service.js';
 import { ApplicationsService, assertPossibleTime, lockSaleOfDose } from '../applications.service.js';
 import { settleForecasts } from './forecasts-sql.js';
 import { requeueRectified } from './official-queue.js';
@@ -41,6 +42,7 @@ export class RectificationService {
     private readonly clock: ClockService,
     private readonly pii: PiiCipher,
     private readonly applications: ApplicationsService,
+    private readonly officialRecords: OfficialRecordsWorkspaceService,
   ) {}
 
   async options(auth: RequestAuth, id: string): Promise<RectificationOptions> {
@@ -87,6 +89,8 @@ export class RectificationService {
         current: { lotId: lot.id, lotNumber: lot.lotNumber, expiresOn },
         lots: [current, ...free.filter((l) => l.lotId !== lot.id)],
         earliest: earliest.toISOString(),
+        // A pessoa vê antes de gravar se a RNDS vai ser atualizada: é a autorização da retificação oficial (ADR-0072).
+        officialEffect: await this.officialRecords.correctionEffect(tx, id),
       };
     });
   }
@@ -146,6 +150,7 @@ export class RectificationService {
       if (lot === undefined) throw new ProblemException('application.rectification_lot_unavailable');
 
       const now = this.clock.now();
+      const officialEffect = await this.officialRecords.correctionEffect(tx, id);
       const owner = { tenantId, patientId: row.patientPersonId };
       const reversalMovementId = await postStock(tx, {
         unitId: unit.id,
@@ -273,6 +278,8 @@ export class RectificationService {
         patientId: row.patientPersonId,
         fromId: id,
         toId: created.id,
+        userId: auth.user.id,
+        reason: input.reason,
         now,
       });
       const forecasts =
@@ -289,7 +296,7 @@ export class RectificationService {
           entityType: 'vaccine_application',
           entityId: created.id,
           entityLabel: view.vaccine.name,
-          changes: { rectifiesId: id, changed, sameLot, movementId, ...forecasts },
+          changes: { rectifiesId: id, changed, sameLot, movementId, officialEffect, ...forecasts },
         },
         tx,
       );

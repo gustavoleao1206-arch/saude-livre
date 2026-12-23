@@ -80,11 +80,17 @@ function RectifyForm({
       at ? dayAndHour(fromLocalInput(at, zone) ?? a.applied.at, zone) : "",
     ],
   ].filter((c): c is string[] => !!c);
+  // A RNDS guarda o dia, sem a hora: corrigir só a hora não muda o registro oficial nem gasta a retificação dele.
+  const sameRecord =
+    changes.length > 0 &&
+    changes.every(([label]) => label === "Hora da aplicação") &&
+    at.slice(0, 10) === original.slice(0, 10);
+  const replaces = o.officialEffect === "replace" && !sameRecord;
   return (
     <FormDialog
       title="Corrigir registro"
       description={`${about(d)}. A dose foi aplicada, mas algum dado foi registrado errado.`}
-      submit="Gravar a correção"
+      submit={replaces ? "Gravar e retificar na RNDS" : "Gravar a correção"}
       saving={saving}
       disabled={!changes.length}
       onClose={onClose}
@@ -103,13 +109,25 @@ function RectifyForm({
           { id: a.id, ...input },
           (key) => api.rectify(a.id, input, key),
           (fresh) => {
-            toast.success("Correção gravada. O registro original continua guardado.");
+            toast.success(
+              replaces
+                ? "Correção gravada. A retificação segue para a RNDS, e o registro original continua guardado."
+                : "Correção gravada. O registro original continua guardado.",
+            );
             onDone(fresh);
           },
         );
       }}
     >
       <Note>Pessoa, vacina ou profissional errados não são correção: use “Estornar aplicação” e registre de novo.</Note>
+      {o.officialEffect && (
+        <Note tone={["replace", "first_send"].includes(o.officialEffect) ? "info" : "warning"}>
+          <strong className="font-semibold">Envio ao DATASUS.</strong>{" "}
+          {o.officialEffect === "replace" && sameRecord
+            ? "A RNDS guarda só o dia da aplicação. Mudar a hora no mesmo dia não altera o registro de lá, e nada será enviado."
+            : C.RECTIFICATION_OFFICIAL_EFFECT_MESSAGES[o.officialEffect]}
+        </Note>
+      )}
       <SelectField
         id="rect-lot"
         label="Lote aplicado"
