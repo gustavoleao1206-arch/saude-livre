@@ -1,6 +1,6 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 22/12/2026 pelo Claude._
+_Atualizado em 23/12/2026 pelo Claude._
 
 ## Cadastro de pacientes e Termo do Pacote preenchido pela contratação (22/12/2026, contratos 0.87.0, ADR-0065, T-0102)
 
@@ -35,7 +35,7 @@ _Atualizado em 22/12/2026 pelo Claude._
   dados. Como publicar, ligar, conferir e voltar: `docs/financeiro/TELA-NOVA.md`.
 - **No ar desde 22/12/2026, às 21h38** (publicação 149, producao `4b0c6edf`), com o OK e o backup do proprietário. **Telas ligadas só na Serraria** desde as 21h51 (reinício 150), com o OK dele. A leitura do documento vale nas duas unidades. Ponta Verde só com novo OK. O reconhecimento do texto de fotos (OCR) está pronto e desligado. Parecer e testes em
   `.ai/reports/T-0101-review.md`.
-- **Correção de 22/12 (contratos 0.87.1, sem migração, ainda sem publicar):** a lista não oferece mais "Aprovar" a quem lançou, conferiu ou mudou o
+- **Correção de 22/12 (contratos 0.87.1, sem migração, no ar desde 23/12/2026, às 2h05, publicação 151):** a lista não oferece mais "Aprovar" a quem lançou, conferiu ou mudou o
   valor da conta, nem a quem fez isso em outra parcela dela. Diz "A aprovar por outra pessoa", com a mesma regra da API (`approvalNeedsOther`).
 
 ## Publicar o termo do pacote: confirmação sempre à vista (22/12/2026, sem contrato nem migração)
@@ -45,7 +45,15 @@ _Atualizado em 22/12/2026 pelo Claude._
 - **O que mudou** (`features/packages/terms.tsx`): na janela "Publicar versão", o texto rola sozinho, e a conferência, o botão e o "Fechar" ficam à
   vista no computador e no celular. O aviso diz que o rascunho ainda não vale, e a faixa da página aponta a versão a publicar.
 - **O que não mudou:** quem publica, a conferência obrigatória da revisão jurídica e o texto, que não muda depois de publicado.
-- **Ainda sem publicar no site.**
+- **No ar desde 23/12/2026, às 2h05** (publicação 151, producao `9359829a`), nas duas unidades. Nenhum termo está publicado: publicar o texto é do
+  proprietário, depois do jurídico.
+
+## Login: trocar de unidade ou de senha não derruba mais a sessão (22/12/2026, sem contrato nem migração)
+
+- **O que era:** um pedido que saía com a sessão antiga, no instante da troca, era recusado, e essa recusa apagava a sessão nova.
+- **O que mudou:** a API recusa sem mandar apagar o cookie, e o web confere a sessão atual antes de ir para o login. A leitura é refeita uma vez;
+  a gravação nunca é refeita. Causa e parecer em `.ai/reports/sessao-troca-de-token-revisao.md`.
+- **No ar desde 23/12/2026, às 2h05** (publicação 151, producao `9359829a`), nas duas unidades.
 
 ## Botão "Buscar endereço" ao lado do CEP (22/12/2026, sem contrato nem migração)
 
