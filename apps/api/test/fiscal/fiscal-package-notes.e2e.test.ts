@@ -1,4 +1,5 @@
 import {
+  addDays,
   ApplicationOptionsSchema,
   type DoseEntitlement,
   DoseEntitlementPageSchema,
@@ -24,6 +25,7 @@ import { type Comercial, semearComercial } from '../support/commerce.js';
 import { createOwnerClient } from '../support/db.js';
 import { chave, type Familia, semearFamilia } from '../support/patients.js';
 import { semearSuprimentos, type Suprimentos } from '../support/supplies.js';
+import { receberLote } from '../appointments/support.js';
 
 /** ADR-0055 §4: a nota do pacote no pagamento ou em cada dose aplicada, por CNPJ (emissor simulado, sl_test). */
 describe('fiscal: momento da nota do pacote (sl_test)', () => {
@@ -346,6 +348,47 @@ describe('fiscal: momento da nota do pacote (sl_test)', () => {
       ['authorized', null],
       ['cancelled', null],
     ]);
+  });
+
+  it('ADR-0068: corrigir o que a nota não diz não pede conferência; trocar o lote pede', async () => {
+    await configurar('application');
+    const v = await pacotePago();
+    const [d] = await doses(v.id);
+    const a = await aplicar(d!.id);
+    await emitir();
+    const certo = await receberLote(admin, sup, unidade, {
+      lote: 'NOTACERTA',
+      validade: addDays(t.clock.now().toISOString().slice(0, 10), 900),
+      doses: 2,
+      hoje: t.clock.now().toISOString().slice(0, 10),
+    });
+    const corrigir = async (id: string, over: object) => {
+      const atual = await db((tx) => tx.vaccineApplication.findUniqueOrThrow({ where: { id } }));
+      const res = await admin.post(
+        `/applications/${id}/rectification`,
+        {
+          lotId: atual.lotId,
+          dose: atual.dose,
+          site: atual.site,
+          appliedAt: atual.appliedAt.toISOString(),
+          reason: 'O registro conferido estava diferente',
+          ...over,
+        },
+        chave(),
+      );
+      expectStatus(res, 201);
+      return (res.body as { id: string }).id;
+    };
+    const conferencia = async () => (await notasDe(v.id)).map((n) => [n.status, n.review]);
+    const b = await corrigir(a, { site: 'right_vastus_lateralis' });
+    expect(await conferencia()).toEqual([['authorized', null]]);
+    const segunda = await corrigir(b, { dose: 'D2' });
+    expect(await conferencia()).toEqual([['authorized', null]]);
+    expect((await central(v.id)).attention).toBe(false);
+    expect((await resumo(v.id)).doses).toMatchObject([{ review: null, missing: false }]);
+    // A nota diz o lote: trocado, alguém confere.
+    await corrigir(segunda, { lotId: certo });
+    expect(await conferencia()).toEqual([['authorized', 'application_changed']]);
   });
 
   /** O emissor falha uma vez: a nota já tem o retrato gravado e volta para a fila. */

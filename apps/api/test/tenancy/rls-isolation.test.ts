@@ -195,6 +195,13 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'finance_titles',
       // Etapa 4b: a lista de preços do rascunho é substituída (sem UPDATE).
       'company_contract_prices',
+      // ADR-0067: as unidades e os preços se trocam no rascunho; o aditivo, a tabela e o documento mudam só as colunas
+      // da situação (privilégio por coluna).
+      'company_contract_units',
+      'company_contract_amendments',
+      'company_contract_documents',
+      'company_contract_price_tables',
+      'company_contract_price_items',
       // Etapa 4b: a baixa é só de inclusão (a linha só ganha as colunas do estorno).
       'finance_settlement_batches',
       'finance_settlements',
@@ -207,6 +214,12 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'application_screening_answers',
       // ADR-0014: a dose de outro local só ganha as colunas da anulação.
       'external_doses',
+      // ADR-0068: as regras aprovadas e as reações são só de inclusão; a previsão só muda as colunas da validação e do
+      // encerramento (privilégio por coluna).
+      'dose_forecasts',
+      'vaccination_schedule_approvals',
+      'adverse_events',
+      'adverse_event_entries',
       // M13 (ADR-0015): a nota só muda as colunas da situação (privilégio por coluna).
       'fiscal_documents',
       // M13 (ADR-0020): o certificado só muda as colunas do encerramento (privilégio por coluna).
@@ -266,6 +279,10 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'package_term_signers',
       // M09 C-27b: o envio à RNDS só muda as colunas da fila (privilégio por coluna).
       'rnds_outbox',
+      // ADR-0066: o acontecido e a versão só recebem inclusão; da credencial, só as colunas dela mudam.
+      'rnds_events',
+      'rnds_versions',
+      'rnds_unit_settings',
       // M07a (ADR-0018 e ADR-0019): nenhuma tabela da agenda deixa mudar o tenant (privilégio por coluna ou só
       // inclusão); a grade troca os horários e as exceções por exclusão e inclusão.
       'unit_schedule_settings',
@@ -352,6 +369,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         (t) =>
           t !== 'sale_items' &&
           t !== 'company_contract_prices' &&
+          t !== 'company_contract_units' &&
+          t !== 'company_contract_price_tables' &&
+          t !== 'company_contract_price_items' &&
           // ADR-0045 etapa 2: o vínculo do código do fornecedor se desfaz (DELETE auditado).
           t !== 'stock_supplier_codes' &&
           // ADR-0045 etapa 3: registrar a proposta de novo troca os preços dela.
@@ -377,6 +397,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'accounting_document_waivers',
       'client_companies',
       'company_contracts',
+      'company_contract_terms',
+      'company_contract_imports',
       'sale_services',
       // M09 (ADR-0016): o pacote se desativa.
       'vaccine_packages',
@@ -572,8 +594,16 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         finance_titles: 4,
         finance_title_attachments: 1,
         client_companies: 1,
-        company_contracts: 1,
+        // o rascunho da base e o ativo, com aditivo (ADR-0067)
+        company_contracts: 2,
         company_contract_prices: 1,
+        company_contract_units: 1,
+        company_contract_terms: 1,
+        company_contract_imports: 1,
+        company_contract_amendments: 1,
+        company_contract_documents: 1,
+        company_contract_price_tables: 2,
+        company_contract_price_items: 1,
         finance_settlement_batches: 1,
         finance_settlements: 1,
         professional_registries: 1,
@@ -583,6 +613,10 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         sale_revenue_entries: 1,
         application_screening_answers: 1,
         external_doses: 1,
+        dose_forecasts: 1,
+        vaccination_schedule_approvals: 1,
+        adverse_events: 1,
+        adverse_event_entries: 1,
         fiscal_settings: 1,
         // a nota cancelada do M13 e a nota com o retrato (ADR-0049), também cancelada
         fiscal_documents: 2,
@@ -634,6 +668,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         package_term_documents: 1,
         package_term_signers: 1,
         rnds_outbox: 1,
+        rnds_events: 1,
+        rnds_versions: 1,
+        rnds_unit_settings: 1,
         unit_schedule_settings: 1,
         unit_opening_hours: 1,
         unit_schedule_exceptions: 1,
@@ -1572,6 +1609,50 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.contractId,
         t.saleServiceId,
       ],
+      // ADR-0067
+      company_contract_units: (t) => [
+        `INSERT INTO company_contract_units (tenant_id, contract_id, unit_id) VALUES ($1::uuid, $2::uuid, $3::uuid)`,
+        t.tenantId,
+        t.contractId,
+        t.unitId,
+      ],
+      company_contract_terms: (t) => [
+        `INSERT INTO company_contract_terms (tenant_id, contract_id, payer) VALUES ($1::uuid, $2::uuid, 'beneficiary')`,
+        t.tenantId,
+        t.contractId,
+      ],
+      company_contract_imports: (t) => [
+        `INSERT INTO company_contract_imports (tenant_id, created_by) VALUES ($1::uuid, $2::uuid)`,
+        t.tenantId,
+        t.userId,
+      ],
+      company_contract_amendments: (t) => [
+        `INSERT INTO company_contract_amendments (tenant_id, contract_id, sequence, effective_on, changes, created_by)
+         VALUES ($1::uuid, $2::uuid, 2, current_date, '{}', $3::uuid)`,
+        t.tenantId,
+        t.amendedContractId,
+        t.userId,
+      ],
+      company_contract_documents: (t) => [
+        `INSERT INTO company_contract_documents (tenant_id, import_id, file_name, size_bytes, sha256, data, created_by)
+         VALUES ($1::uuid, $2::uuid, 'controle.pdf', 1, repeat('c', 64), '\\x01', $3::uuid)`,
+        t.tenantId,
+        t.contractImportId,
+        t.userId,
+      ],
+      company_contract_price_tables: (t) => [
+        `INSERT INTO company_contract_price_tables (tenant_id, contract_id, sequence, valid_from)
+         VALUES ($1::uuid, $2::uuid, 9, current_date)`,
+        t.tenantId,
+        t.contractId,
+      ],
+      company_contract_price_items: (t) => [
+        `INSERT INTO company_contract_price_items (tenant_id, table_id, position, item_kind, service_id, price)
+         VALUES ($1::uuid, $2::uuid, 1, 'service', $3::uuid, 1)`,
+        t.tenantId,
+        t.draftPriceTableId,
+        t.saleServiceId,
+      ],
       // M08 (ADR-0013)
       professional_registries: (t) => [
         `INSERT INTO professional_registries (tenant_id, user_id, council, number, uf)
@@ -1895,6 +1976,28 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.applicationId,
         t.unitId,
       ],
+      rnds_events: (t) => [
+        `INSERT INTO rnds_events (tenant_id, application_id, outbox_id, kind)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'resumed')`,
+        t.tenantId,
+        t.applicationId,
+        t.rndsOutboxId,
+      ],
+      // Uma versão por envio: no controle, o envio é de uma aplicação nova.
+      rnds_versions: (t) => [
+        `INSERT INTO rnds_versions (tenant_id, application_id, outbox_id, number, environment, external_id, confirmed_at)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 1, 'simulated', 'SIM-CONTROLE', now())`,
+        t.tenantId,
+        t.applicationId,
+        t.rndsOutboxId,
+      ],
+      rnds_unit_settings: (t) => [
+        `INSERT INTO rnds_unit_settings (tenant_id, unit_id, environment, requester_id, authorized_cnes, updated_by)
+         VALUES ($1::uuid, $2::uuid, 'production', 'SOLICITANTE-1', '1234567', $3::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.userId,
+      ],
       unit_schedule_settings: (t) => [
         `INSERT INTO unit_schedule_settings (tenant_id, unit_id, slot_minutes, capacity_per_slot, updated_by)
          VALUES ($1::uuid, $2::uuid, 15, 1, $3::uuid)`,
@@ -2123,6 +2226,42 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.unitId,
         t.userId,
       ],
+      // ADR-0068: a previsão da dose contratada livre do fixture (a sem contrato já existe: uma por pessoa e vacina).
+      dose_forecasts: (t) => [
+        `INSERT INTO dose_forecasts (tenant_id, unit_id, patient_person_id, vaccine_id, entitlement_id, basis, created_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, 'package', $6::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.patientId,
+        t.vaccineId,
+        t.spareEntitlementId,
+        t.userId,
+      ],
+      vaccination_schedule_approvals: (t) => [
+        `INSERT INTO vaccination_schedule_approvals (tenant_id, version, decision, note, decided_by, council, number, uf)
+         VALUES ($1::uuid, 'Regras de teste v1', 'revoked', 'Revisão anual', $2::uuid, 'COREN', '123456', 'AL')`,
+        t.tenantId,
+        t.userId,
+      ],
+      adverse_events: (t) => [
+        `INSERT INTO adverse_events (tenant_id, unit_id, application_id, patient_person_id, created_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.applicationId,
+        t.patientId,
+        t.userId,
+      ],
+      adverse_event_entries: (t) => [
+        `INSERT INTO adverse_event_entries (tenant_id, event_id, patient_person_id, seq, kind, onset_at, severity, status,
+           notification, description, recorded_by, council, number, uf)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 2, 'follow_up', now(), 'not_serious', 'open', 'pending', '\\x01', $4::uuid,
+           'COREN', '123456', 'AL')`,
+        t.tenantId,
+        t.adverseEventId,
+        t.patientId,
+        t.userId,
+      ],
     };
     const insertable = TENANT_TABLES.filter((t): t is Exclude<TenantTable, LedgerTable> => !LEDGER_POST_ONLY.has(t));
 
@@ -2161,7 +2300,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
               });
             }
             // M09 C-27b: o envio é de uma aplicação nova (a do fixture já tem o seu).
-            if (table === 'rnds_outbox') {
+            if (table === 'rnds_outbox' || table === 'rnds_versions') {
               const [appSql, ...appParams] = inserts.vaccine_applications(b);
               appParams[8] = await postStock(tx, {
                 unitId: b.unitId,
@@ -2172,6 +2311,15 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
               });
               const [created] = await tx.$queryRawUnsafe<{ id: string }[]>(`${appSql} RETURNING id`, ...appParams);
               params[1] = created!.id;
+              if (table === 'rnds_versions') {
+                const [outboxSql, ...outboxParams] = inserts.rnds_outbox(b);
+                outboxParams[1] = created!.id;
+                const [outbox] = await tx.$queryRawUnsafe<{ id: string }[]>(
+                  `${outboxSql} RETURNING id`,
+                  ...outboxParams,
+                );
+                params[2] = outbox!.id;
+              }
             }
             // M09: o item do pacote entra só junto com uma versão nova da mesma transação (a 2, seguinte à do fixture).
             if (table === 'vaccine_package_items') {

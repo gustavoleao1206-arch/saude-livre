@@ -195,6 +195,8 @@ for (const [width, height] of [
     await panel.getByRole("button", { name: "Cadastrar aqui" }).click();
     // O nome digitado na busca não é pedido de novo.
     await expect(panel.getByLabel(/^Nome civil/)).toHaveValue("Marta Exemplo Nova");
+    // O painel leva o cursor ao nome logo depois de abrir o cadastro: digitar antes disso poria o CPF no nome.
+    await expect(panel.getByLabel(/^Nome civil/)).toBeFocused();
     await panel.getByLabel(/^CPF/).fill(generatedCpf(802));
     await panel.getByLabel(/^Data de nascimento/).fill("1990-05-20");
     await panel

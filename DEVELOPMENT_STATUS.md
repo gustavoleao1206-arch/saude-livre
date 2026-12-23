@@ -1,6 +1,70 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 22/12/2026 pelo Claude._
+_Atualizado em 23/12/2026 pelo Claude._
+
+## Três módulos juntos na `develop`, desligados (23/12/2026, contratos 0.90.0)
+
+- **O que entrou:** Envio ao DATASUS (T-0103), Empresas e contratos (T-0104) e Central de Vacinação (T-0105), nesta ordem, com o OK do proprietário de 23/12/2026.
+  Publicar e ligar cada um são outros OKs. A publicação leva quatro migrações e exige o backup.
+- **Ligação entre a Central e o DATASUS:** a conferência pergunta o contato com hanseníase na BCG. A dose corrigida depois de aceita pela RNDS espera a decisão de uma
+  pessoa sobre o registro anterior, e nunca sai em dobro (cenário 08h de `rnds-scenarios.e2e.test.ts`).
+- **Falta antes de ligar o envio:** usar a substituição oficial (`replace`) quando a Central corrige lote, data ou dose de um registro já aceito. Hoje o caminho é
+  decidir na tela do envio entre excluir e manter o anterior.
+- **Dois pontos pequenos, também antes de ligar o envio:** a dose corrigida enquanto o envio está no ar, e recusada pela RNDS, continua na lista como "Espera o registro
+  anterior"; e a dose anterior ao início do envio, quando corrigida, é marcada uma a uma, porque o "marcar em lote" a pula.
+- **Atualização simulada:** num banco na versão 9359829a (a que está no ar), com 194 tabelas preenchidas e 2.845 linhas fictícias, as quatro migrações entraram em poucos
+  segundos e nenhuma linha mudou.
+- **CI:** os testes da API correm em duas metades, e o E2E com a API real tem job próprio. Nenhuma verificação mudou.
+
+## Central de Vacinação no lugar da tela Aplicações (23/12/2026, contratos 0.90.0, ADR-0068, T-0105)
+
+- **Por quê:** pedido do proprietário de 22/12/2026. A equipe precisava passar por telas separadas para achar a dose, conferir a venda, aplicar e marcar o retorno.
+- **Uma fila:** cada dose contratada aparece uma vez, com o próximo passo. Cinco números que abrem a lista que contam, busca no servidor em todas as datas e
+  a visão "Todas as unidades", só para consulta.
+- **O atendimento:** quatro etapas num painel ao lado (na tela inteira, no celular). Só a confirmação registra, pela mesma transação de antes
+  (`POST /applications`): uma aplicação, uma baixa.
+- **Corrigir não é estornar:** a correção guarda o original e não devolve ao saldo a dose usada; o estorno pergunta o que houve com ela.
+- **Retornos e reações:** previsão definida ou validada por profissional, sem reservar horário nem estoque; reação com relato, acompanhamento e encerramento. O cálculo pelo
+  calendário fica "para revisão" até o responsável técnico aprovar as regras.
+- **Lembrete:** aplicar a dose ou cancelar a venda cancela o lembrete que ainda está na fila (vale também na tela anterior).
+- **Migração** `20261224100000_m08_central_de_vacinacao`: quatro colunas vazias, quatro tabelas novas e cinco funções do banco atualizadas e duas restrições ampliadas. Nenhuma linha existente muda. A publicação
+  exige o backup do proprietário.
+- **Desligada por padrão.** `VACCINATION_CENTER_UNITS` liga por unidade. Como ligar, conferir e voltar: `docs/central-vacinacao/README.md`.
+- **Situação:** na `develop` desde 23/12/2026, desligada. **Não publicada.** Parecer e dez cenários em `.ai/reports/T-0105-review.md` e `docs/central-vacinacao/CENARIOS.md`.
+
+## Empresas e contratos, com importação do contrato em PDF (23/12/2026, contratos 0.89.0, ADR-0067, T-0104)
+
+- **Por quê:** pedido do proprietário de 22/12/2026. O contrato chegava em PDF e alguém digitava de novo a empresa, os prazos e os preços. O contrato ativo não aceitava
+  aditivo, e pacote não entrava no contrato.
+- **Importação:** anexar, conferir com o PDF ao lado e salvar, num fluxo só. Cada campo mostra a página e o trecho de onde saiu. O que não foi lido fica "Não localizado",
+  sem adivinhar. Dá para sair e voltar depois.
+- **Preços por vigência, várias unidades e aditivo:** o aditivo parcial mantém o que não mudou, espera a aprovação de outra pessoa e vale a partir da data dele.
+- **Ativar o contrato é de outra pessoa** (decisão do proprietário, 23/12/2026): quem lançou ou alterou o rascunho não ativa, na tela nova e na anterior, nas duas unidades. Precisa de
+  duas pessoas com o papel Administrador da rede ou Financeiro. Contrato já ativo não muda.
+- **Convênio na venda à pessoa:** só com contrato aprovado, que vale hoje e naquela unidade. O preço do convênio não soma outro desconto.
+- **Prazos na central de avisos.** O sistema nunca renova sozinho. Importar não lança nada no caixa, no estoque, nas contas a receber nem nas notas.
+- **Leitura no próprio servidor, sem IA e sem custo.** O PDF com texto funciona ao publicar. O escaneado precisa do Tesseract ligado (`INSTALL_OCR=true` e
+  `DOCUMENT_OCR=tesseract`); sem ele, a tela pede para completar à mão.
+- **Duas migrações:** `20261223090000_m05_contratos_importacao_e_aditivos` (sete tabelas novas e seis colunas vazias nas vendas) e
+  `20261223110000_m05_ativacao_por_outra_pessoa` (uma coluna vazia e a trava da ativação). A publicação exige o backup do proprietário.
+- **Desligada por padrão.** `COMPANIES_REDESIGN_UNITS` liga por unidade. Como ligar, conferir e voltar: `docs/empresas-contratos/ATIVACAO.md`.
+- **Situação:** na `develop` desde 23/12/2026, desligada. **Não publicada.** Parecer e testes em
+  `.ai/reports/T-0104-review.md`.
+
+## Envio ao DATASUS, a RNDS (22/12/2026, contratos 0.88.0, ADR-0066, T-0103)
+
+- **Por quê:** pedido do proprietário de 22/12/2026. A equipe registra a aplicação uma vez; o sistema confere, envia, guarda a prova e só chama alguém quando há
+  algo a resolver.
+- **Envio:** transmissor pelo guia oficial RIA-R 1.0.0, com a credencial, o CNES e o certificado de cada unidade. Resultado incerto é consultado na RNDS antes de
+  qualquer repetição. Corrigir um cadastro devolve a dose à fila sozinho. Retificar e excluir são decisão de uma pessoa, com motivo.
+- **Duplicidade:** o identificador é o da aplicação. Dose anterior ao início do envio fica separada, porque o sistema antigo também envia.
+- **Tela:** quatro indicadores que filtram a mesma lista, uma ação por linha e o painel com o que aconteceu. A configuração de cada unidade tem o teste de conexão,
+  que não cria dose.
+- **Migração** `20261222230000_m08_envio_datasus`: só de acréscimo. Nada é retransmitido ao instalar.
+- **Desligado por padrão**, com duas chaves: `OFFICIAL_RECORDS_REDESIGN_UNITS` (tela) e `RNDS_PROVIDER` (envio). Como ligar, conferir e voltar:
+  `docs/envio-datasus/ATIVACAO.md`.
+- **Não homologado.** Nada foi enviado à RNDS. Faltam a credencial de cada unidade, a homologação e as decisões de `docs/envio-datasus/PENDENCIAS.md`.
+- **Situação:** na `develop` desde 23/12/2026, desligado. **Não publicado.** Parecer e testes em `.ai/reports/T-0103-review.md`.
 
 ## Cadastro de pacientes e Termo do Pacote preenchido pela contratação (22/12/2026, contratos 0.87.0, ADR-0065, T-0102)
 
@@ -35,7 +99,7 @@ _Atualizado em 22/12/2026 pelo Claude._
   dados. Como publicar, ligar, conferir e voltar: `docs/financeiro/TELA-NOVA.md`.
 - **No ar desde 22/12/2026, às 21h38** (publicação 149, producao `4b0c6edf`), com o OK e o backup do proprietário. **Telas ligadas só na Serraria** desde as 21h51 (reinício 150), com o OK dele. A leitura do documento vale nas duas unidades. Ponta Verde só com novo OK. O reconhecimento do texto de fotos (OCR) está pronto e desligado. Parecer e testes em
   `.ai/reports/T-0101-review.md`.
-- **Correção de 22/12 (contratos 0.87.1, sem migração, ainda sem publicar):** a lista não oferece mais "Aprovar" a quem lançou, conferiu ou mudou o
+- **Correção de 22/12 (contratos 0.87.1, sem migração, no ar desde 23/12/2026, às 2h05, publicação 151):** a lista não oferece mais "Aprovar" a quem lançou, conferiu ou mudou o
   valor da conta, nem a quem fez isso em outra parcela dela. Diz "A aprovar por outra pessoa", com a mesma regra da API (`approvalNeedsOther`).
 
 ## Publicar o termo do pacote: confirmação sempre à vista (22/12/2026, sem contrato nem migração)
@@ -45,7 +109,15 @@ _Atualizado em 22/12/2026 pelo Claude._
 - **O que mudou** (`features/packages/terms.tsx`): na janela "Publicar versão", o texto rola sozinho, e a conferência, o botão e o "Fechar" ficam à
   vista no computador e no celular. O aviso diz que o rascunho ainda não vale, e a faixa da página aponta a versão a publicar.
 - **O que não mudou:** quem publica, a conferência obrigatória da revisão jurídica e o texto, que não muda depois de publicado.
-- **Ainda sem publicar no site.**
+- **No ar desde 23/12/2026, às 2h05** (publicação 151, producao `9359829a`), nas duas unidades. Nenhum termo está publicado: publicar o texto é do
+  proprietário, depois do jurídico.
+
+## Login: trocar de unidade ou de senha não derruba mais a sessão (22/12/2026, sem contrato nem migração)
+
+- **O que era:** um pedido que saía com a sessão antiga, no instante da troca, era recusado, e essa recusa apagava a sessão nova.
+- **O que mudou:** a API recusa sem mandar apagar o cookie, e o web confere a sessão atual antes de ir para o login. A leitura é refeita uma vez;
+  a gravação nunca é refeita. Causa e parecer em `.ai/reports/sessao-troca-de-token-revisao.md`.
+- **No ar desde 23/12/2026, às 2h05** (publicação 151, producao `9359829a`), nas duas unidades.
 
 ## Botão "Buscar endereço" ao lado do CEP (22/12/2026, sem contrato nem migração)
 

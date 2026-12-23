@@ -18,6 +18,7 @@ import {
   type Choice,
   type Discount,
   type Person,
+  type Price,
   type Row,
   type Stock,
 } from "./quick-sale-model";
@@ -61,8 +62,8 @@ export function DiscountField({
     </div>
   );
 }
-const source = (price: C.SaleCurrentPrice, company: boolean) =>
-  company ? "Contrato" : price.source === "unit" ? "Unidade" : "Rede";
+const source = (price: Price, company: boolean) =>
+  price.agreement ? "Convênio" : company ? "Contrato" : price.source === "unit" ? "Unidade" : "Rede";
 function PriceHelp({ company, unknown = false }: { company: boolean; unknown?: boolean }) {
   const { can } = useCommerce();
   return (
@@ -156,7 +157,7 @@ export function ItemFinder({
   full,
   beneficiary,
 }: {
-  prices: C.SaleCurrentPrice[];
+  prices: Price[];
   stocks: Stock[];
   company: boolean;
   add: (item: Choice) => void;
@@ -337,7 +338,7 @@ export function CartItem({
 }: {
   row: Row;
   index: number;
-  prices: C.SaleCurrentPrice[];
+  prices: Price[];
   company: boolean;
   stock?: Stock;
   change: (patch: Partial<Row>) => void;
@@ -372,6 +373,14 @@ export function CartItem({
             )}
             {linked && " · Agendamento vinculado"}
           </p>
+          {price?.agreement && (
+            <p className="text-xs text-muted-foreground">
+              {price.agreement.name} · contrato nº {price.agreement.number}
+              {price.agreement.regularPrice && price.agreement.regularPrice !== price.price && (
+                <> · tabela da clínica {formatMoney(price.agreement.regularPrice)}</>
+              )}
+            </p>
+          )}
         </div>
         {total && <span className="break-words font-semibold tabular-nums">{formatMoney(total)}</span>}
         <Button variant="ghost" size="icon" aria-label={"Remover item " + index} onClick={remove}>
@@ -454,13 +463,15 @@ export function CartItem({
             />
           </label>
         )}
-        <div className="min-w-36 max-w-48 flex-1">
-          <DiscountField
-            label={"Desconto do item " + index}
-            value={row.discount}
-            change={(discount) => change({ discount })}
-          />
-        </div>
+        {(!price?.agreement || row.discount.value) && (
+          <div className="min-w-36 max-w-48 flex-1">
+            <DiscountField
+              label={"Desconto do item " + index}
+              value={row.discount}
+              change={(discount) => change({ discount })}
+            />
+          </div>
+        )}
         {row.itemKind === "vaccine" && (
           <div
             role="group"

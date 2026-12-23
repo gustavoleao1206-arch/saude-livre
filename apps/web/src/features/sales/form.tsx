@@ -493,7 +493,7 @@ function SaleCustomerFields({ sale, prices, limit }: { sale?: C.Sale; prices: C.
             options={{
               ...Object.fromEntries(
                 (contracts.data ?? [])
-                  .filter((c) => c.inForce)
+                  .filter((c) => c.inForce && c.payer === "company")
                   .map((c) => [c.id, `Contrato nº ${c.number} · ${c.company.corporateName}`]),
               ),
               ...(sale?.company

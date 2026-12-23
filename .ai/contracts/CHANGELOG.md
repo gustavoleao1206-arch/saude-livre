@@ -1,5 +1,112 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.90.0 — 2026-12-24 (Central de Vacinação)
+
+ADR-0068, T-0105. Migração `20261224100000_m08_central_de_vacinacao`, só de acréscimo: `dose_forecasts`, `vaccination_schedule_approvals`,
+`adverse_events`, `adverse_event_entries` e quatro colunas vazias em `vaccine_applications`.
+
+### Novo
+- `POST /vaccination-center/summary` e `POST /vaccination-center/doses/query` (`applications.read`, `applications.write` ou
+  `sales.read` com `appointments.manage`): os indicadores e a fila. Cada dose contratada aparece uma vez; cada número usa o filtro da lista
+  que ele abre. A busca (nome com ou sem acento, código da pessoa, venda e CPF completo com `patients.read`) vai no corpo. O pagamento só
+  vem com `sales.read` na unidade. `elsewhereLimited`: quem procura chegou ao limite de buscas por hora, e as outras unidades não foram
+  procuradas; a fila da unidade continua respondendo.
+- `GET /vaccination-center/doses/:id?unitId=` (`applications.write`): o contexto do painel, com o que impede a aplicação e como resolver.
+  `siblings[].sameItem` diz se a outra dose é do mesmo item da compra, para a próxima dose não ser a de outra venda.
+- `POST /vaccination-center/applications/query`, `GET /vaccination-center/applications/:id` e
+  `POST /vaccination-center/applications/:id/document`: histórico por lote, unidade, pessoa e período, um registro por inteiro e o comprovante
+  ou a etiqueta. Nenhum deles mexe no estoque.
+- `POST /vaccination-center/returns/query`, `POST /vaccination-center/forecasts`, `…/forecasts/suggestion` e
+  `…/forecasts/:id/cancellation`: os aprazamentos. Data do calendário só é validada com a versão das regras aprovada
+  (`GET /vaccination-center/schedule-rules` e `POST …/schedule-rules/decision`, `stock.clinical.publish` com registro profissional).
+- `POST /vaccination-center/reactions/query`, `GET /vaccination-center/reactions/:id`, `POST /vaccination-center/reactions` e
+  `…/reactions/:id/entries`: reações, só por inclusão. O relato só abre para quem aplica ou corrige na unidade.
+- `POST /vaccination-center/people/query` e `GET /vaccination-center/people/:id`: a pessoa para abrir a carteira, com as doses contratadas, as
+  previsões e a linha do tempo.
+- `GET /applications/:id/rectification` e `POST /applications/:id/rectification` (`applications.reverse`, `Idempotency-Key`): corrige
+  o registro de uma dose que foi mesmo aplicada. O original fica guardado, e a dose usada não volta ao saldo.
+
+### Alterado (compatível)
+- `ApplicationCreateRequest`: `appliedAt`, `backdateReason`, `notes` e `guidance`, opcionais.
+- `ApplicationReversalRequest`: `doseOutcome` opcional. Ausente, vale a regra de antes (`lossReason` descarta; sem ele, a dose volta).
+- `ApplicationOptions.lateLots`, opcional: lotes cujo resto está num frasco aberto que já venceu. Só valem com `appliedAt` anterior a
+  `openVial.expiresAt`, para registrar com atraso, e ficam fora da ordem de validade (FEFO). A tela anterior ignora o campo.
+- `STOCK_OPEN_VIAL_CLOSE_REASONS` ganha `not_opened`: o frasco que só existia pelo registro errado, corrigido para outro lote.
+- Erros novos: `application.backdate_not_allowed`, `application.nothing_to_rectify`, `application.rectification_lot_unavailable`,
+  `forecast.changed`, `forecast.rules_not_approved`, `forecast.other_unit` e `reaction.changed`.
+
+## 0.89.0 — 2026-12-23 (Empresas e contratos: importação do PDF, preço por vigência e convênio na venda)
+
+ADR-0067, T-0104. Migração `20261223090000_m05_contratos_importacao_e_aditivos`, só de acréscimo: `company_contract_units`, `company_contract_terms`,
+`company_contract_imports`, `company_contract_amendments`, `company_contract_documents`, `company_contract_price_tables`, `company_contract_price_items` e
+seis colunas nulas em `sales` e `sale_items`. Migração `20261223110000_m05_ativacao_por_outra_pessoa`: `company_contracts.editor_ids` e o gatilho da ativação.
+
+### Novo
+- **Importação** (`/company-contract-imports`, tudo com `companies.manage` de rede):
+  - `POST /files?importId=&companyId=&contractId=&replaces=&kind=`: um PDF por pedido, no corpo (`application/pdf`, até 15 MB), com o nome em `X-File-Name`. O mesmo
+    arquivo (SHA-256) devolve a importação ou o contrato que já existe. A leitura segue depois da resposta.
+  - `GET /` e `GET /:id` → `ContractImport`: campos com origem (documento, página, trecho e posição), partes, contratos parecidos, preços e o resumo.
+  - `PATCH /:id` (`version`): correções da pessoa. O mesmo valor confirma o que pedia revisão, `null` é "não consta" e `reset` volta ao que foi lido.
+  - `POST /:id/reread`, `POST /:id/documents/:documentId/remove`, `POST /:id/discard`.
+  - `POST /:id/confirm` (`Idempotency-Key`): empresa, contrato em rascunho ou aditivo, unidades, condições, preços e documentos numa transação só.
+- **Contratos:** `POST /company-contracts/search` e `POST /client-companies/search` (o texto fica fora da URL), `GET /company-contracts/summary`,
+  `GET /company-contracts/responsibles`, `PUT /company-contracts/:id/responsible`, histórico e documentos da empresa e do contrato, e
+  `GET /company-contracts/documents/:documentId/file` (cabeçalho anti-CSRF na leitura e registro na auditoria).
+- **Aditivos:** `POST /company-contracts/:id/amendments/:amendmentId/approve` e `/reject`. Quem lançou não aprova (403 `contract.self_approval`), e só há um pendente
+  por contrato (409 `contract.amendment_pending`).
+- **Convênio na venda:** `GET /sales/agreements?unitId=` (`sales.write`): os convênios que valem hoje na unidade, com os preços.
+  `SaleCreateRequest.agreement` e `SaleUpdateRequest.agreement` (`contractId` e `eligibilityConfirmed`): **ausente mantém** o que a venda tem, e **nulo tira**. `Sale.agreement` e
+  `SaleItem.priceSource` guardam o contrato, a tabela e o preço da clínica no dia.
+- `CompanyContract`: `validity`, `units`, `externalNumber`, `payer`, `terms`, `priceTables`, `amendments` e `deadlines`. `ClientCompany`: `contractsInForce` e
+  `nextEndsOn`. Na criação e na edição do rascunho: `unitIds`, `terms` e `priceItems` (com pacote e preço por unidade).
+- Funções únicas, usadas pela API, pela tela e pelos dados fictícios: `priceTableOn`, `contractPriceFor`, `contractValidity`, `contractDeadlines`, `contractAlert`,
+  `importFieldText` e `importSummaryLabel`.
+- Avisos da fonte `companies`: `contract_renewal`, `contract_ends` e `contract_adjustment`.
+- Problemas `contract_import.*`, `contract.agreement_discount`, `contract.payer_mismatch`, `contract.self_approval` e `contract.amendment_pending`. Ações de
+  auditoria `contract_import.*`, `contract_amendment.*`, `company_contract.responsible_changed` e `company_contract.document_viewed`.
+
+### Mudou
+- `POST /company-contracts/:id/activate`: quem lançou ou alterou o rascunho não ativa (403 `contract.self_approval`), depois das travas de preço e de empresa ativa.
+  `CompanyContract.activationNeedsOther` diz se é o caso de quem está vendo. Vale também para o contrato cadastrado à mão.
+- `CompanyContract.prices` passa a ser a parte avulsa (vacinas e serviços) da tabela que vale hoje. No contrato que já existe, é a mesma lista de antes.
+
+## 0.88.0 — 2026-12-22 (Envio ao DATASUS)
+
+ADR-0066, T-0103. Migração `20261222230000_m08_envio_datasus`, só de acréscimo: colunas em `rnds_outbox` e as tabelas `rnds_events`,
+`rnds_versions` e `rnds_unit_settings`. As rotas anteriores (`GET /official-records`, `…/retry` e `…/official-record/*`) continuam.
+
+### Novo
+- `POST /official-records/overview` (`applications.read`) → `OfficialRecordOverview`: totais por grupo contando aplicações distintas, atrasadas e
+  perto do prazo, a conexão de cada unidade, o ambiente e a última confirmação. A busca vai no corpo: pode ser o nome de uma pessoa.
+  `revision` muda quando algum envio muda: a tela consulta só o resumo e relê a lista, que é auditada, quando a marca é outra.
+- `POST /official-records/applications/search` (`applications.read`; auditada) → `OfficialRecordApplicationPage`: uma linha por aplicação, com o
+  que exige ação e o que está perto do prazo primeiro, e **uma** ação por linha, já filtrada pela permissão de quem lê.
+- `GET /official-records/applications/:id` (auditada) → `OfficialRecordDetail`: a sequência do que aconteceu, os motivos com o cadastro que
+  resolve cada um, os identificadores, as versões aceitas e o que mudou desde a última.
+- `POST /official-records/applications/:id/resume` (`applications.write`; `Idempotency-Key`): `retry` devolve à fila o que pode ser enviado;
+  `check` antecipa a consulta do resultado incerto. O confirmado recebe 409 `application.official_record_not_retryable`.
+- `POST /official-records/resume` (`applications.write`; `Idempotency-Key`): até 100 aplicações paradas de uma unidade voltam à fila. O que mudou de
+  situação ou só pode ser conferido fica em `skipped`, sem erro.
+- `POST /official-records/applications/:id/decision` (`applications.reverse`; `Idempotency-Key`; motivo e confirmação): `replace`, `exclude` (com
+  a causa da NT 9/2021), `keep`, `external` e `release`. Nenhuma dose é excluída da RNDS sem isto. `keep` também encerra a exclusão ou a retificação que a
+  RNDS recusou (ação `keep_record`).
+- `POST /official-records/external` (`applications.reverse`): até 100 aplicações anteriores ao início do envio, já registradas por outra via.
+- `GET /official-records/settings`, `PUT /official-records/settings/:unitId` e `POST …/:unitId/test` (`admin.units.manage`): a credencial, o CNES
+  autorizado, o início do envio e a conferência de cada unidade. O teste de conexão não cria dose. Nenhum segredo entra nem sai.
+- `rndsPrivateDose`, `RNDS_PRIVATE_DOSES` e `RNDS_PRIVATE_COMBINATIONS`: as doses que a planilha do PNI (versão 5, 27/11/2026) admite para cada
+  vacina no serviço privado. Sem correspondência, `null`: nunca um código parecido. `RNDS_TERMINOLOGY` guarda as versões e quando conferir de novo.
+- `ApplicationOptions.ria` (o que a tela já pode preencher) e `RiaClinicalContext.leprosyContact`, que o perfil oficial exige só na BCG.
+- `OfficialSend.resolution` e `awaitingDecision`, `ApplicationOfficialRecord.replacement`, `OfficialRecordKind` com `replace` e
+  `OFFICIAL_RECORD_KIND_LABELS`. Todos opcionais: a tela anterior continua valendo.
+- Situação `previous_record` e `OfficialRecordDetail.previousApplicationId`: a dose estornada e aplicada de novo espera o registro anterior sair da RNDS.
+- Seis códigos `official_record.*` e quatro ações de auditoria.
+
+### Muda
+- `RNDS_IMMUNOBIOLOGICALS`: 68, 73 e 92 passam a inativos, como na tabela oficial 1.0.0, e entra o 119 (clesrovimabe). A vacina já cadastrada com
+  um código inativo continua no catálogo, mas a dose dela fica pendente até a troca do código.
+- O estorno de dose já confirmada não sai mais sozinho: `cancellation.awaitingDecision` fica verdadeiro até a decisão de uma pessoa.
+- `officialRecordLabel` aceita `resolution` e `awaitingDecision`.
+
 ## 0.87.1 — 2026-12-22 (Quem pode aprovar a conta, já na lista)
 
 ADR-0064, T-0101. Sem migração.

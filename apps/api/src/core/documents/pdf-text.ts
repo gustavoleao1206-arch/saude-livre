@@ -50,6 +50,8 @@ export type PdfTextResult =
   | { readonly ok: true; readonly texts: string[]; readonly pages: number | null }
   | { readonly ok: false; readonly reason: PdfTextFailure };
 
+/** `N G obj`. Os limites evitam que uma sequência enorme de algarismos dentro de um stream custe o quadrado do tamanho. */
+const OBJECT_HEAD = /(\d{1,10})\s+(\d{1,5})\s+obj\b/g;
 /** Maior dicionário ou objeto lido como texto (o resto é cortado). */
 const MAX_OBJECT_CHARS = 64 * 1024;
 /** CMaps que viram textos candidatos (os demais ainda servem pela fonte). */
@@ -227,7 +229,7 @@ function findStreams(raw: string, maxStreams: number): RawStream[] {
   const headEnds: number[] = [];
   const headNums: number[] = [];
   const headGens: number[] = [];
-  for (const m of raw.matchAll(/(\d+)\s+(\d+)\s+obj\b/g)) {
+  for (const m of raw.matchAll(OBJECT_HEAD)) {
     headEnds.push(m.index + m[0].length);
     headNums.push(Number(m[1]));
     headGens.push(Number(m[2]));
@@ -314,7 +316,7 @@ function decryptorOf(trailer: string, objects: ReadonlyMap<number, string>): Str
 /** O texto (sem o stream) de cada objeto `N G obj`; a última definição vence (atualização incremental). */
 function indexObjects(outside: string): Map<number, string> {
   const objects = new Map<number, string>();
-  const heads = [...outside.matchAll(/(\d+)\s+\d+\s+obj\b/g)];
+  const heads = [...outside.matchAll(OBJECT_HEAD)];
   heads.forEach((m, k) => {
     const start = m.index + m[0].length;
     const body = outside.slice(start, Math.min(heads[k + 1]?.index ?? outside.length, start + MAX_OBJECT_CHARS));
@@ -737,6 +739,8 @@ export interface ParsedPdf {
   readonly dictionaries: readonly string[];
   /** Os streams com texto, na ordem do arquivo. */
   readonly contents: readonly { readonly num: number; readonly data: string }[];
+  /** Os que só desenham imagens (a página escaneada): dizem o lugar da imagem na folha. */
+  readonly drawings: readonly { readonly num: number; readonly data: string }[];
   readonly cmaps: readonly CMap[];
   readonly cmapByObject: ReadonlyMap<number, CMap>;
   /** Decifra um stream do arquivo protegido que abre sem senha; nulo no arquivo sem proteção. */
@@ -773,6 +777,7 @@ export function parsePdf(input: Uint8Array, limits: Partial<PdfTextLimits> = {})
     const cmaps = new Map<string, CMap>();
     const cmapByObject = new Map<number, CMap>();
     const contents: { num: number; data: string }[] = [];
+    const drawings: { num: number; data: string }[] = [];
     const budget = { used: 0 };
     for (const stream of streams) {
       if (NO_TEXT.test(stream.dict)) continue;
@@ -788,11 +793,22 @@ export function parsePdf(input: Uint8Array, limits: Partial<PdfTextLimits> = {})
           cmapByObject.set(stream.num, cmap);
         }
       } else if (/\bBT\b/.test(data) && /\bET\b/.test(data)) contents.push({ num: stream.num, data });
+      else if (data.length < 4096 && /\bDo\b/.test(data)) drawings.push({ num: stream.num, data });
     }
     if (streams.length === 0 && objects.size === 0) return { ok: false, reason: 'malformed' };
     return {
       ok: true,
-      pdf: { bytes, streams, objects, dictionaries, contents, cmaps: [...cmaps.values()], cmapByObject, decrypt },
+      pdf: {
+        bytes,
+        streams,
+        objects,
+        dictionaries,
+        contents,
+        drawings,
+        cmaps: [...cmaps.values()],
+        cmapByObject,
+        decrypt,
+      },
     };
   } catch {
     // Defesa final: entrada ruim nunca derruba quem chama.

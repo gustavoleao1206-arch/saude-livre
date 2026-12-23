@@ -78,8 +78,22 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['company_contract_prices'],
   // ADR-0057: aponta o contrato e quem gravou.
   ['company_contract_withholdings'],
+  // ADR-0067: o item aponta a tabela e o documento; a tabela, o aditivo; o documento, o aditivo e a importação; o
+  // aditivo, a importação; todos, o contrato (que sai depois da venda e do item, que o apontam).
+  ['company_contract_price_items'],
+  ['company_contract_price_tables'],
+  ['company_contract_documents'],
+  ['company_contract_amendments'],
+  ['company_contract_imports'],
+  ['company_contract_terms'],
+  ['company_contract_units'],
   ['crm_contacts'],
   ['external_doses'],
+  // ADR-0068: a anotação aponta a reação; a reação e a previsão, a aplicação (e a previsão, também o direito).
+  ['adverse_event_entries'],
+  ['adverse_events'],
+  ['dose_forecasts'],
+  ['vaccination_schedule_approvals'],
   ['finance_balances'],
   ['finance_movements'],
   ['finance_unit_settings'],
@@ -128,7 +142,11 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['patient_recent_views'],
   ['professional_registries'],
   ['purchase_approval_limits'],
+  // ADR-0066: o acontecido e a versão apontam o envio; a credencial, a unidade.
+  ['rnds_events'],
+  ['rnds_versions'],
   ['rnds_outbox'],
+  ['rnds_unit_settings'],
   ['role_permissions'],
   ['sale_discount_limits'],
   // ADR-0055: a receita aponta a venda, o item, o direito, a aplicação e as unidades.

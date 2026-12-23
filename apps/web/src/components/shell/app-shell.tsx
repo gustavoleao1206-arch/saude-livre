@@ -15,6 +15,7 @@ import { CatalogViewProvider, useCatalogView } from "@/features/catalog/workspac
 import { PdvUnitsProvider } from "@/features/sales/pdv/rollout";
 import { usePdvMenu } from "@/features/sales/rollout";
 import { FinanceUnitsProvider, useFinanceWorkspace } from "@/features/finance/workspace/rollout";
+import { CenterUnitsProvider, useCenterView } from "@/features/applications/center/rollout";
 import {
   Sidebar,
   SidebarContent,
@@ -63,6 +64,7 @@ function AppSidebar() {
   const catalog = useCatalogView().available;
   const pdv = usePdvMenu();
   const finance = useFinanceWorkspace();
+  const center = useCenterView().enabled;
   const { state, isMobile, setOpenMobile } = useSidebar();
   const pathname = usePathname();
   const compact = state === "collapsed" && !isMobile;
@@ -79,7 +81,7 @@ function AppSidebar() {
       </SidebarHeader>
       <SidebarContent>
         <nav ref={menu} aria-label="Navegação principal">
-          {visibleNavigation(permissions, networkPermissions, { catalog, pdv, finance }).map((group) => (
+          {visibleNavigation(permissions, networkPermissions, { catalog, pdv, finance, center }).map((group) => (
             <SidebarGroup key={group.label} className="px-3 py-1">
               <SidebarGroupLabel className="text-[10px] font-semibold uppercase tracking-widest">
                 {group.label}
@@ -224,6 +226,7 @@ export function AppShell({
   catalogUnits = [],
   pdvUnits = [],
   financeUnits = [],
+  centerUnits = [],
 }: {
   children: React.ReactNode;
   defaultOpen: boolean;
@@ -234,43 +237,47 @@ export function AppShell({
   pdvUnits?: readonly string[];
   /** As unidades com a tela nova do Financeiro: o menu e as telas mudam juntos (ADR-0064). */
   financeUnits?: readonly string[];
+  /** As unidades com a Central de Vacinação: o nome no menu e a tela mudam juntos (ADR-0068). */
+  centerUnits?: readonly string[];
 }) {
   return (
     <SessionProvider session={session}>
       <CatalogViewProvider units={catalogUnits}>
         <PdvUnitsProvider units={pdvUnits}>
           <FinanceUnitsProvider units={financeUnits}>
-            <SidebarProvider defaultOpen={defaultOpen}>
-              <a
-                href="#conteudo"
-                className="print:hidden sr-only z-50 rounded bg-card p-3 focus:not-sr-only focus:fixed"
-              >
-                Pular para o conteúdo
-              </a>
-              <AppSidebar />
-              <div className="min-w-0 flex-1">
-                <header className="print:hidden sticky top-0 z-20 flex h-20 items-center gap-1 border-b bg-card px-3 sm:gap-3 sm:px-6">
-                  <SidebarTrigger className="size-10 shrink-0" />
-                  <HeaderUnitSelector />
-                  <div className="ml-auto flex items-center gap-0 sm:gap-2">
-                    <GlobalSearch />
-                    <Notifications />
-                    <ThemeMenu />
-                    <UserMenu />
-                  </div>
-                </header>
-                <main
-                  id="conteudo"
-                  tabIndex={-1}
-                  className="mx-auto max-w-[1680px] space-y-6 p-4 outline-none sm:p-6 xl:p-8"
+            <CenterUnitsProvider units={centerUnits}>
+              <SidebarProvider defaultOpen={defaultOpen}>
+                <a
+                  href="#conteudo"
+                  className="print:hidden sr-only z-50 rounded bg-card p-3 focus:not-sr-only focus:fixed"
                 >
-                  {children}
-                </main>
-                <footer className="print:hidden px-4 pb-6 text-xs text-muted-foreground sm:px-6 xl:px-8">
-                  SAÚDE LIVRE CRM{session.demonstration !== false && " · Dados fictícios para demonstração"}
-                </footer>
-              </div>
-            </SidebarProvider>
+                  Pular para o conteúdo
+                </a>
+                <AppSidebar />
+                <div className="min-w-0 flex-1">
+                  <header className="print:hidden sticky top-0 z-20 flex h-20 items-center gap-1 border-b bg-card px-3 sm:gap-3 sm:px-6">
+                    <SidebarTrigger className="size-10 shrink-0" />
+                    <HeaderUnitSelector />
+                    <div className="ml-auto flex items-center gap-0 sm:gap-2">
+                      <GlobalSearch />
+                      <Notifications />
+                      <ThemeMenu />
+                      <UserMenu />
+                    </div>
+                  </header>
+                  <main
+                    id="conteudo"
+                    tabIndex={-1}
+                    className="mx-auto max-w-[1680px] space-y-6 p-4 outline-none sm:p-6 xl:p-8"
+                  >
+                    {children}
+                  </main>
+                  <footer className="print:hidden px-4 pb-6 text-xs text-muted-foreground sm:px-6 xl:px-8">
+                    SAÚDE LIVRE CRM{session.demonstration !== false && " · Dados fictícios para demonstração"}
+                  </footer>
+                </div>
+              </SidebarProvider>
+            </CenterUnitsProvider>
           </FinanceUnitsProvider>
         </PdvUnitsProvider>
       </CatalogViewProvider>

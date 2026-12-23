@@ -127,6 +127,14 @@ export const TENANT_TABLES = [
   'client_companies',
   'company_contracts',
   'company_contract_prices',
+  // ADR-0067: condições, unidades, importação, aditivos, documentos e tabelas de preço.
+  'company_contract_units',
+  'company_contract_terms',
+  'company_contract_imports',
+  'company_contract_amendments',
+  'company_contract_documents',
+  'company_contract_price_tables',
+  'company_contract_price_items',
   'finance_settlement_batches',
   'finance_settlements',
   // M08 (Etapa 5)
@@ -138,6 +146,11 @@ export const TENANT_TABLES = [
   'application_screening_answers',
   // ADR-0014
   'external_doses',
+  // ADR-0068: as previsões, as regras aprovadas e as reações.
+  'dose_forecasts',
+  'vaccination_schedule_approvals',
+  'adverse_events',
+  'adverse_event_entries',
   // M13 (ADR-0015)
   'fiscal_settings',
   'fiscal_documents',
@@ -196,6 +209,10 @@ export const TENANT_TABLES = [
   'package_term_signers',
   // M09 C-27b (ADR-0013): o envio oficial à RNDS
   'rnds_outbox',
+  // ADR-0066: o que aconteceu com cada envio, os documentos aceitos e a credencial da unidade
+  'rnds_events',
+  'rnds_versions',
+  'rnds_unit_settings',
   // M07a (ADR-0018 e ADR-0019)
   'unit_schedule_settings',
   'unit_opening_hours',

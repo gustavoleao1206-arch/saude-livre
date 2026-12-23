@@ -71,7 +71,8 @@ async function namesFor(tx: TenantTransactionClient, sales: readonly SaleRow[]) 
     if (s.payerPersonId) personIds.add(s.payerPersonId);
     if (s.companyId) companyIds.add(s.companyId);
     if (s.contractId) contractIds.add(s.contractId);
-    for (const u of [s.createdBy, s.confirmedBy, s.cancelledBy]) if (u) userIds.add(u);
+    if (s.agreementContractId) contractIds.add(s.agreementContractId);
+    for (const u of [s.createdBy, s.confirmedBy, s.cancelledBy, s.agreementConfirmedBy]) if (u) userIds.add(u);
     for (const i of s.items) {
       if (i.beneficiaryPersonId) personIds.add(i.beneficiaryPersonId);
       if (i.vaccineId) vaccineIds.add(i.vaccineId);
@@ -79,6 +80,7 @@ async function namesFor(tx: TenantTransactionClient, sales: readonly SaleRow[]) 
       if (i.packageId) packageIds.add(i.packageId);
       if (i.packageVersionId) packageVersionIds.add(i.packageVersionId);
       if (i.packageTermId) packageTermIds.add(i.packageTermId);
+      if (i.priceContractId) contractIds.add(i.priceContractId);
     }
     for (const p of s.payments) {
       userIds.add(p.receivedBy);
@@ -107,7 +109,15 @@ async function namesFor(tx: TenantTransactionClient, sales: readonly SaleRow[]) 
       ? tx.packageTerm.findMany({ where: { id: { in: [...packageTermIds] } }, select: { id: true, version: true } })
       : [],
   ]);
-  const [people, users, vaccines, services, acquirers, units, companies, contracts] = await Promise.all([
+  const contracts = contractIds.size
+    ? await tx.companyContract.findMany({
+        where: { id: { in: [...contractIds] } },
+        select: { id: true, number: true, companyId: true },
+      })
+    : [];
+  // O convênio mostra a empresa dele; a venda continua sendo da pessoa.
+  for (const k of contracts) companyIds.add(k.companyId);
+  const [people, users, vaccines, services, acquirers, units, companies] = await Promise.all([
     tx.patient.findMany({
       where: { id: { in: [...personIds] } },
       select: { id: true, fullName: true, socialName: true },
@@ -123,9 +133,6 @@ async function namesFor(tx: TenantTransactionClient, sales: readonly SaleRow[]) 
           select: { id: true, cnpj: true, corporateName: true, tradeName: true },
         })
       : [],
-    contractIds.size
-      ? tx.companyContract.findMany({ where: { id: { in: [...contractIds] } }, select: { id: true, number: true } })
-      : [],
   ]);
   return {
     person: new Map(people.map((p) => [p.id, displayNameOf(p)])),
@@ -137,6 +144,17 @@ async function namesFor(tx: TenantTransactionClient, sales: readonly SaleRow[]) 
     unit: new Map(units.map((u) => [u.id, u.name])),
     company: new Map(companies.map((c) => [c.id, c])),
     contractNumber: new Map(contracts.map((k) => [k.id, k.number])),
+    contractCompany: new Map(contracts.map((k) => [k.id, k.companyId])),
+  };
+}
+
+/** O contrato que deu o preço, com o nome da empresa dele. */
+function contractRef(contractId: string, names: Names) {
+  const company = names.company.get(names.contractCompany.get(contractId) ?? '');
+  return {
+    contractId,
+    contractNumber: names.contractNumber.get(contractId) ?? 1,
+    companyName: company?.tradeName ?? company?.corporateName ?? '',
   };
 }
 
@@ -345,6 +363,14 @@ export async function saleView(tx: TenantTransactionClient, sale: SaleRow): Prom
       ? { personId: sale.payerPersonId, name: names.person.get(sale.payerPersonId) ?? '' }
       : null,
     company: saleCompany(sale, names),
+    ...(sale.agreementContractId
+      ? {
+          agreement: {
+            ...contractRef(sale.agreementContractId, names),
+            confirmed: stamp(names, sale.agreementConfirmedAt, sale.agreementConfirmedBy)!,
+          },
+        }
+      : {}),
     billing: sale.billing as SaleBilling,
     invoice,
     status: sale.status as SaleStatus,
@@ -387,6 +413,15 @@ export async function saleView(tx: TenantTransactionClient, sale: SaleRow): Prom
         cancelledQuantity: i.cancelledQuantity,
         intent: (i.intent as SaleItemIntent | null) ?? null,
         listPrice: m2(i.listPrice),
+        ...(i.priceContractId
+          ? {
+              priceSource: {
+                ...contractRef(i.priceContractId, names),
+                tableSequence: i.priceTableSequence ?? 0,
+                regularPrice: i.regularPrice ? m2(i.regularPrice) : null,
+              },
+            }
+          : {}),
         discount:
           i.itemDiscountKind && i.itemDiscountValue
             ? { kind: i.itemDiscountKind as 'percent' | 'amount', value: m2(i.itemDiscountValue) }

@@ -32,6 +32,31 @@ export interface PdfPageLayout extends DocumentPage {
   /** A página é uma imagem (escaneada): sem texto próprio, ou com quase nenhum. */
   readonly scanned: boolean;
   readonly images: readonly PdfPageImage[];
+  /** O tamanho da página como aparece na tela, em pontos; só com `frames`. */
+  readonly frame?: PageFrame;
+}
+export interface PageFrame {
+  readonly width: number;
+  readonly height: number;
+}
+/** Uma caixa na página, de 0 a 1 em relação à largura e à altura, a partir do canto de cima. */
+export interface PageBox {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+/** A imagem de uma página escaneada e o lugar dela na página. */
+export interface PlacedImage extends PdfPageImage {
+  readonly box: PageBox | null;
+}
+
+export interface LayoutOptions {
+  /** Extrai as imagens das páginas escaneadas. */
+  readonly images?: boolean;
+  /** Põe a página na posição da tela (recorte e rotação) e devolve o tamanho dela: é o que o destaque do trecho usa. */
+  readonly frames?: boolean;
+  readonly maxPages?: number;
 }
 
 const MAX_PAGES = 30;
@@ -203,10 +228,18 @@ interface Run {
 }
 
 /** Interpreta os operadores de texto e de posição de um conteúdo. */
-function contentRuns(s: string, fonts: ReadonlyMap<string, Font>, out: Run[], left: Reader['left']): void {
+function contentRuns(
+  s: string,
+  fonts: ReadonlyMap<string, Font>,
+  out: Run[],
+  left: Reader['left'],
+  start: Matrix = IDENTITY,
+  /** Onde cada imagem ou formulário foi desenhado, pelo nome. */
+  placed?: Map<string, Matrix>,
+): void {
   const stack: Operand[] = [];
   let array: (string | number)[] | null = null;
-  let ctm: Matrix = IDENTITY;
+  let ctm: Matrix = start;
   const saved: Matrix[] = [];
   let line: Matrix = IDENTITY;
   let text: Matrix = IDENTITY;
@@ -264,6 +297,10 @@ function contentRuns(s: string, fonts: ReadonlyMap<string, Font>, out: Run[], le
         if (m) ctm = multiply(m as unknown as Matrix, ctm);
         break;
       }
+      case 'Do':
+        if (placed && typeof last === 'object' && !Array.isArray(last) && !placed.has(last.name))
+          placed.set(last.name, ctm);
+        break;
       case 'BT':
         line = text = IDENTITY;
         break;
@@ -369,7 +406,10 @@ function contentRuns(s: string, fonts: ReadonlyMap<string, Font>, out: Run[], le
 }
 
 /** Junta os trechos vizinhos da mesma linha e parte no espaço: as palavras com a caixa de cada uma. */
-function wordsOf(runs: readonly Run[]): DocumentWord[] {
+function wordsOf(runs: readonly Run[], ordinals = false): DocumentWord[] {
+  // O "º" e o "ª" viram "o" e "a" na normalização: "Nº 12" e "1ª" só ficam como impressos no contrato.
+  const clean = (text: string): string =>
+    ordinals ? text.replace(/[^ºª]+/g, (part) => part.normalize('NFKC')) : text.normalize('NFKC');
   const sorted = [...runs].sort((a, b) => b.y - a.y || a.x0 - b.x0);
   const lines: Run[][] = [];
   for (const run of sorted) {
@@ -383,7 +423,7 @@ function wordsOf(runs: readonly Run[]): DocumentWord[] {
     const close = (): void => {
       if (open && open.text !== '')
         words.push({
-          text: open.text.normalize('NFKC'),
+          text: clean(open.text),
           x0: open.x0,
           x1: open.x1,
           // O PDF conta a altura de baixo para cima; a página lida, de cima para baixo.
@@ -414,52 +454,99 @@ function wordsOf(runs: readonly Run[]): DocumentWord[] {
   return words;
 }
 
+/** O que a página herda da árvore quando não traz o próprio. */
+const INHERITED = ['Resources', 'MediaBox', 'CropBox', 'Rotate'] as const;
+
 /** Os dicionários das páginas, na ordem da árvore de páginas (ou na ordem do arquivo, sem a árvore). */
-function pageDicts(pdf: ParsedPdf): string[] {
+function pageDicts(pdf: ParsedPdf, max: number): string[] {
   const { objects } = pdf;
   const isPage = (text: string) => /\/Type\s*\/Page(?![A-Za-z])/.test(text);
   const root = [...objects.values()].find((t) => /\/Type\s*\/Catalog\b/.test(t));
   const pages = refOf(root ? dictValue(root, 'Pages') : null);
   const out: string[] = [];
   const seen = new Set<number>();
-  const walk = (num: number, inherited: string): void => {
+  const walk = (num: number, inherited: ReadonlyMap<string, string>): void => {
     const text = objects.get(num);
-    if (!text || seen.has(num) || out.length >= MAX_PAGES) return;
+    if (!text || seen.has(num) || out.length >= max) return;
     seen.add(num);
-    const resources = dictValue(text, 'Resources') ?? inherited;
-    if (isPage(text)) out.push(dictValue(text, 'Resources') ? text : text.replace(/<</, `<</Resources ${resources} `));
-    else for (const kid of refsOf(dictValue(text, 'Kids'))) walk(kid, resources);
+    const own = INHERITED.map((key) => [key, dictValue(text, key)] as const);
+    if (isPage(text)) {
+      const missing = own.filter(([key, value]) => value === null && inherited.has(key));
+      out.push(
+        missing.length > 0
+          ? text.replace(/<</, () => `<<${missing.map(([key]) => `/${key} ${inherited.get(key)!}`).join(' ')} `)
+          : text,
+      );
+      return;
+    }
+    const next = new Map(inherited);
+    for (const [key, value] of own) if (value !== null) next.set(key, value);
+    for (const kid of refsOf(dictValue(text, 'Kids'))) walk(kid, next);
   };
-  if (pages !== null) walk(pages, '<<>>');
-  return out.length > 0 ? out : [...objects.values()].filter(isPage).slice(0, MAX_PAGES);
+  if (pages !== null) walk(pages, new Map([['Resources', '<<>>']]));
+  return out.length > 0 ? out : [...objects.values()].filter(isPage).slice(0, max);
 }
+
+/** Do espaço do PDF para o da tela: o recorte da página na origem e a rotação dela desfeita. */
+function pageFrame(reader: Reader, page: string): { frame: PageFrame; matrix: Matrix } {
+  const box = (key: string): number[] | null => {
+    const list = (reader.resolve(page, key) ?? '').match(/-?\d*\.?\d+/g)?.map(Number) ?? [];
+    if (list.length !== 4) return null;
+    const [a, b, c, d] = list as [number, number, number, number];
+    const sides = [Math.min(a, c), Math.min(b, d), Math.max(a, c), Math.max(b, d)];
+    return sides[2]! - sides[0]! > 1 && sides[3]! - sides[1]! > 1 ? sides : null;
+  };
+  const [x0, y0, x1, y1] = (box('CropBox') ?? box('MediaBox') ?? [0, 0, 612, 792]) as [number, number, number, number];
+  const [w, h] = [x1 - x0, y1 - y0];
+  switch ((((Math.round(Number(reader.resolve(page, 'Rotate') ?? 0) / 90) || 0) % 4) + 4) % 4) {
+    case 1:
+      return { frame: { width: h, height: w }, matrix: [0, -1, 1, 0, -y0, x1] };
+    case 2:
+      return { frame: { width: w, height: h }, matrix: [-1, 0, 0, -1, x1, y1] };
+    case 3:
+      return { frame: { width: h, height: w }, matrix: [0, 1, -1, 0, y1, -x0] };
+    default:
+      return { frame: { width: w, height: h }, matrix: [1, 0, 0, 1, -x0, -y0] };
+  }
+}
+
+/** A caixa de uma palavra na página da tela. */
+export const wordBox = (w: Pick<DocumentWord, 'x0' | 'x1' | 'top' | 'bottom'>, frame: PageFrame): PageBox => ({
+  x: w.x0 / frame.width,
+  y: (w.top + frame.height) / frame.height,
+  w: (w.x1 - w.x0) / frame.width,
+  h: (w.bottom - w.top) / frame.height,
+});
 
 const numberIn = (dict: string, key: string): number => Number(dictValue(dict, key) ?? NaN);
 
 /** As imagens grandes da página, só pelo dicionário: nada é descompactado aqui. */
-function largeImages(reader: Reader, resources: string | null): { stream: RawStream; width: number; height: number }[] {
+function largeImages(
+  reader: Reader,
+  resources: string | null,
+): { num: number; stream: RawStream; width: number; height: number }[] {
   return [...new Set(refsOf(resources ? reader.resolve(resources, 'XObject') : null))].flatMap((num) => {
     const stream = reader.pdf.streams.findLast((s) => s.num === num);
     if (!stream || !/\/Subtype\s*\/Image\b/.test(stream.dict)) return [];
     const width = numberIn(stream.dict, 'Width');
     const height = numberIn(stream.dict, 'Height');
     const large = Math.max(width, height) >= MIN_IMAGE_SIDE && Math.min(width, height) >= MIN_IMAGE_SIDE / 2;
-    return large ? [{ stream, width, height }] : [];
+    return large ? [{ num, stream, width, height }] : [];
   });
 }
 
 /** As que o reconhecimento de texto consegue abrir, dentro do teto do documento. */
-function pageImages(reader: Reader, large: ReturnType<typeof largeImages>): PdfPageImage[] {
+function pageImages(reader: Reader, large: ReturnType<typeof largeImages>): (PdfPageImage & { num: number })[] {
   const { pdf, left } = reader;
-  const images: PdfPageImage[] = [];
-  for (const { stream, width, height } of large) {
+  const images: (PdfPageImage & { num: number })[] = [];
+  for (const { num, stream, width, height } of large) {
     if (left.images <= 0) break;
     const stored = pdf.bytes.subarray(stream.start, stream.end);
     const data = pdf.decrypt ? pdf.decrypt(stored, stream.num, stream.gen) : stored;
     const image = data && imageData(reader, stream.dict, data, width, height);
     // Cobra o teto mesmo quando a imagem não abre: descompactar já custou.
     left.images -= image ? image.data.length : MAX_IMAGE_BYTES / 4;
-    if (image) images.push(image);
+    if (image) images.push({ ...image, num });
   }
   return images;
 }
@@ -569,46 +656,98 @@ function faxTiff(data: Buffer, width: number, height: number, blackIs1: boolean)
  * As páginas do PDF já aberto: as palavras com a posição e, com `images`, as imagens das páginas escaneadas (só o reconhecimento
  * de texto as usa).
  */
-export function pdfLayout(pdf: ParsedPdf, { images: wanted = true }: { images?: boolean } = {}): PdfPageLayout[] {
+export function pdfLayout(
+  pdf: ParsedPdf,
+  { images: wanted = true, frames = false, maxPages = MAX_PAGES }: LayoutOptions = {},
+): PdfPageLayout[] {
   try {
     const reader = new Reader(pdf);
-    const { left } = reader;
     let imagePages = 0;
     const contents = new Map(pdf.contents.map((c) => [c.num, c.data]));
     const used = new Set<number>();
-    const pages: PdfPageLayout[] = pageDicts(pdf).map((page) => {
-      const resources = reader.resolve(page, 'Resources');
-      const value = dictValue(page, 'Contents');
-      const single = refOf(value);
-      // `/Contents` é um stream, uma lista de streams ou a referência a uma lista.
-      const refs = single !== null && !contents.has(single) ? refsOf(pdf.objects.get(single) ?? null) : refsOf(value);
-      const runs: Run[] = [];
-      /** O conteúdo de cada stream, enquanto couber no teto do documento. */
-      const take = (num: number): string => {
-        const text = contents.get(num) ?? '';
-        if (text.length > left.content) return '';
-        left.content -= text.length;
-        return text;
-      };
-      const forms = refsOf(resources ? reader.resolve(resources, 'XObject') : null).filter((n) => contents.has(n));
-      for (const num of refs) used.add(num);
-      contentRuns(refs.map(take).join('\n'), reader.pageFonts(resources), runs, left);
-      // O formulário (modelo) tem os próprios recursos e o próprio sistema de posição.
-      for (const num of forms.filter((n) => !used.has(n))) {
-        used.add(num);
-        const own = reader.resolve(reader.streamDict(num) ?? '', 'Resources');
-        contentRuns(take(num), reader.pageFonts(own ?? resources), runs, left);
-      }
-      const words = wordsOf(runs);
-      const large = largeImages(reader, resources);
+    return pageDicts(pdf, maxPages).map((page) => {
+      const screen = frames ? pageFrame(reader, page) : null;
+      const { words, large } = readPage(reader, contents, used, page, screen?.matrix);
       const chars = words.reduce((sum, w) => sum + w.text.length, 0);
       const scanned = large.length > 0 && chars < SCANNED_TEXT_CHARS;
       const images = scanned && wanted && imagePages < MAX_IMAGE_PAGES ? pageImages(reader, large) : [];
       if (images.length > 0) imagePages++;
-      return { words, scanned, images };
+      return {
+        words,
+        scanned,
+        images: images.map(({ num: _num, ...image }) => image),
+        ...(screen ? { frame: screen.frame } : {}),
+      };
     });
-    return pages;
   } catch {
     return [];
   }
+}
+
+/** O texto e as imagens grandes de uma página. `placed` recebe onde cada recurso foi desenhado. */
+function readPage(
+  reader: Reader,
+  contents: ReadonlyMap<number, string>,
+  used: Set<number>,
+  page: string,
+  matrix?: Matrix,
+  placed?: Map<string, Matrix>,
+): { words: DocumentWord[]; large: ReturnType<typeof largeImages>; resources: string | null } {
+  const { left, pdf } = reader;
+  const resources = reader.resolve(page, 'Resources');
+  const value = dictValue(page, 'Contents');
+  const single = refOf(value);
+  // `/Contents` é um stream, uma lista de streams ou a referência a uma lista.
+  const refs = single !== null && !contents.has(single) ? refsOf(pdf.objects.get(single) ?? null) : refsOf(value);
+  const runs: Run[] = [];
+  /** O conteúdo de cada stream, enquanto couber no teto do documento. */
+  const take = (num: number): string => {
+    const text = contents.get(num) ?? '';
+    if (text.length > left.content) return '';
+    left.content -= text.length;
+    return text;
+  };
+  const forms = refsOf(resources ? reader.resolve(resources, 'XObject') : null).filter((n) => contents.has(n));
+  for (const num of refs) used.add(num);
+  contentRuns(refs.map(take).join('\n'), reader.pageFonts(resources), runs, left, matrix, placed);
+  // O formulário (modelo) tem os próprios recursos e o próprio sistema de posição.
+  for (const num of forms.filter((n) => !used.has(n))) {
+    used.add(num);
+    const own = reader.resolve(reader.streamDict(num) ?? '', 'Resources');
+    contentRuns(take(num), reader.pageFonts(own ?? resources), runs, left, matrix);
+  }
+  return { words: wordsOf(runs, matrix !== undefined), large: largeImages(reader, resources), resources };
+}
+
+/** As imagens de uma página escaneada (a partir de 1), uma página por vez, com o lugar de cada uma na página. */
+export function pdfPageImages(pdf: ParsedPdf, number: number, maxPages: number): PlacedImage[] {
+  try {
+    const reader = new Reader(pdf);
+    const page = pageDicts(pdf, maxPages)[number - 1];
+    if (page === undefined) return [];
+    const { frame, matrix } = pageFrame(reader, page);
+    const placed = new Map<string, Matrix>();
+    const contents = new Map([...pdf.contents, ...pdf.drawings].map((c) => [c.num, c.data]));
+    const { large, resources } = readPage(reader, contents, new Set(), page, matrix, placed);
+    const names = new Map(
+      [
+        ...((resources && reader.resolve(resources, 'XObject')) ?? '').matchAll(
+          /\/([^\s/<>[\]()%{}]+)\s+(\d+)\s+\d+\s+R/g,
+        ),
+      ].map((m) => [Number(m[2]), m[1]!]),
+    );
+    return pageImages(reader, large).map(({ num, ...image }) => {
+      const at = placed.get(names.get(num) ?? '');
+      return { ...image, box: at ? imageBox(at, frame) : null };
+    });
+  } catch {
+    return [];
+  }
+}
+
+/** O quadrado de lado 1 em que a imagem é desenhada, na página da tela. Nulo se ela foi desenhada virada. */
+function imageBox(at: Matrix, frame: PageFrame): PageBox | null {
+  const [a, b, c, d, e, f] = at;
+  if (a <= 0 || d <= 0 || Math.abs(b) > a * 0.02 || Math.abs(c) > d * 0.02) return null;
+  return { x: e / frame.width, y: 1 - (f + d) / frame.height, w: a / frame.width, h: d / frame.height };
 }

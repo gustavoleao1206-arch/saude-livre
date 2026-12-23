@@ -342,7 +342,20 @@ const SaleItemsSchema = z
   .min(1, 'Inclua ao menos um item')
   .max(MAX_SALE_ITEMS, `Até ${MAX_SALE_ITEMS} itens por venda`);
 
+/**
+ * (0.89.0, ADR-0067) O convênio pago pelo beneficiário: o preço do item vem do contrato, e quem vende confirma que a
+ * pessoa tem direito. Ausente na edição = mantém o que a venda já tem; nulo = tira o convênio.
+ */
+export const SaleAgreementRequestSchema = z
+  .object({
+    contractId: z.uuid({ error: 'Selecione o convênio' }),
+    eligibilityConfirmed: z.literal(true, { error: 'Confirme que a pessoa tem direito ao convênio' }),
+  })
+  .meta({ id: 'SaleAgreementRequest' });
+export type SaleAgreementRequest = z.infer<typeof SaleAgreementRequestSchema>;
+
 const saleDraftFields = {
+  agreement: SaleAgreementRequestSchema.nullable().optional(),
   /** Pagador da venda a pessoa (nulo na venda à empresa). */
   payerPersonId: z.uuid({ error: 'Selecione o pagador' }).nullable().default(null),
   items: SaleItemsSchema,
@@ -401,6 +414,9 @@ export const SaleCreateRequestSchema = z
     if (v.customerKind === 'person' && v.contractId) {
       ctx.addIssue({ code: 'custom', path: ['contractId'], message: 'Contrato só na venda à empresa' });
     }
+    if (v.customerKind === 'company' && v.agreement) {
+      ctx.addIssue({ code: 'custom', path: ['agreement'], message: 'O convênio é só da venda à pessoa' });
+    }
   })
   .meta({ id: 'SaleCreateRequest' });
 export type SaleCreateRequest = z.input<typeof SaleCreateRequestSchema>;
@@ -419,6 +435,38 @@ export const SaleCancelRequestSchema = z
   .meta({ id: 'SaleCancelRequest' });
 export type SaleCancelRequest = z.input<typeof SaleCancelRequestSchema>;
 
+/** (0.89.0) Um convênio que vale hoje na unidade, com os preços dele. */
+export const SaleAgreementSchema = z
+  .object({
+    contractId: UuidSchema,
+    contractNumber: z.number().int().min(1),
+    companyName: z.string(),
+    cnpj: z.string(),
+    endsOn: IsoDateSchema.nullable(),
+    /** Quem tem direito e o que apresentar, como está no contrato. */
+    beneficiaries: z.string().nullable(),
+    eligibility: z.string().nullable(),
+    tableSequence: z.number().int().min(0),
+    items: z.array(
+      z.object({
+        itemKind: SaleItemKindSchema,
+        itemId: UuidSchema,
+        itemName: z.string(),
+        price: MoneyValueSchema,
+        /** Doses do pacote. */
+        quantity: z.number().int().min(1),
+        regularPrice: MoneyValueSchema.nullable(),
+      }),
+    ),
+  })
+  .meta({ id: 'SaleAgreement' });
+export type SaleAgreement = z.infer<typeof SaleAgreementSchema>;
+/** `GET /sales/agreements?unitId=` (`sales.write` na unidade). */
+export const SaleAgreementListSchema = listOf(SaleAgreementSchema).meta({ id: 'SaleAgreementList' });
+export type SaleAgreementList = z.infer<typeof SaleAgreementListSchema>;
+export const SaleAgreementQuerySchema = z.object({ unitId: z.uuid({ error: 'Selecione a unidade' }) });
+export type SaleAgreementQuery = z.infer<typeof SaleAgreementQuerySchema>;
+
 const PersonRefSchema = z.object({ personId: UuidSchema, name: z.string() });
 
 /**
@@ -432,6 +480,20 @@ export const PACKAGE_SALE_WARNING_LABELS: Record<PackageSaleWarning, string> = {
   age_out_of_range: 'Fora da faixa etária indicada para o pacote',
   vaccine_already_taken: 'Já tomou uma vacina da mesma linha do cartão; confira o cartão antes de vender',
 };
+
+/** (0.89.0, ADR-0067) A origem do preço do item: gravada na venda, não muda quando o contrato muda. */
+export const SaleItemPriceSourceSchema = z
+  .object({
+    contractId: UuidSchema,
+    contractNumber: z.number().int().min(1),
+    companyName: z.string(),
+    /** 0 = a lista do cadastro manual. */
+    tableSequence: z.number().int().min(0),
+    /** O preço da tabela da unidade no mesmo dia, para comparar. */
+    regularPrice: MoneyValueSchema.nullable(),
+  })
+  .meta({ id: 'SaleItemPriceSource' });
+export type SaleItemPriceSource = z.infer<typeof SaleItemPriceSourceSchema>;
 
 export const SaleItemSchema = z
   .object({
@@ -447,6 +509,8 @@ export const SaleItemSchema = z
     intent: SaleItemIntentSchema.nullable(),
     /** Preço de tabela (ou do contrato) por unidade, copiado no rascunho. */
     listPrice: MoneyValueSchema,
+    /** (0.89.0) O contrato e a tabela de onde veio o preço. Ausente = tabela de preços da unidade. */
+    priceSource: SaleItemPriceSourceSchema.optional(),
     /** Desconto do próprio item como foi informado no rascunho (para reeditar); o da venda está em `saleDiscount`. */
     discount: DiscountValueSchema.nullable(),
     /** Desconto total do item (o do próprio item mais o rateio do desconto da venda). */
@@ -689,6 +753,15 @@ export const SaleSchema = z
     payer: PersonRefSchema.nullable(),
     /** Venda à empresa (4b): a empresa e o contrato; nulo na venda a pessoa. */
     company: SaleCompanySchema.nullable(),
+    /** (0.89.0) O convênio da venda à pessoa e quem confirmou o direito. */
+    agreement: z
+      .object({
+        contractId: UuidSchema,
+        contractNumber: z.number().int().min(1),
+        companyName: z.string(),
+        confirmed: PersonStampSchema,
+      })
+      .optional(),
     billing: SaleBillingSchema,
     /** Fatura da venda à empresa: as parcelas a receber (vazia na venda a pessoa e na cortesia). */
     invoice: z.array(SaleInvoiceInstallmentSchema),

@@ -35,7 +35,13 @@ const PDV_REAL_SPEC = /pdv-real\.spec\.ts$/;
 // ADR-0064 (T-0101): o Financeiro novo, da nota ao acerto, com a API real. No job do balcão, num passo próprio.
 const FINANCE_REDESIGN_REAL_SPEC = /financeiro-real\.spec\.ts$/;
 // ADR-0065 (T-0102): da ficha nova ao termo do pacote, com a API real. No job do balcão, num passo próprio.
+// ADR-0066 (T-0103): a dose aplicada até a fila do Envio ao DATASUS, com a conta do administrador.
+const DATASUS_REAL_SPEC = /envio-datasus-real\.spec\.ts$/;
 const TERM_REAL_SPEC = /cadastro-termo-real\.spec\.ts$/;
+// ADR-0067 (T-0104): do contrato em PDF ao preço na venda, com a API real. No job das telas novas, num passo próprio.
+const COMPANIES_REDESIGN_REAL_SPEC = /empresas-real\.spec\.ts$/;
+// ADR-0068 (T-0105): a Central de Vacinação, da venda à reação, com a API real. No job das telas novas, num passo próprio.
+const CENTER_REAL_SPEC = /central-vacinacao-real\.spec\.ts$/;
 // O seed de evidências usa o mesmo nome sintético nas verificações de primeiro acesso.
 if (FULLSTACK && process.env.SALES_DESK_UNITS === "*" && process.env.CCA_EVIDENCE)
   process.env.E2E_ADMIN_NAME = "Marina Exemplo";
@@ -72,6 +78,9 @@ if (process.env.PRICES_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/precos\.spec\
 if (process.env.SALES_PDV_UNITS === "*") FIREFOX_SPECS.push(/pdv\.spec\.ts$/);
 if (process.env.FINANCE_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/financeiro\.spec\.ts$/);
 if (process.env.PATIENTS_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/cadastro-termo\.spec\.ts$/);
+if (process.env.OFFICIAL_RECORDS_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/envio-datasus\.spec\.ts$/);
+if (process.env.COMPANIES_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/empresas\.spec\.ts$/);
+if (process.env.VACCINATION_CENTER_UNITS === "*") FIREFOX_SPECS.push(/central-vacinacao\.spec\.ts$/);
 
 export default defineConfig({
   testDir: "./e2e",
@@ -204,6 +213,39 @@ export default defineConfig({
               },
             ]
           : []),
+        ...(process.env.OFFICIAL_RECORDS_REDESIGN_UNITS === "*"
+          ? [
+              {
+                name: "fullstack-datasus",
+                testMatch: DATASUS_REAL_SPEC,
+                dependencies: ["fullstack-admin"],
+                retries: 0,
+                use: { ...devices["Desktop Chrome"] },
+              },
+            ]
+          : []),
+        ...(process.env.COMPANIES_REDESIGN_UNITS === "*" && process.env.SALES_DESK_UNITS === "*"
+          ? [
+              {
+                name: "fullstack-companies",
+                testMatch: COMPANIES_REDESIGN_REAL_SPEC,
+                dependencies: ["fullstack-admin"],
+                retries: 0,
+                use: { ...devices["Desktop Chrome"] },
+              },
+            ]
+          : []),
+        ...(process.env.VACCINATION_CENTER_UNITS === "*"
+          ? [
+              {
+                name: "fullstack-center",
+                testMatch: CENTER_REAL_SPEC,
+                dependencies: ["fullstack-admin"],
+                retries: 0,
+                use: { ...devices["Desktop Chrome"] },
+              },
+            ]
+          : []),
         {
           name: "fullstack-finance",
           testMatch: FINANCE_REAL_SPEC,
@@ -318,6 +360,9 @@ export default defineConfig({
             PRICES_REAL_SPEC,
             PDV_REAL_SPEC,
             TERM_REAL_SPEC,
+            DATASUS_REAL_SPEC,
+            COMPANIES_REDESIGN_REAL_SPEC,
+            CENTER_REAL_SPEC,
             FINANCE_REAL_SPEC,
             FINANCE_REDESIGN_REAL_SPEC,
             APPLICATIONS_REAL_SPEC,

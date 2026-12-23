@@ -1405,6 +1405,46 @@ export class PatientsService {
   }
 
   /**
+   * (ADR-0068) A busca de pessoas feita em outra tela: o mesmo limite por usuário e a mesma auditoria da busca de pacientes,
+   * só com o tipo e a quantidade. Recusada, quem chama devolve o erro fora da transação, para a auditoria ficar gravada.
+   */
+  guardLookup(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    byIdentifier: boolean,
+  ): Promise<{ limited: number } | null> {
+    return this.consumeLookup(tx, auth, client, byIdentifier);
+  }
+
+  async recordLookup(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    found: { byIdentifier: boolean; results: number; truncated: boolean },
+  ): Promise<void> {
+    if (found.byIdentifier && found.results === 0) {
+      await this.usage.record(tx, { tenantId: auth.session.tenantId, userId: auth.user.id }, 'identifier_miss');
+    }
+    await this.audit.record(
+      {
+        ...actorOf(auth, client),
+        action: 'patient.searched',
+        entityType: 'patient',
+        entityLabel: null,
+        changes: {
+          kind: found.byIdentifier ? 'cpf' : 'name',
+          results: found.results,
+          truncated: found.truncated,
+          includeInactive: true,
+          dateFilter: false,
+        },
+      },
+      tx,
+    );
+  }
+
+  /**
    * Cota de consulta (busca e conferência de duplicidade): buscas por hora e por dia (teto diário =
    * 8 horas no limite, S4) e, nas consultas por identificador, o limite diário sem resultado. `null`
    * = pode seguir; senão, a recusa já auditada.

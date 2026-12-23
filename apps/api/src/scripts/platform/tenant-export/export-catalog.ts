@@ -39,12 +39,17 @@ export const EXCLUDED_COLUMNS: Readonly<Record<string, string>> = {
   'fiscal_certificates.password_sealed': 'senha do certificado A1',
   'fiscal_ibpt_settings.token_sealed': 'token da API do IBPT',
   'outbound_message_events.recipient_phone_hash': 'resumo técnico do número que recebeu a mensagem',
+  'rnds_outbox.content_hash': 'resumo técnico do registro enviado (o conteúdo sai aberto em rnds_versions)',
   'tenant_brands.logo': 'arquivo do logotipo (a rede tem o original; o tipo, as dimensões e o SHA-256 saem)',
   // ADR-0045 etapa 4: o conteúdo do arquivo do descarte, da avaliação técnica e da ocorrência do equipamento.
   'stock_attachments.data': 'arquivo enviado (a rede tem o original; o nome, o tipo, o tamanho e o SHA-256 saem)',
   // ADR-0064: o arquivo original da conta a pagar.
   'finance_title_attachments.data':
     'arquivo enviado (a rede tem o original; o nome, o tipo, o tamanho e o SHA-256 saem)',
+  // ADR-0067: o contrato assinado e o que a leitura achou nele (trabalho interno; o que valeu está no contrato).
+  'company_contract_documents.data':
+    'arquivo enviado (a rede tem o original; o nome, o tipo, o tamanho e o SHA-256 saem)',
+  'company_contract_documents.reading': 'rascunho da leitura do PDF (os dados confirmados saem no contrato)',
   // ADR-0060: a foto da apresentação.
   'vaccine_product_images.data': 'foto da apresentação (a rede tem a original; o tipo, as dimensões e o SHA-256 saem)',
 };
@@ -59,6 +64,8 @@ export const ALLOWED_SECRET_LOOKING: ReadonlySet<string> = new Set([
   // ADR-0059: o SHA-256 do extrato enviado, para não guardar o mesmo arquivo duas vezes.
   'bank_statement_imports.file_hash',
   'card_acquirers.name_key',
+  // ADR-0067: o índice de reajuste do contrato (IPCA, por exemplo).
+  'company_contract_terms.adjustment_index',
   'consumables.name_key',
   // ADR-0037: a contagem de tokens da leitura por IA (o consumo e o custo), não credencial.
   'document_ai_reads.input_tokens',
@@ -127,6 +134,14 @@ export interface DecryptedColumn {
 
 const patientId = (row: Row) => text(row, 'patient_person_id');
 
+/** O texto cifrado do envio à RNDS leva o id da aplicação: o de outra aplicação não sai como se fosse desta. */
+const openForApplication: DecryptedColumn['open'] = (o, tenantId, row, sealed) => {
+  const value = o.pii.openNote({ tenantId, patientId: patientId(row) }, 'application_note', sealed);
+  const record = JSON.parse(value) as { applicationId?: unknown };
+  if (record.applicationId !== text(row, 'application_id')) throw new Error('Texto de outra aplicação');
+  return value;
+};
+
 export const DECRYPTED_COLUMNS: Readonly<Record<string, DecryptedColumn>> = {
   'patients.cpf_ciphertext': {
     as: 'cpf',
@@ -159,12 +174,23 @@ export const DECRYPTED_COLUMNS: Readonly<Record<string, DecryptedColumn>> = {
   'rnds_outbox.context_sealed': {
     as: 'ria_context',
     needs: ['application_id', 'patient_person_id'],
-    open: (o, tenantId, row, sealed) => {
-      const value = o.pii.openNote({ tenantId, patientId: patientId(row) }, 'application_note', sealed);
-      const record = JSON.parse(value) as { applicationId?: unknown };
-      if (record.applicationId !== text(row, 'application_id')) throw new Error('Contexto de outra aplicação');
-      return value;
-    },
+    open: openForApplication,
+  },
+  // ADR-0066: o que saiu e ainda não teve resposta, o motivo de cada decisão e o documento aceito, com o mesmo vínculo.
+  'rnds_outbox.sent_sealed': {
+    as: 'sent',
+    needs: ['application_id', 'patient_person_id'],
+    open: openForApplication,
+  },
+  'rnds_events.detail_sealed': {
+    as: 'detail',
+    needs: ['application_id', 'patient_person_id'],
+    open: openForApplication,
+  },
+  'rnds_versions.document_sealed': {
+    as: 'document',
+    needs: ['application_id', 'patient_person_id'],
+    open: openForApplication,
   },
   'vaccine_applications.risk_confirmation': {
     as: 'risk_confirmation',
@@ -183,6 +209,49 @@ export const DECRYPTED_COLUMNS: Readonly<Record<string, DecryptedColumn>> = {
     needs: ['patient_person_id'],
     open: (o, tenantId, row, sealed) =>
       o.pii.openNote({ tenantId, patientId: patientId(row) }, 'application_note', sealed),
+  },
+  // ADR-0068: os textos da Central de Vacinação, na mesma chave da pessoa.
+  'vaccine_applications.backdate_reason': {
+    as: 'backdate_reason',
+    needs: ['patient_person_id'],
+    open: (o, tenantId, row, sealed) =>
+      o.pii.openNote({ tenantId, patientId: patientId(row) }, 'application_note', sealed),
+  },
+  'vaccine_applications.notes': {
+    as: 'notes',
+    needs: ['patient_person_id'],
+    open: (o, tenantId, row, sealed) =>
+      o.pii.openNote({ tenantId, patientId: patientId(row) }, 'application_note', sealed),
+  },
+  'vaccine_applications.guidance': {
+    as: 'guidance',
+    needs: ['patient_person_id'],
+    open: (o, tenantId, row, sealed) =>
+      o.pii.openNote({ tenantId, patientId: patientId(row) }, 'application_note', sealed),
+  },
+  'dose_forecasts.note': {
+    as: 'note',
+    needs: ['patient_person_id'],
+    open: (o, tenantId, row, sealed) =>
+      o.pii.openNote({ tenantId, patientId: patientId(row) }, 'dose_forecast_note', sealed),
+  },
+  'dose_forecasts.end_note': {
+    as: 'end_note',
+    needs: ['patient_person_id'],
+    open: (o, tenantId, row, sealed) =>
+      o.pii.openNote({ tenantId, patientId: patientId(row) }, 'dose_forecast_note', sealed),
+  },
+  'adverse_event_entries.description': {
+    as: 'description',
+    needs: ['patient_person_id'],
+    open: (o, tenantId, row, sealed) =>
+      o.pii.openNote({ tenantId, patientId: patientId(row) }, 'adverse_event_note', sealed),
+  },
+  'adverse_event_entries.conduct': {
+    as: 'conduct',
+    needs: ['patient_person_id'],
+    open: (o, tenantId, row, sealed) =>
+      o.pii.openNote({ tenantId, patientId: patientId(row) }, 'adverse_event_note', sealed),
   },
   'external_doses.void_reason': {
     as: 'void_reason',

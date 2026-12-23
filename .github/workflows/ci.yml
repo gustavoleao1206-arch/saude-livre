@@ -35,15 +35,61 @@ env:
   DATA_ENCRYPTION_KEY: Y2ktZGF0YS1lbmNyeXB0aW9uLW5hby1zZWNyZXRvLTE=
   BLIND_INDEX_KEY: Y2ktYmxpbmQtaW5kZXgta2V5LW5hby1zZWNyZXRhLTE=
 
-# Os testes e o E2E correm em paralelo, em jobs separados. Até 14/12/2026 eram um job só, com limite de 60 min:
-# a preparação e as verificações rápidas levavam ~3 min, os testes de unidade e integração 16 a 23 min e o E2E 26 a
-# 31 min (de 46 a 57 min no total), e uma release foi cancelada no limite no meio do E2E, sem falha nenhuma.
+# Tudo corre em paralelo, em jobs separados. Até 14/12/2026 era um job só, com limite de 60 min, e uma release foi
+# cancelada no limite, sem falha nenhuma. Em 23/12/2026 os testes da API levavam de 31 a 44 min e o E2E chegava a 48 dos
+# 50 min dele: a API passou a correr em duas metades, cada uma com o seu banco, e o E2E com a API real saiu para um job
+# próprio. Nenhuma verificação mudou.
 jobs:
   qualidade:
-    name: Qualidade (lint, tipos, testes, contratos)
+    name: Qualidade (lint, tipos, testes do site e dos contratos)
     runs-on: ubuntu-24.04
-    # ~26 min em 14/12/2026 (até 23 min só nos testes).
-    timeout-minutes: 60
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Dependências (lockfile congelado + políticas de cadeia de suprimentos)
+        run: pnpm install --frozen-lockfile
+
+      - name: Contratos
+        run: pnpm --filter @sl/contracts build
+
+      - name: Formatação
+        run: pnpm format:check
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Tipos
+        run: pnpm typecheck
+
+      # Sem a API, que corre no job dela. O `!` tira só ela: um pacote novo entra aqui sozinho.
+      - name: Testes do site e dos contratos
+        run: pnpm -r --filter '!@sl/api' test
+
+      - name: Contrato OpenAPI em dia com o código
+        run: |
+          pnpm contracts:openapi
+          git diff --exit-code -- packages/contracts || { echo "::error::OpenAPI/tipos gerados desatualizados. Rode 'pnpm contracts:openapi' e commite."; exit 1; }
+
+      - name: Vulnerabilidades conhecidas (produção)
+        run: pnpm audit --prod --audit-level high
+
+  api:
+    name: Testes da API (parte ${{ matrix.parte }} de 2)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    # Os arquivos dividem um banco e rodam um de cada vez: cada metade tem o seu Postgres. Uma falha não esconde a outra.
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [1, 2]
     services:
       postgres:
         image: postgres:18.6-alpine3.24
@@ -78,34 +124,58 @@ jobs:
       - name: Catálogo de permissões (sl_test)
         run: pnpm --filter @sl/api db:seed
 
-      - name: Formatação
-        run: pnpm format:check
-
-      - name: Lint
-        run: pnpm lint
-
-      - name: Tipos
-        run: pnpm typecheck
-
       - name: xmllint (a DPS da NFS-e é validada contra o XSD oficial nos testes)
         run: command -v xmllint || (sudo apt-get update -q && sudo apt-get install -y -q libxml2-utils)
 
       - name: Testes unitários e de integração
-        run: pnpm test
+        run: pnpm --filter @sl/api test --shard=${{ matrix.parte }}/2
 
-      - name: Contrato OpenAPI em dia com o código
-        run: |
-          pnpm contracts:openapi
-          git diff --exit-code -- packages/contracts || { echo "::error::OpenAPI/tipos gerados desatualizados. Rode 'pnpm contracts:openapi' e commite."; exit 1; }
-
-      - name: Vulnerabilidades conhecidas (produção)
-        run: pnpm audit --prod --audit-level high
-
+  # O E2E tem dois jobs, cada um com o seu build do web:
+  # 1. `e2e`, com mocks: o web fala com a API fictícia de apps/web/e2e/support (todos os specs, menos os `*-real`);
+  # 2. `e2e-real`, de ponta a ponta (E2E_FULLSTACK=1): API real em produção + sl_test semeado com o
+  #    `admin:bootstrap --demo` (dados fictícios); fluxo-real e, depois dele, admin-real (administração).
   e2e:
-    name: E2E (build de produção + axe; com mocks e de ponta a ponta)
+    name: E2E (build de produção + axe, com mocks)
     runs-on: ubuntu-24.04
-    # ~31 min em 14/12/2026 (26 a 31 min só no E2E).
     timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Dependências (lockfile congelado + políticas de cadeia de suprimentos)
+        run: pnpm install --frozen-lockfile
+
+      - name: Contratos
+        run: pnpm --filter @sl/contracts build
+
+      - name: E2E (build de produção + axe, com mocks)
+        # Exercita a central e a volta à tela clássica apenas nas unidades de demonstração da CI.
+        env:
+          STOCK_CENTRAL_UNITS: '*'
+          CATALOG_WORKSPACE_UNITS: '*'
+        run: |
+          pnpm --filter @sl/web exec playwright install --with-deps chromium firefox
+          pnpm test:e2e
+
+      - name: Relatório do Playwright
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: |
+            apps/web/playwright-report
+          retention-days: 7
+
+  e2e-real:
+    name: E2E de ponta a ponta (API e banco reais)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
     services:
       postgres:
         image: postgres:18.6-alpine3.24
@@ -137,14 +207,9 @@ jobs:
       - name: Migrações (sl_test)
         run: pnpm --filter @sl/api db:deploy
 
-      # Dois passes, cada um com o seu build do web:
-      # 1. com mocks: o web fala com a API fictícia de apps/web/e2e/support (todos os specs, menos
-      #    fluxo-real e admin-real);
-      # 2. de ponta a ponta (E2E_FULLSTACK=1): API real em produção + sl_test semeado com o
-      #    `admin:bootstrap --demo` (dados fictícios); fluxo-real e, depois dele, admin-real
-      #    (administração). A senha provisória do administrador e o estado da conta passado entre os
-      #    dois specs ficam em arquivos temporários do runner (0600), nunca no log.
-      - name: E2E (build de produção + axe; com mocks e de ponta a ponta)
+      # A senha provisória do administrador e o estado da conta passado entre os dois specs ficam em arquivos temporários do
+      # runner (0600), nunca no log.
+      - name: E2E de ponta a ponta (build de produção, API real e PostgreSQL de teste)
         # Exercita a central e a volta à tela clássica apenas nas unidades de demonstração da CI.
         env:
           STOCK_CENTRAL_UNITS: '*'
@@ -154,10 +219,8 @@ jobs:
           pnpm --filter @sl/api build
           CREDENTIALS="$RUNNER_TEMP/e2e-admin.txt"
           bash scripts/e2e-seed.sh "$CREDENTIALS"
-          # TRUST_PROXY=loopback: a API confia só no salto do web; no passo de ponta a ponta o teste
-          # faz o papel do proxy de borda (IP do cliente).
+          # TRUST_PROXY=loopback: a API confia só no salto do web; o teste faz o papel do proxy de borda (IP do cliente).
           (cd apps/api && NODE_ENV=production TRUST_PROXY=loopback CNPJ_LOOKUP_PROVIDER=disabled CEP_LOOKUP_PROVIDER=disabled node dist/main.js > ../../api.log 2>&1 &)
-          pnpm test:e2e
           curl --retry 30 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:3333/api/v1/health > /dev/null
           E2E_FULLSTACK=1 E2E_CREDENTIALS_FILE="$CREDENTIALS" pnpm test:e2e
 
@@ -165,7 +228,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report
+          name: playwright-report-real
           path: |
             apps/web/playwright-report
             api.log
@@ -240,9 +303,9 @@ jobs:
         run: bash scripts/e2e-fullstack.sh --project=fullstack-pdv --workers=1 --retries=0 --reporter=list
 
   telas-novas:
-    name: Telas novas (Financeiro, cadastro e termo)
+    name: Telas novas (Financeiro, cadastro, termo, DATASUS, empresas e Central de Vacinação)
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     # Banco efêmero próprio, ao lado do job do balcão, que já leva de 17 a 25 min.
     env:
       SALES_DESK_UNITS: '*'
@@ -311,6 +374,41 @@ jobs:
           PATIENTS_REDESIGN_UNITS: '*'
           SALES_PDV_UNITS: '*'
         run: bash scripts/e2e-fullstack.sh --project=fullstack-term --workers=1 --retries=0 --reporter=list
+
+      # O Envio ao DATASUS (ADR-0066) entra desligado: os passos sem a variável conferem a tela anterior. Nada fala com a
+      # RNDS: a API fictícia no primeiro passo e o transmissor desligado no segundo.
+      - name: Envio ao DATASUS no Chrome e no Firefox
+        env:
+          OFFICIAL_RECORDS_REDESIGN_UNITS: '*'
+        run: pnpm --filter @sl/web test:e2e envio-datasus.spec.ts --project=chromium --project=firefox --workers=1 --retries=0 --reporter=list
+
+      - name: Da dose aplicada à fila do envio, com API e PostgreSQL de teste
+        env:
+          OFFICIAL_RECORDS_REDESIGN_UNITS: '*'
+        run: bash scripts/e2e-fullstack.sh --project=fullstack-datasus --workers=1 --retries=0 --reporter=list
+
+      # Empresas e contratos novo, com a importação do PDF e o convênio na venda (ADR-0067), entra desligado.
+      - name: Empresas e contratos no Chrome e no Firefox
+        env:
+          COMPANIES_REDESIGN_UNITS: '*'
+        run: pnpm --filter @sl/web test:e2e empresas.spec.ts --project=chromium --project=firefox --workers=1 --retries=0 --reporter=list
+
+      - name: Do contrato em PDF à venda, com API e PostgreSQL de teste
+        env:
+          COMPANIES_REDESIGN_UNITS: '*'
+          SALES_PDV_UNITS: '*'
+        run: bash scripts/e2e-fullstack.sh --project=fullstack-companies --workers=1 --retries=0 --reporter=list
+
+      # A Central de Vacinação (ADR-0068) entra desligada: o job e2e continua conferindo a tela Aplicações.
+      - name: Central de Vacinação no Chrome e no Firefox
+        env:
+          VACCINATION_CENTER_UNITS: '*'
+        run: pnpm --filter @sl/web test:e2e central-vacinacao.spec.ts --project=chromium --project=firefox --workers=1 --retries=0 --reporter=list
+
+      - name: Do pacote pago à reação, com API e PostgreSQL de teste
+        env:
+          VACCINATION_CENTER_UNITS: '*'
+        run: bash scripts/e2e-fullstack.sh --project=fullstack-center --workers=1 --retries=0 --reporter=list
 
   segredos:
     name: Varredura de segredos (gitleaks)

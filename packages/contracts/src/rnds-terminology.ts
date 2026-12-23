@@ -6,11 +6,9 @@ import type { VaccineRoute } from './catalog.js';
  * Envio ao DataSUS (RNDS), F1 (contratos 0.22.2; `.ai/architecture/M08-datasus.md`): os códigos oficiais que o
  * Registro de Imunobiológico Administrado em Rotina (RIA-R 2.0) usa.
  *
- * Fonte: os CodeSystems da RNDS (endereços canônicos `http://www.saude.gov.br/fhir/r4/CodeSystem/...`), lidos em
- * 29/11/2026 no guia público da Secretaria de Estado da Saúde de Goiás (REDS-GO 1.1.0,
- * https://fhir.saude.go.gov.br/r4/reds-go/), que republica os artefatos da RNDS "sem alteração semântica". O projeto
- * do Ministério no Simplifier pede login. Antes do envio real, conferir contra a tabela que o DATASUS entregar no
- * credenciamento.
+ * Fonte (0.88.0): os CodeSystems do pacote oficial `br.gov.saude.ria.fhir` 1.0.0 (https://fhir.saude.gov.br/ria/, CC0),
+ * conferidos código a código em 22/12/2026. A primeira versão desta tabela (29/11/2026) veio do guia público da Secretaria
+ * da Saúde de Goiás, que republica os mesmos artefatos. Para conferir de novo: `docs/envio-datasus/TABELAS.md`.
  *
  * Só as vacinas e os anticorpos monoclonais de uso numa clínica privada: ficam de fora soros, imunoglobulinas,
  * diluentes e as vacinas da covid-19 (do SUS).
@@ -78,11 +76,11 @@ export const RNDS_IMMUNOBIOLOGICALS: readonly RndsImmunobiological[] = [
   { code: '65', abbreviation: 'ROTA5', name: 'vacina rotavírus pentavalente' },
   { code: '66', abbreviation: 'MenBC', name: 'vacina meningo BC' },
   { code: '67', abbreviation: 'HPV4', name: 'vacina HPV quadrivalente' },
-  { code: '68', abbreviation: 'HPV2', name: 'vacina HPV bivalente' },
+  { code: '68', abbreviation: 'HPV2', name: 'vacina HPV bivalente', inactive: true },
   { code: '70', abbreviation: 'Sarampo', name: 'vacina sarampo' },
   { code: '71', abbreviation: 'Rubéola', name: 'vacina rubéola' },
   { code: '72', abbreviation: 'INFH1N1-2009', name: 'vacina influenza A (H1N1) (inativada, fragmentada)' },
-  { code: '73', abbreviation: 'SCRV', name: 'vacina sarampo, caxumba, rubéola e varicela' },
+  { code: '73', abbreviation: 'SCRV', name: 'vacina sarampo, caxumba, rubéola e varicela', inactive: true },
   { code: '74', abbreviation: 'MenACWY', name: 'vacina meningo ACWY' },
   { code: '75', abbreviation: 'VCO', name: 'vacina cólera oral' },
   { code: '76', abbreviation: 'VHZ', name: 'vacina herpes-zóster (atenuada)' },
@@ -91,7 +89,7 @@ export const RNDS_IMMUNOBIOLOGICALS: readonly RndsImmunobiological[] = [
   { code: '82', abbreviation: 'Dengue', name: 'vacina dengue (recombinante e atenuada)' },
   { code: '83', abbreviation: 'HAad', name: 'vacina hepatite A adulto' },
   { code: '84', abbreviation: 'VFA-F', name: 'vacina febre amarela fracionada' },
-  { code: '92', abbreviation: 'VR', name: 'vacina raiva' },
+  { code: '92', abbreviation: 'VR', name: 'vacina raiva', inactive: true },
   { code: '93', abbreviation: 'HPV9', name: 'vacina HPV nonavalente' },
   { code: '100', abbreviation: 'VVS', name: 'vacina varíola símia (atenuada)' },
   { code: '101', abbreviation: 'VHZR', name: 'vacina herpes-zóster (recombinante)' },
@@ -110,6 +108,7 @@ export const RNDS_IMMUNOBIOLOGICALS: readonly RndsImmunobiological[] = [
   { code: '115', abbreviation: 'NIRSEVIMABE 0,5ml', name: 'nirsevimabe 0,5 ml (anticorpo monoclonal)' },
   { code: '116', abbreviation: 'NIRSEVIMABE 1,0ml', name: 'nirsevimabe 1,0 ml (anticorpo monoclonal)' },
   { code: '117', abbreviation: 'Dosagem INF3-alta', name: 'vacina influenza trivalente - alta dosagem' },
+  { code: '119', abbreviation: 'clesrovimabe', name: 'clesrovimabe (anticorpo monoclonal)' },
 ];
 
 const ACTIVE_CODES = new Set(RNDS_IMMUNOBIOLOGICALS.filter((i) => !i.inactive).map((i) => i.code));
@@ -129,8 +128,9 @@ export const SipniCodeSchema = z
 export const SipniCodeValueSchema = z.string().regex(/^\d{1,6}$/);
 
 /**
- * BRDose. `DA` é "Dose Adicional" na RNDS; no CRM o rótulo é "Dose anual" (a confirmar com o responsável técnico
- * antes do envio real, `.ai/architecture/M08-datasus.md`).
+ * BRDose, o código de nome mais próximo de cada dose do CRM. **Não use no envio:** o documento oficial usa
+ * `rndsPrivateDose`, que só devolve um código quando o significado é o mesmo e a tabela do PNI o admite para a vacina
+ * (ADR-0066). `DA` é "Dose Adicional" na RNDS e "Dose anual" no CRM: são coisas diferentes.
  */
 export const RNDS_DOSE_CODES: Readonly<Record<ApplicationDose, { code: string; display: string }>> = {
   D1: { code: '1', display: '1ª Dose' },

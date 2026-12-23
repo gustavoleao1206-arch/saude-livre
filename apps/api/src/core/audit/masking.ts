@@ -78,6 +78,25 @@ const CONTRACT_FIELDS = [
   'prices.itemKind',
   'prices.itemId',
   'prices.price',
+  // ADR-0067: o que não é texto livre nem nome de quem assina.
+  'unitIds',
+  'externalNumber',
+  'kind',
+  'signedOn',
+  'indefinite',
+  'payer',
+  'receivingUnitId',
+  'paymentMethod',
+  'paymentTermEvent',
+  'adjustmentIndex',
+  'adjustmentMonths',
+  'nextAdjustmentOn',
+  'renewal',
+  'renewalNoticeDays',
+  'renewalNeedsPriceTable',
+  'terminationNoticeDays',
+  'responsibleUserId',
+  'priceItems',
 ];
 
 export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly string[]>>> = {
@@ -152,12 +171,33 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   // M08 (ADR-0013): o conselho e a UF; o número é dado público do conselho, mas não precisa estar aqui.
   'user.professional_registry_updated': ['council', 'uf', 'cnsChanged', 'removed'],
   // Sem o nome da pessoa, o texto dos motivos ou as respostas da triagem.
-  'application.created': ['dose', 'route', 'site', 'alerts', 'screeningVersion'],
+  'application.created': ['dose', 'route', 'site', 'alerts', 'screeningVersion', 'backdated'],
   // M09 (C-26): o estorno diz se o produto foi descartado (perda no lote), sem o motivo do estorno.
-  'application.reversed': ['productDiscarded', 'lossReason', 'lossMovementId', 'recallId'],
+  // ADR-0068: e quantas previsões de retorno voltaram para revisão.
+  'application.reversed': [
+    'productDiscarded',
+    'lossReason',
+    'lossMovementId',
+    'recallId',
+    'doseOutcome',
+    'reopenedForecasts',
+  ],
   'application.history_viewed': ['results', 'externalDoses'],
   'external_dose.recorded': ['dose', 'place', 'source'],
   'external_dose.voided': [],
+  // (ADR-0068) Só códigos e datas; motivos, relatos e observações são texto livre e ficam de fora.
+  'application.rectified': ['rectifiesId', 'changed', 'sameLot', 'movementId', 'closedForecasts', 'reopenedForecasts'],
+  'application.document_printed': ['kind'],
+  'vaccination_center.dose_viewed': ['blocks'],
+  'vaccination_center.history_viewed': ['results', 'byPerson', 'byLot'],
+  'vaccination_center.record_viewed': [],
+  'vaccination_center.person_viewed': [],
+  'dose_forecast.created': ['basis', 'dueOn', 'confirmed', 'ruleVersion', 'replacesId'],
+  'dose_forecast.cancelled': [],
+  'vaccination_schedule.decided': ['version', 'decision'],
+  'adverse_event.created': ['severity', 'notification'],
+  'adverse_event.entry_added': ['kind', 'seq', 'severity', 'status', 'notification'],
+  'adverse_event.viewed': [],
   // M13 (ADR-0015): configuração do CNPJ e a vida da nota (sem o tomador nem o motivo do cancelamento).
   // M14c (ADR-0025): só as rotinas, os ligados e os prazos.
   'notifications.settings_updated': ['items'],
@@ -350,6 +390,11 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'application.official_record_failed': ['kind', 'errorCode', 'attempts'],
   'application.official_record_retried': ['kind', 'attempts', 'batch'],
   'application.official_context_completed': ['kind', 'attempts'],
+  // ADR-0066: a decisão e a causa, sem o motivo digitado (fica cifrado no histórico do envio).
+  'application.official_record_viewed': ['state'],
+  'application.official_record_decided': ['decision', 'cause', 'from'],
+  'official_records.settings_changed': ['environment', 'sending', 'sendingBefore', 'sendsFrom', 'credentialChanged'],
+  'official_records.connection_tested': ['environment', 'code'],
   'application.official_records_listed': ['status', 'kind', 'late', 'from', 'to', 'count'],
   'crm.contact_list_viewed': ['list', 'results'],
   'crm.contact_registered': ['list', 'channel', 'outcome', 'consentRevoked'],
@@ -872,6 +917,18 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'company_contract.activated': [],
   'company_contract.ended': ['reason'],
   'company_contract.cancelled': ['reason'],
+  // ADR-0067: do PDF, só o tipo, o tamanho e o resultado; nunca o nome do arquivo, o texto nem os trechos.
+  'company_contract.responsible_changed': ['before', 'after'],
+  'company_contract.document_viewed': ['documentId', 'kind'],
+  'contract_amendment.created': ['sequence', 'effectiveOn', 'fields', 'added', 'changed', 'removed', 'kept'],
+  'contract_amendment.approved': ['sequence', 'effectiveOn'],
+  'contract_amendment.rejected': ['sequence', 'reason'],
+  'contract_import.file_added': ['documentId', 'kind', 'sizeBytes'],
+  'contract_import.file_replaced': ['documentId', 'replaces', 'kind', 'sizeBytes'],
+  'contract_import.read': ['documentId', 'status', 'problem', 'pages', 'pagesFromImage'],
+  'contract_import.updated': ['fields', 'prices'],
+  'contract_import.confirmed': ['contractId', 'company', 'documents', 'prices'],
+  'contract_import.discarded': [],
   // Títulos (parte 3): valores, ids e motivo; a descrição e a contraparte em texto ficam de fora.
   'finance.title_created': [
     'direction',

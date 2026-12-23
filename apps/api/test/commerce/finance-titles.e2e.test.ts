@@ -249,7 +249,7 @@ describe('Etapa 4b: títulos a receber e a pagar (sl_test)', () => {
       paymentTermDays: 15,
       prices: [{ itemKind: 'vaccine', itemId: vaccineId, price: '80.00' }],
     });
-    expectStatus(await admin.post(`/company-contracts/${contract.id}/activate`, { version: 1 }, chave()), 200);
+    expectStatus(await finance.post(`/company-contracts/${contract.id}/activate`, { version: 1 }, chave()), 200);
     const opts = { headers: { ...chave().headers, 'X-Unit-Id': MCZ() } };
     const draft = SaleSchema.parse(
       (

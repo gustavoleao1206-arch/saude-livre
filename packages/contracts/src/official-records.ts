@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { OfficialRecordEnvironmentSchema, OfficialRecordStatusSchema } from './applications.js';
+import {
+  OfficialRecordEnvironmentSchema,
+  OfficialRecordResolutionSchema,
+  OfficialRecordStatusSchema,
+} from './applications.js';
 import { booleanQuery, CursorQuerySchema, IsoDateTimeSchema, pageOf, UuidSchema } from './common.js';
 import { IsoDateSchema } from './patients.js';
 
@@ -12,12 +16,23 @@ import { IsoDateSchema } from './patients.js';
 /** Prazo da portaria para as salas com internet. */
 export const OFFICIAL_RECORD_DEADLINE_HOURS = 24;
 export const OFFICIAL_RECORD_OFFLINE_HOURS = 15 * 24;
-export const OFFICIAL_RECORD_REVIEW_CODES = ['RNDS-CONFERIR', 'RNDS-SEM-ID', 'RNDS-REDE', 'provider_error'];
+export const OFFICIAL_RECORD_REVIEW_CODES = [
+  'RNDS-CONFERIR',
+  'RNDS-SEM-ID',
+  'RNDS-REDE',
+  'provider_error',
+  'RNDS-DUPLICADA',
+];
 export const officialRecordNeedsReview = (value: { status: string; error?: { code: string } | null }) =>
   ['pending', 'error'].includes(value.status) && OFFICIAL_RECORD_REVIEW_CODES.includes(value.error?.code ?? '');
 
-export const OfficialRecordKindSchema = z.enum(['register', 'cancel']).meta({ id: 'OfficialRecordKind' });
+export const OfficialRecordKindSchema = z.enum(['register', 'replace', 'cancel']).meta({ id: 'OfficialRecordKind' });
 export type OfficialRecordKind = z.infer<typeof OfficialRecordKindSchema>;
+export const OFFICIAL_RECORD_KIND_LABELS: Record<OfficialRecordKind, string> = {
+  register: 'Registro',
+  replace: 'Retificação',
+  cancel: 'Cancelamento',
+};
 
 /** `GET /official-records` (`applications.read` na unidade). */
 export const OfficialRecordListQuerySchema = CursorQuerySchema.extend({
@@ -41,6 +56,9 @@ export const OfficialRecordItemSchema = z
     externalId: z.string().nullable(),
     attempts: z.number().int().min(0),
     error: z.object({ code: z.string(), message: z.string() }).nullable(),
+    /** (0.88.0, ADR-0066) Ver `OfficialRecordResolutionSchema` e a decisão do estorno. */
+    resolution: OfficialRecordResolutionSchema.nullable().optional(),
+    awaitingDecision: z.boolean().optional(),
     /** Passou do prazo da sala sem confirmação. */
     late: z.boolean(),
     deadlineAt: IsoDateTimeSchema.optional(),

@@ -222,7 +222,10 @@ export class AccountingClosingService {
           JOIN stock_lots lot ON lot.id = m.lot_id
           JOIN vaccine_products p ON p.id = lot.product_id
           LEFT JOIN vaccine_applications ap ON ap.stock_movement_id = m.id
-         CROSS JOIN LATERAL (SELECT (coalesce(ap.applied_at, m.recorded_at) AT TIME ZONE u.timezone)::date AS day) x
+          -- ADR-0068: o custo da correção do registro fica no dia dela, como nos fatos contábeis.
+          LEFT JOIN vaccine_applications ao ON ao.id = ap.rectifies_id
+         CROSS JOIN LATERAL (
+           SELECT (coalesce(ao.reversed_at, ap.applied_at, m.recorded_at) AT TIME ZONE u.timezone)::date AS day) x
          WHERE m.kind IN ('consume', 'loss', 'adjust_out') AND ap.reversed_at IS NULL
            AND (coalesce(m.total_cost, 0) = 0 OR coalesce(m.uncosted_doses, 1) > 0)
            AND x.day >= ${from}::date AND x.day < ${until}::date

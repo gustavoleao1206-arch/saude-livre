@@ -143,7 +143,9 @@ function useArrival<T extends HTMLElement>(wanted: boolean) {
     const frame = requestAnimationFrame(() => {
       ref.current?.scrollIntoView?.({ block: "start" });
       ref.current
-        ?.querySelector<HTMLElement>("input:not(:disabled), select:not(:disabled), textarea:not(:disabled)")
+        ?.querySelector<HTMLElement>(
+          "input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button[role=combobox]:not(:disabled)",
+        )
         ?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);

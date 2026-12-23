@@ -1,0 +1,280 @@
+/* A Central de Vacinação (ADR-0068). A largura que vale é a da área útil (`@container`), não a da janela: o menu lateral pode
+   estar aberto. No espaço largo, uma tabela; no estreito, cada linha vira um bloco compacto que se expande. */
+.table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.875rem;
+}
+.table th {
+  position: sticky;
+  top: 5rem;
+  z-index: 1;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+  padding: 0.625rem 0.75rem;
+  text-align: left;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.table th:first-child {
+  border-top-left-radius: 0.75rem;
+  padding-left: 1rem;
+}
+.table th:last-child {
+  border-top-right-radius: 0.75rem;
+  padding-right: 1rem;
+}
+.table td {
+  border-bottom: 1px solid var(--border);
+  padding: 0.625rem 0.75rem;
+  vertical-align: top;
+}
+.table td:first-child {
+  padding-left: 1rem;
+}
+.table [data-cell="action"] {
+  padding-right: 1rem;
+}
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.table tbody tr:hover,
+.table tbody tr[data-open="true"] {
+  background: color-mix(in srgb, var(--muted) 55%, transparent);
+}
+.table [data-cell="when"] {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.table [data-cell="main"] {
+  min-width: 9rem;
+  width: 23%;
+  overflow-wrap: anywhere;
+}
+.table [data-cell="info"],
+.table [data-cell="extra"] {
+  min-width: 8.5rem;
+  overflow-wrap: break-word;
+}
+.table [data-cell="action"] {
+  text-align: right;
+  white-space: nowrap;
+}
+.actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.375rem;
+}
+.expand,
+.label {
+  display: none;
+}
+
+/* Tablet: a origem e o pagamento ficam atrás de "Detalhes", e o resto continua numa linha só. */
+@container (max-width: 65.99rem) {
+  .table,
+  .table tbody {
+    display: block;
+  }
+  .table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .table tr {
+    display: grid;
+    grid-template-columns: 6.5rem minmax(0, 1fr) minmax(0, 1fr) auto;
+    column-gap: 0.875rem;
+    row-gap: 0.25rem;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .table td,
+  .table td:first-child,
+  .table td[data-cell] {
+    display: block;
+    width: auto;
+    min-width: 0;
+    border: 0;
+    padding: 0;
+  }
+  .table [data-cell="when"] {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+    white-space: normal;
+  }
+  .table [data-cell="main"] {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+  }
+  .table [data-cell="info"] {
+    grid-column: 3;
+  }
+  .table [data-cell="extra"] {
+    grid-column: 2 / -1;
+  }
+  .table tr:not([data-expanded="true"]) [data-cell="extra"] {
+    display: none;
+  }
+  .table [data-cell="action"] {
+    grid-column: 4;
+    grid-row: 1 / span 2;
+  }
+  .expand {
+    grid-column: 4;
+    grid-row: 3;
+    justify-self: end;
+  }
+  .table .expand {
+    display: block;
+  }
+  .label {
+    display: inline;
+    color: var(--muted-foreground);
+  }
+}
+/* Celular: um bloco curto por dose. */
+@container (max-width: 41.99rem) {
+  .table tr {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .table [data-cell="when"] {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .table [data-cell="when"] > * {
+    display: inline;
+    line-height: 1.25rem;
+  }
+  .table [data-cell="when"] > * + *::before {
+    content: " · ";
+  }
+  .table [data-cell="main"],
+  .table [data-cell="info"],
+  .table [data-cell="extra"] {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+  .table td[data-cell="action"] {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    padding-top: 0.25rem;
+    text-align: left;
+  }
+  .actions {
+    display: flex;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+  .expand {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+
+/* As etapas do atendimento. */
+.steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.375rem;
+}
+
+/* Comprovante e etiqueta: só a folha vai para a impressora. */
+.sheet {
+  display: none;
+}
+@media print {
+  @page vaccination-receipt {
+    size: A4 portrait;
+    margin: 14mm;
+  }
+  @page vaccination-label {
+    size: 60mm 40mm;
+    margin: 2mm;
+  }
+  :global(body.center-printing) {
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  :global(body.center-printing) > * {
+    display: none !important;
+  }
+  :global(body.center-printing) > .sheet {
+    display: block !important;
+    background: white;
+    color: black;
+  }
+  .sheet[data-kind="receipt"] {
+    page: vaccination-receipt;
+  }
+  .sheet[data-kind="label"] {
+    page: vaccination-label;
+  }
+}
+.receipt {
+  font:
+    11pt / 1.4 var(--font-cabin),
+    Arial,
+    sans-serif;
+  color: #111;
+}
+.receipt h1 {
+  font-size: 16pt;
+  font-weight: 700;
+}
+.receipt h2 {
+  margin: 0.6em 0 0.2em;
+  font-size: 11pt;
+  font-weight: 700;
+}
+.receipt dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4em 1.5em;
+}
+.receipt dt {
+  font-size: 8.5pt;
+  color: #444;
+}
+.receipt dd {
+  overflow-wrap: anywhere;
+}
+.receipt footer {
+  margin-top: 1.2em;
+  border-top: 1px solid #999;
+  padding-top: 0.5em;
+  font-size: 8.5pt;
+}
+.labelSheet {
+  width: 56mm;
+  max-height: 36mm;
+  overflow: hidden;
+  font:
+    7.5pt / 1.25 Arial,
+    sans-serif;
+  color: #000;
+}
+.labelSheet strong {
+  display: block;
+  overflow: hidden;
+  font-size: 9pt;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.labelSheet span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
