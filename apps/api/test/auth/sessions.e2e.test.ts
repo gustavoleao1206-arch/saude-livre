@@ -126,7 +126,11 @@ describe('sessões e Meu perfil (sl_test)', () => {
     expect(browser.cookies.get(SESSION)).not.toBe(before);
     const stale = browser.clone();
     stale.cookies.set(SESSION, before);
-    expectProblem(await stale.get('/me'), 401, 'auth.unauthenticated');
+    // Recusado na hora (sem tolerância com o token antigo) e sem Set-Cookie: um pedido que estava no ar durante a
+    // troca recebe esta resposta depois do cookie novo, e apagá-lo derrubaria a sessão que acabou de ser renovada.
+    const late = await stale.get('/me');
+    expectProblem(late, 401, 'auth.unauthenticated');
+    expect(setCookies(late)).toEqual([]);
     expect(SessionContextSchema.parse((await browser.get('/me')).body).activeUnitId).toBe(recife.id);
 
     res = await browser.put('/me/active-unit', { unitId: salvador.id });
@@ -183,7 +187,7 @@ describe('sessões e Meu perfil (sl_test)', () => {
       'validation_failed',
     );
 
-    const before = admin.cookies.get(SESSION);
+    const before = admin.cookies.get(SESSION)!;
     const res = await admin.put('/me/password', {
       currentPassword: PASSWORDS.adminNew,
       newPassword: PASSWORDS.adminNewer,
@@ -192,6 +196,12 @@ describe('sessões e Meu perfil (sl_test)', () => {
     expect(admin.cookies.get(SESSION)).not.toBe(before);
     expect(admin.cookies.has(DEVICE)).toBe(false);
     expectStatus(await admin.get('/me'), 200);
+    // O token de antes da troca de senha: recusado, sem apagar o cookie novo (ver a troca de unidade).
+    const stale = admin.clone();
+    stale.cookies.set(SESSION, before);
+    const late = await stale.get('/me');
+    expectProblem(late, 401, 'auth.unauthenticated');
+    expect(setCookies(late)).toEqual([]);
     expectProblem(await second.get('/me'), 401, 'auth.session_expired');
     const devices = await inTenant(owner, net.tenantId, (tx) =>
       tx.trustedDevice.count({ where: { userId: net.admin.id, revokedAt: null } }),

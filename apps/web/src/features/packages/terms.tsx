@@ -163,9 +163,13 @@ function Terms() {
     <Button onClick={() => setDraft(true)}>{workspace && <Plus aria-hidden />}Novo rascunho</Button>
   );
   const pending = !!state.data && !state.loading && !state.error && !current;
+  const latestDraft = manage ? visible.find((t) => t.status === "draft") : undefined;
   const alert = pending && (
     <p role="status" className="rounded-lg border border-warning/20 bg-warning-soft px-3 py-2 text-sm text-warning">
-      Não há termo publicado. Só o Administrador publica o termo para permitir a venda de pacotes.
+      Não há termo publicado.{" "}
+      {latestDraft
+        ? `A versão ${latestDraft.version} está em rascunho e ainda não vale. Publique o termo para liberar a venda de pacotes.`
+        : "Só o Administrador publica o termo para permitir a venda de pacotes."}
     </p>
   );
   return (
@@ -215,10 +219,12 @@ function Terms() {
             defaults={{ body: "" }}
             label="Salvar rascunho"
             onSave={async (v) => {
-              await api.draftTerm(v);
+              const saved = await api.draftTerm(v);
               setDraft(false);
               state.reload();
-              setResult("Rascunho salvo.");
+              setResult(
+                `Rascunho da versão ${saved.version} salvo. Ele ainda não vale para as vendas: falta publicar.`,
+              );
             }}
           >
             {contracting && <OfficialModelButton />}
@@ -253,17 +259,30 @@ function Terms() {
                 ? "Uma versão superior já está vigente. Esta ficará no histórico."
                 : "A venda passa a gravar esta versão."}
             </p>
-            <p className="whitespace-pre-wrap break-words">{publish.body}</p>
+            {/* O texto rola sozinho: a confirmação, o botão e o "Fechar" ficam sempre à vista. */}
+            <div
+              role="region"
+              aria-label={`Texto da versão ${publish.version}`}
+              tabIndex={0}
+              className="max-h-[32dvh] overflow-y-auto sm:max-h-[45dvh] whitespace-pre-wrap break-words rounded-lg bg-muted/50 p-4 leading-relaxed focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              {publish.body}
+            </div>
             {workspace ? (
-              <label className="flex min-h-11 items-center gap-2 font-medium">
-                <input
-                  type="checkbox"
-                  checked={reviewed}
-                  onChange={(e) => setReviewed(e.target.checked)}
-                  className="size-4 shrink-0 accent-primary"
-                />
-                Conferi o texto e confirmo que esta versão passou pela revisão jurídica.
-              </label>
+              <div>
+                <label className="flex min-h-11 items-center gap-2 font-medium">
+                  <input
+                    type="checkbox"
+                    checked={reviewed}
+                    onChange={(e) => setReviewed(e.target.checked)}
+                    className="size-4 shrink-0 accent-primary"
+                  />
+                  Conferi o texto e confirmo que esta versão passou pela revisão jurídica.
+                </label>
+                {!reviewed && (
+                  <p className="text-muted-foreground">Marque a conferência para liberar o botão de publicação.</p>
+                )}
+              </div>
             ) : (
               <p>Confirme que o texto passou pelo jurídico.</p>
             )}

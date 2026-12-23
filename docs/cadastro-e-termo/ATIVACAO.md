@@ -43,7 +43,8 @@ só dos testes, e a API em produção não sobe com ele.
 
 1. Com o OK do proprietário, ligar em **uma** unidade (sugestão: a Serraria).
 2. Em **Pacotes › Termo**, o administrador escolhe quem representa a clínica em cada unidade e o contato que sai no termo.
-3. **Só depois da aprovação do jurídico:** "Usar o modelo oficial", conferir o texto e publicar. Até lá, vale o termo publicado hoje. O texto novo
+3. **Só depois da aprovação do jurídico:** "Novo rascunho", "Usar o modelo oficial", salvar, e então "Publicar versão". Salvar o rascunho não
+   publica: na janela, marque a conferência e confirme. Até lá, vale o termo publicado hoje. O texto novo
    vale para as vendas criadas depois; as anteriores continuam com o texto que tinham.
 4. Usar por alguns dias e, com novo OK, ligar na outra unidade.
 

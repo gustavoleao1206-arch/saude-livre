@@ -215,6 +215,41 @@ test("termo exige revisão explícita e conserva rascunho até o servidor confir
   await check(page);
 });
 
+for (const [width, height] of [
+  [1280, 800],
+  [375, 667],
+] as const)
+  test(`termo longo: publicar e fechar ficam à vista em ${width} × ${height}`, async ({ page, context }) => {
+    await useProfile(context, "admin");
+    await page.setViewportSize({ width, height });
+    await page.goto("/pacotes/termo");
+    await page.getByRole("button", { name: "Novo rascunho" }).click();
+    const modal = page.getByRole("dialog");
+    const body = Array.from({ length: 60 }, (_, i) => `Cláusula fictícia ${i + 1}, só para medir a janela.`).join(
+      "\n\n",
+    );
+    await modal.getByLabel(/Texto do termo/).fill(body);
+    await modal.getByRole("button", { name: "Salvar rascunho" }).click();
+    await expect(page.getByText(/Rascunho da versão 1 salvo\. Ele ainda não vale/)).toBeVisible();
+    await page.getByRole("button", { name: "Publicar versão 1" }).click();
+    const text = modal.getByRole("region", { name: "Texto da versão 1" });
+    const inView = async () => {
+      await expect(modal.getByRole("checkbox", { name: /revisão jurídica/ })).toBeInViewport({ ratio: 1 });
+      await expect(modal.getByRole("button", { name: "Confirmar publicação" })).toBeInViewport({ ratio: 1 });
+      await expect(modal.getByRole("button", { name: "Fechar" })).toBeInViewport({ ratio: 1 });
+    };
+    await inView();
+    await capture(page, `termo-publicar-${width}`);
+    await check(page);
+    // O fim do texto continua ao alcance, e a rolagem não leva o botão embora.
+    await text.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await expect(modal.getByText(/Cláusula fictícia 60,/)).toBeVisible();
+    await inView();
+    // Fechar não publica.
+    await modal.getByRole("button", { name: "Fechar" }).click();
+    await expect(page.getByRole("button", { name: "Publicar versão 1" })).toBeVisible();
+  });
+
 test("retoma a última área no menu e respeita o catálogo por link direto", async ({ page, context }) => {
   await useProfile(context, "admin");
   await page.setViewportSize({ width: 1280, height: 800 });
