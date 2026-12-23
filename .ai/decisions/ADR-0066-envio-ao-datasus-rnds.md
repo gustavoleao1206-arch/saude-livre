@@ -47,7 +47,8 @@
   assim (`release`), com motivo.
 - **Retificação** (`Composition.relatesTo` com `replaces`, mesmo identificador local e o id anterior): permissão `applications.reverse`, motivo e
   confirmação, com o que muda na tela antes. Reenvia os cadastros corrigidos e o contexto (grupo, condição maternal). Lote, dose, via e local são
-  imutáveis na aplicação: erro ali é estorno e nova aplicação, como já era.
+  imutáveis na aplicação: erro ali é estorno e nova aplicação, como já era. **Mudou em 23/12/2026 (ADR-0072):** a correção feita na Central sai como a
+  retificação oficial do registro original.
 - **A fila retoma sozinha.** Cada recusa guarda uma impressão digital (HMAC) do conteúdo. Mudou o conteúdo, porque alguém corrigiu qualquer cadastro, a
   dose volta para a fila. Não há gancho em cada tela de cadastro.
 - **O CNS do vacinador é o do registro em vigor da mesma pessoa**; a cópia da aplicação vale quando o registro não tem CNS.

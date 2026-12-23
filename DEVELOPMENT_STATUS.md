@@ -2,6 +2,18 @@
 
 _Atualizado em 23/12/2026 pelo Claude._
 
+## Em branch própria, sem integrar: correção de dose no DATASUS e prazo no sino (ADR-0072, contratos 0.95.0, T-0109)
+
+Branch `feature/claude-datasus-correcao`. São os dois pontos que faltavam no Envio ao DATASUS. **Nada foi transmitido à RNDS**, e o envio continua desligado em produção.
+
+- **Corrigir na Central uma dose já aceita** gera uma única retificação oficial, com o identificador original e o id anterior. Antes, ficava à espera de uma exclusão
+  manual. A janela "Corrigir registro" diz, antes de gravar, o que acontece na RNDS. Nenhuma exclusão é automática.
+- **Prazo no sino:** registros perto do prazo e fora do prazo, por unidade, só com a contagem, também com a fila parada. O aviso abre a lista filtrada. Com o envio
+  desligado, não há aviso: hoje, em produção, nada muda no sino.
+- **Resolvido junto:** a dose corrigida enquanto o envio estava no ar, e recusada pela RNDS, não fica mais presa em "Espera o registro anterior".
+- **Migrações** `20261227090000_m08_correcao_como_retificacao` e `20261227100000_m14c_avisos_prazo_datasus`: só acrescentam. Nenhuma linha muda.
+- **Falta antes de ligar o envio:** a homologação na RNDS (credenciais, casos do roteiro do integrador) e o sistema anterior parar de enviar.
+
 ## Na `develop` em 23/12/2026: dois avisos novos no sino (ADR-0025, contratos 0.92.0)
 
 Construídos em 29/11 e parados numa branch, porque a tela era de outra frente. Trazidos para a versão atual na revisão pedida pelo proprietário.

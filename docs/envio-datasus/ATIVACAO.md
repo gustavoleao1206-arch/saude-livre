@@ -8,7 +8,9 @@ semanas antes do envio.
 1. Backup do banco, como nas outras publicações.
 2. Juntar a branch `feature/claude-envio-datasus` na `develop` e publicar pelo caminho normal.
 3. A subida aplica sozinha a migração `20261222230000_m08_envio_datasus`, que só acrescenta colunas e tabelas.
-4. Sem variável nova: a tela anterior continua valendo e nenhuma dose sai. A única diferença visível é o nome no menu, que passa a "Envio ao DATASUS".
+4. A correção como retificação oficial e o prazo no sino (ADR-0072) trazem outras duas migrações, `20261227090000_m08_correcao_como_retificacao` e
+   `20261227100000_m14c_avisos_prazo_datasus`. Só acrescentam: nenhuma linha muda e nada é retransmitido.
+5. Sem variável nova: a tela anterior continua valendo e nenhuma dose sai. A única diferença visível é o nome no menu, que passa a "Envio ao DATASUS".
 
 **Conferir:** `/aplicacoes/envios` abre como antes, com os mesmos totais; o registro de uma aplicação funciona; o estoque e o pacote baixam uma vez só.
 
@@ -48,8 +50,12 @@ Digital mostra a dose uma vez só. Acompanhar a tela por três dias úteis antes
 
 As doses anteriores ao início ficam em "Em conferência", como "Anterior ao início do envio". Nenhuma sai sozinha.
 
-A dose confirmada que for estornada e aplicada de novo fica como "Espera o registro anterior". Abrir o registro anterior e decidir: excluído da RNDS, o novo sai
-sozinho.
+A dose confirmada que for **corrigida** na Central vai sozinha, como retificação oficial do mesmo registro. O original fica como "Corrigida por outro registro".
+
+A dose confirmada que for **estornada** e aplicada de novo fica como "Espera o registro anterior". Abrir o registro anterior e decidir: excluído da RNDS, o novo
+sai sozinho.
+
+A partir daqui, o sino avisa os registros perto do prazo e fora do prazo da unidade. Antes de ligar, ele não avisa.
 
 ## 5. Parar o envio
 
@@ -67,13 +73,13 @@ banco, menos um, explicado a seguir). Duas condições:
 
 - **`RNDS_PROVIDER=disabled` é obrigatório.** A versão anterior pediria a exclusão na RNDS a cada estorno, sozinha. O banco agora recusa, e a fila dela
   pararia nesse ponto. Desligada, ela não tenta. O estorno em si funciona.
-- Ela não conhece a retificação: antes de voltar, conferir que não há retificação na fila.
+- Ela não conhece a retificação, nem a que nasce de uma correção na Central: antes de voltar, conferir que não há nenhuma na fila.
 
 Não desfazer a migração: ela guarda os identificadores e as provas do envio. O que a RNDS já confirmou continua valendo lá.
 
 ## 6. Rotina
 
-- Diária: abrir a tela e resolver "Exigem ação". Vazia, não há nada a fazer.
+- Diária: olhar o sino, abrir a tela e resolver "Exigem ação". Vazia, não há nada a fazer.
 - Depois de uma queda longa da RNDS: "Tentar todas de novo" devolve à fila, de uma vez, as doses que pararam.
 - A cada 15 dias: a conferência das tabelas (`TABELAS.md`).
 - Antes de vencer o certificado: trocar em Fiscal › Configuração **e** atualizar no portal do DATASUS. A credencial só aceita o certificado cadastrado lá.

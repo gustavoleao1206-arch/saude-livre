@@ -1,6 +1,7 @@
 # Envio ao DATASUS: pendências e decisões
 
-Situação em 22/12/2026. Nada foi transmitido, nem à homologação.
+Situação em 23/12/2026. Nada foi transmitido, nem à homologação. O item que travava o envio no código (a correção de uma dose já aceita usar a substituição
+oficial) foi construído: ADR-0072.
 
 ## 1. Por unidade
 
@@ -48,6 +49,8 @@ Estão no `ROTEIRO-INTEGRADOR.md`, passo 3. A principal: o profissional pode ser
 
 - Aplicações anteriores a 28/11/2026 não têm registro de envio e não aparecem na tela. São histórico: a RNDS as recebeu, se recebeu, por outra via.
 - O sistema não sabe se uma dose já está na RNDS por outra via antes de tentar. A proteção é a data de início e a marca "Já foram registradas".
-- A RNDS aceita uma substituição por documento. Depois dela, uma nova correção depende de orientação do DATASUS.
+- A RNDS aceita uma substituição por documento. Da segunda correção em diante, a tela do envio pede uma decisão: manter o que está na RNDS ou excluir, com causa
+  oficial. O caminho definitivo depende de orientação do DATASUS.
+- As doses anteriores ao início do envio que forem corrigidas são marcadas uma a uma, e não em lote.
 - A conferência local usa um recorte dos perfis. O validador oficial em Java é etapa da homologação.
 - A dose aparece na carteira do cidadão pela própria RNDS. O CRM confirma o registro, não a exibição no aplicativo.
