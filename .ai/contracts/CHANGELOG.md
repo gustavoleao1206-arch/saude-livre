@@ -10,8 +10,10 @@ ADR-0068, T-0105. Migração `20261224100000_m08_central_de_vacinacao`, só de a
 - `POST /vaccination-center/summary` e `POST /vaccination-center/doses/query` (`applications.read`, `applications.write` ou
   `sales.read` com `appointments.manage`): os indicadores e a fila. Cada dose contratada aparece uma vez; cada número usa o filtro da lista
   que ele abre. A busca (nome com ou sem acento, código da pessoa, venda e CPF completo com `patients.read`) vai no corpo. O pagamento só
-  vem com `sales.read` na unidade.
+  vem com `sales.read` na unidade. `elsewhereLimited`: quem procura chegou ao limite de buscas por hora, e as outras unidades não foram
+  procuradas; a fila da unidade continua respondendo.
 - `GET /vaccination-center/doses/:id?unitId=` (`applications.write`): o contexto do painel, com o que impede a aplicação e como resolver.
+  `siblings[].sameItem` diz se a outra dose é do mesmo item da compra, para a próxima dose não ser a de outra venda.
 - `POST /vaccination-center/applications/query`, `GET /vaccination-center/applications/:id` e
   `POST /vaccination-center/applications/:id/document`: histórico por lote, unidade, pessoa e período, um registro por inteiro e o comprovante
   ou a etiqueta. Nenhum deles mexe no estoque.
@@ -29,7 +31,7 @@ ADR-0068, T-0105. Migração `20261224100000_m08_central_de_vacinacao`, só de a
 - `ApplicationCreateRequest`: `appliedAt`, `backdateReason`, `notes` e `guidance`, opcionais.
 - `ApplicationReversalRequest`: `doseOutcome` opcional. Ausente, vale a regra de antes (`lossReason` descarta; sem ele, a dose volta).
 - Erros novos: `application.backdate_not_allowed`, `application.nothing_to_rectify`, `application.rectification_lot_unavailable`,
-  `forecast.changed`, `forecast.rules_not_approved` e `reaction.changed`.
+  `forecast.changed`, `forecast.rules_not_approved`, `forecast.other_unit` e `reaction.changed`.
 
 ## 0.87.1 — 2026-12-22 (Quem pode aprovar a conta, já na lista)
 

@@ -16,7 +16,9 @@ Quem espera vem primeiro. A busca procura em todas as datas: nome (com ou sem ac
 **Sete áreas:** Visão geral, Sala de vacinação, Aprazamentos, Carteira digital, Doses pendentes, Reações e intercorrências e Histórico.
 
 **O atendimento em quatro etapas**, num painel ao lado (no celular, na tela inteira): paciente, dose e lote, aplicação e confirmação. Abrir, avançar, imprimir ou sair no
-meio não registra nada. Só "Confirmar aplicação" registra e baixa uma dose. Várias doses da mesma pessoa vão uma de cada vez.
+meio não registra nada. Só "Confirmar aplicação" registra e baixa uma dose. Várias doses da mesma pessoa vão uma de cada vez. Com algo preenchido,
+"Fechar", o "voltar" do navegador e o recarregar perguntam antes. Se a internet cair na hora de confirmar, a tela não afirma que não registrou: ela
+manda conferir.
 
 **Depois de registrar:** comprovante, etiqueta, carteira, programar o retorno ou voltar à fila.
 
@@ -91,7 +93,11 @@ e **se recusa a rodar se a Central já gravou algo**, porque reação, retorno e
 ## Limites conhecidos
 
 - **Hora anterior:** até 15 minutos atrás é ajuste normal. Mais que isso, até 7 dias, pede motivo e a permissão de corrigir (Gerente ou administrador).
-- **Lote que venceu depois da aplicação:** registrar atrasado nesse lote é recusado. O caso vai para a contagem do estoque, com o responsável técnico.
+- **Lote que venceu depois da aplicação:** registrar atrasado nesse lote, ou corrigir para ele, é recusado. O caso vai para a contagem do estoque, com
+  o responsável técnico. Corrigir outro dado sem trocar o lote continua possível.
+- **Pacote fora do prazo:** o prazo é conferido no dia do registro. A dose aplicada no prazo e registrada depois dele é recusada.
+- **Limite de buscas:** procurar pessoas em outras unidades gasta o mesmo limite por hora da lista de pacientes. No limite, a tela avisa, e a fila da
+  unidade continua funcionando.
 - **Corrigir a pessoa, a vacina ou quem aplicou** não é correção: é estorno e novo registro.
 - **Lembrete:** só o do horário marcado, pela integração que já existe, se estiver ligada. Não há mensagem nova de retorno.
 - **Etiqueta:** 60 × 40 mm, pela janela de impressão do navegador. Falta conferir na impressora da clínica.

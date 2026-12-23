@@ -42,3 +42,5 @@ API (Vitest com banco), contratos, componentes, E2E com a API fictícia e E2E co
 
 ## Histórico
 - 2026-12-22 — criada (in-progress)
+- 2026-12-23 — construída, com duas revisões independentes (12 achados no servidor e 15 nas telas). Parecer em `.ai/reports/T-0105-review.md`. Não
+  integrada: espera o OK do proprietário e a junção do T-0103 antes.

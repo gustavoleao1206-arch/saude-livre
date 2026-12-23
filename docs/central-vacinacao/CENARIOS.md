@@ -20,7 +20,7 @@ ao estoque de verdade.
 | 06 | Venda em Ponta Verde e aplicação na Serraria seguem a configuração da rede, sem cobrar duas vezes nem usar o estoque errado | ✅ **Bloqueada** com a chave entre CNPJs desligada, com o motivo antes da confirmação. **Permitida** com a chave ligada: baixa no lote de quem aplicou, nenhuma venda, cobrança ou nota nova, e o acerto entre CNPJs registrado uma vez. O pacote que não vale naquela unidade é recusado lá | servidor (`dose`), telas |
 | 07 | Aprazar, reagendar, faltar e cancelar preservam o histórico. O lembrete antigo não sai. Sem regra aprovada, a previsão fica para revisão | ✅ Nenhum dos quatro consome a dose, e cada passo continua no histórico. O lembrete do horário antigo é cancelado. A data calculada pelo calendário fica "para revisão" enquanto o responsável técnico não aprova as regras; o profissional pode definir a data dele, com o registro | servidor (`returns`), telas, navegador |
 | 08 | DataSUS fora do ar deixa o envio pendente. Tentar de novo, reimprimir ou registrar reação não repete nada nem mexe no estoque | ✅ Queda: a aplicação vale, e o envio espera. Recusa: vira erro, com o motivo. Reprocessar confirma o mesmo envio uma vez. Em todos os passos, os mesmos registros, movimentos, saldos e envios. Quatro reimpressões e uma reação: nenhum movimento | servidor (`records`), com o DataSUS simulado; telas |
-| 09 | Correção ou estorno repetido = uma alteração auditável. A dose usada não volta ao saldo | ✅ Duas pessoas corrigindo ao mesmo tempo e a mesma correção repetida: uma alteração, com o antes, o depois, o motivo e o original guardado. Dose descartada vira perda; em dúvida, fica bloqueada; só volta ao disponível a que não foi usada | servidor (`records`), telas |
+| 09 | Correção ou estorno repetido = uma alteração auditável. A dose usada não volta ao saldo | ✅ Duas pessoas corrigindo ao mesmo tempo e a mesma correção repetida: uma alteração, com o antes, o depois, o motivo e o original guardado. Receita, custo, frasco, acerto entre CNPJs, retorno e nota fecham depois da correção, também em outro dia. Dose descartada vira perda; em dúvida, fica bloqueada; só volta ao disponível a que não foi usada | servidor (`records`, `effects`), telas |
 | 10 | Recepção, enfermagem e gestão veem só o permitido. Computador, tablet e celular, filas vazias e cheias, nomes longos, homônimos e várias doses por pessoa | ✅ Recepção: fila e retornos, sem dado clínico e sem registrar. Quem aplica: sem pagamento. Caixa: sem acesso. Gerente: a própria unidade. Lista, contagem e busca respeitam o mesmo limite. As sete áreas em 1440, 768 e 375 px, cheias e vazias, sem rolagem lateral e sem falha de acessibilidade (axe, WCAG 2.2 AA); a tabela cabe no quadro de 1600 a 375 px. Homônimos separados por nascimento, idade e código | servidor (`queue`), telas, navegador |
 
 ## Totais antes e depois da mudança no banco
@@ -35,8 +35,8 @@ fila do DataSUS.
 
 ## Velocidade
 
-Unidade fictícia com 20 mil pacientes e 5 mil doses em aberto, no pior de cada 10 pedidos: indicadores 0,15 s; fila 0,16 s; busca por nome 0,24 s; retornos
-0,21 s. A primeira medição da fila deu 3,8 s; a causa foi corrigida (o cadastro inteiro era lido para cada dose). A medição fica em
+Unidade fictícia com 20 mil pacientes e 5 mil doses em aberto, no pior de cada 10 pedidos: indicadores 0,14 s; fila 0,15 s; busca por nome 0,22 s; retornos
+0,15 s. A primeira medição da fila deu 3,8 s; a causa foi corrigida (o cadastro inteiro era lido para cada dose). A medição fica em
 `apps/api/test/perf/vaccination-center.perf.test.ts`.
 
 ## O que estes testes não provam

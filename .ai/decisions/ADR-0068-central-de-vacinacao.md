@@ -34,6 +34,8 @@ no menu, no título e na navegação, no mesmo endereço. As áreas são abas de
 | Pendências DataSUS | O resumo da própria tela de Envios |
 
 6. **Busca no servidor**, no corpo do pedido: nome com ou sem acento, código do paciente, número da venda e CPF completo (só com `patients.read`).
+   Procurar uma pessoa nas outras unidades conta no limite de buscas por hora de quem procura, como na lista de pacientes, e cada página da busca por
+   CPF também conta. No limite, a fila da unidade continua respondendo, e a tela avisa que as outras não foram procuradas.
 7. **Quem vê**: `applications.read`, `applications.write` ou, sem dado clínico, `sales.read` com `appointments.manage` (Recepção: Doses pendentes e
    Aprazamentos). O pagamento exige `sales.read`. A API confere tudo; a tela só acompanha.
 
@@ -43,6 +45,8 @@ no menu, no título e na navegação, no mesmo endereço. As áreas são abas de
    `guidance` (textos cifrados).
 2. **Hora efetiva**: até 15 minutos atrás, é ajuste normal. Antes disso, exige motivo e `applications.reverse` (a permissão de correção que já existe), até
    7 dias atrás, nunca antes da venda nem do nascimento e com o lote válido no dia. A hora da gravação fica à parte (`created_at`).
+   O frasco multidose vale pela hora da aplicação: o registro atrasado não abre um frasco que já estaria vencido naquela hora. O prazo do pacote continua
+   sendo conferido no dia do registro.
 3. **Abrir, vender, reservar, imprimir ou agendar não registra nada.** Várias doses da mesma pessoa vão em sequência, cada uma com a sua conferência.
 
 ## 4. Corrigir não é estornar
@@ -54,7 +58,11 @@ no menu, no título e na navegação, no mesmo endereço. As áreas são abas de
     dose foi usada quando valia; fora disso, o vencido continua sem sair.
   - **Outro lote:** o lote registrado por engano recebe a dose de volta, porque ela nunca saiu dele; o lote certo baixa uma. Lote sem saldo, vencido no dia
     da aplicação, bloqueado ou recolhido é recusado, com o caminho.
-  - **Receita e custo** continuam no mês da aplicação original: as duas linhas da troca ficam no dia da correção e se anulam.
+  - **Receita e custo** continuam no mês da aplicação original: as duas linhas da troca ficam no dia da correção e se anulam. No mesmo lote, a dose
+    sai pelo mesmo custo com que voltou, e o acerto entre CNPJs repete a taxa combinada. Em outro lote, vale o custo médio do dia da correção.
+  - **Frasco multidose:** a dose corrigida volta ao frasco de onde saiu, mesmo que ele já tenha vencido, e a dose que nunca saiu do frasco vai para o
+    descarte certo.
+  - **Nota fiscal:** só pede conferência quando mudou a vacina, o lote ou o dia. A regra é uma só, na tela fiscal e na tela de vendas.
   - Trocar de pessoa, vacina ou vacinador não é correção: é estorno e novo registro.
 - **Estornar** pergunta o que houve com a dose: não foi usada e voltou conservada (disponível); foi descartada (perda, com motivo); ou há dúvida, ou foi
   usada em outra pessoa (fica bloqueada para avaliação, nunca disponível). Sem a resposta, vale o comportamento de antes, da tela anterior.
@@ -66,7 +74,9 @@ no menu, no título e na navegação, no mesmo endereço. As áreas são abas de
 - **O sistema nunca prescreve.** O cálculo pelo calendário só pode ser validado se a versão das regras estiver aprovada
   (`vaccination_schedule_approvals`): `stock.clinical.publish` e registro profissional, como a ficha clínica (ADR-0060). Sem aprovação, sem data de
   nascimento ou sem linha do calendário, a previsão fica "para revisão". O intervalo do pacote aparece como o que é: um dado do contrato.
-- A previsão não reserva horário nem estoque. "Agendar retorno" abre a agenda preenchida. Aplicar a dose encerra a previsão.
+- A previsão não reserva horário nem estoque. "Agendar retorno" abre a agenda preenchida. Aplicar a dose encerra a previsão. A previsão que não é de
+  uma dose contratada só se encerra com a mesma vacina e a mesma dose, e o estorno a devolve "para revisão".
+- Mudar ou encerrar uma previsão exige a permissão na unidade dela (`forecast.other_unit`).
 - **Lembrete**: só o do horário, que já existe. Aplicar ou cancelar a venda passa a cancelar o lembrete que ainda estiver na fila.
 
 ## 6. Reações
