@@ -11,6 +11,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { isForbidden, NoAccess } from "@/features/admin/components/shared";
+import { useFinanceUrl as useUrl } from "@/features/finance/workspace/url";
 import { useCursor } from "@/features/purchases/shared";
 import { useSession } from "@/lib/session/session-provider";
 import { dateTime, ErrorNotice, Field, LoadState, Modal, selectClass, useApplications, useLoad } from "./shared";
@@ -26,6 +27,8 @@ const counters = [
 
 export function OfficialRecordsPage() {
   const session = useSession();
+  // O aviso do sino abre só os atrasados. O "perto do prazo" não tem filtro nesta tela: vem a lista toda, com o total acima.
+  const late = useUrl().params.get("prazo") === "atrasadas";
   return (
     <div className="min-w-0 space-y-6">
       <PageHeader
@@ -34,17 +37,17 @@ export function OfficialRecordsPage() {
         breadcrumb={[{ label: "Aplicações", href: "/aplicacoes" }, { label: "Envios ao DataSUS" }]}
       />
       {session.activeUnitId && session.permissions.includes("applications.read") ? (
-        <Panel key={`${session.user.id}:${session.activeUnitId}:${session.permissions.join()}`} />
+        <Panel key={`${session.user.id}:${session.activeUnitId}:${session.permissions.join()}:${late}`} late={late} />
       ) : (
         <NoAccess />
       )}
     </div>
   );
 }
-function Panel() {
+function Panel({ late }: { late: boolean }) {
   const { api, timezone } = useApplications();
   const summary = useLoad(useCallback(() => api.officialRecordSummary(), [api]));
-  const [query, setQuery] = useState<Query>({});
+  const [query, setQuery] = useState<Query>(late ? { late: "true" } : {});
   const [revision, setRevision] = useState(0);
   const [message, setMessage] = useState("");
   const invalidPeriod = !!(query.from && query.to && query.from > query.to);

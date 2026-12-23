@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import * as C from "@sl/contracts";
+import { forgetRemembered } from "@/features/finance/workspace/url";
 import { alertHref } from "@/features/stock/center/alert-href";
 import { Button } from "@/components/ui/button";
 
@@ -16,6 +17,8 @@ export function notificationHref(item: C.Notification): string {
   if (item.source === "finance") return "/financeiro";
   if (item.source === "purchases") return "/compras/sugestao";
   if (item.source === "companies") return item.refId ? `/empresas/contratos/${item.refId}` : "/empresas/contratos";
+  if (item.source === "official_records")
+    return `/aplicacoes/envios?prazo=${item.kind === "send_late" ? "atrasadas" : "perto"}`;
   if (item.kind.startsWith("cash_")) return "/caixa";
   if (item.kind === "sale_request_pending") return "/vendas/aprovacoes";
   if (item.kind.startsWith("package_")) return "/pacotes";
@@ -49,7 +52,10 @@ export function NotificationItems({ items, onNavigate }: { items: C.Notification
           </div>
           <Link
             href={notificationHref(item)}
-            onClick={onNavigate}
+            onClick={() => {
+              if (item.source === "official_records") forgetRemembered("envio-datasus");
+              onNavigate?.();
+            }}
             className="block rounded text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
           >
             {item.message}

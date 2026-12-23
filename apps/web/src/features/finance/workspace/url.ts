@@ -63,6 +63,10 @@ export function useRemembered(name: string) {
     ),
   ] as const;
 }
+/** Esquece o texto guardado: quem chega por um aviso vê tudo o que o aviso contou, sem a busca da última visita. */
+export function forgetRemembered(name: string) {
+  for (const key of [...memory.keys()]) if (key.endsWith(`:${name}`)) memory.delete(key);
+}
 
 /**
  * Consultar só a unidade ativa ou o consolidado das unidades em que a pessoa lê o Financeiro. A unidade se troca no seletor

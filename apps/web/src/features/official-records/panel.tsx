@@ -113,7 +113,7 @@ function Content({
   onOpen: (id: string) => void;
 }) {
   const session = useSession();
-  const { item, actions, issues, previousApplicationId: previous } = detail;
+  const { item, actions, issues, previousApplicationId: previous, correctedById: corrected } = detail;
   const wanted = act.wanted?.id === item.applicationId ? act.wanted.action : null;
   const [open, setOpen] = useState<Open>(wanted && actions.includes(wanted) ? (OPENS[wanted] ?? null) : null);
   const limit = deadline(item, new Date());
@@ -190,11 +190,16 @@ function Content({
             Próxima tentativa automática: <strong className="font-semibold">{when(item.nextAttemptAt)}</strong>
           </p>
         )}
-        {(buttons.length > 0 || previous) && (
+        {(buttons.length > 0 || previous || corrected) && (
           <div className="flex flex-wrap gap-2">
             {previous && (
               <Button size="sm" onClick={() => onOpen(previous)}>
                 Abrir o registro anterior
+              </Button>
+            )}
+            {corrected && (
+              <Button size="sm" variant="outline" onClick={() => onOpen(corrected)}>
+                Abrir o registro corrigido
               </Button>
             )}
             {buttons.map((action, i) => {
@@ -329,4 +334,5 @@ const DOTS: Partial<Record<C.OfficialRecordEvent["kind"], string>> = {
   reversed: "bg-warning",
   decision: "bg-info",
   resumed: "bg-info",
+  unchanged: "bg-info",
 };
