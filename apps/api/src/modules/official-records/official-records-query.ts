@@ -297,7 +297,7 @@ export function officialRecordsSql(
                      WHEN m.register_status = 'processing' THEN CASE WHEN m.substitution THEN 'replacing' ELSE 'sending' END
                      WHEN m.active_code = ${RNDS_DUPLICATE_CODE} THEN 'duplicate'
                      WHEN m.active_code ${review} THEN 'uncertain'
-                     WHEN m.previous_id IS NOT NULL THEN 'previous_record'
+                     WHEN m.previous_id IS NOT NULL AND (m.previous_there OR NOT m.before_start) THEN 'previous_record'
                      WHEN m.before_start THEN 'before_start'
                      WHEN cardinality(m.missing) > 0 THEN 'missing_data'
                      WHEN m.register_status = 'error' AND m.active_code = ${RNDS_EXHAUSTED_CODE} THEN 'exhausted'
@@ -329,6 +329,10 @@ export function officialRecordsSql(
                        CASE WHEN r.status IN ('pending', 'error') AND r.decision IS DISTINCT FROM 'release'
                              AND doc.correction IS DISTINCT FROM 'open'
                             THEN ${previousRecordSql(environment, sql`st.starts`)} END AS previous_id,
+                       -- Aplicada antes do início, quem a segura é o próprio início, e ela entra na marcação em lote. Só o
+                       -- anterior que está (ou pode estar) na RNDS, ou que alguém marcou por outra via, pede olhar uma a uma.
+                       CASE WHEN r.status IN ('pending', 'error') AND a.applied_at < st.starts
+                            THEN ${previousRecordSql(environment, sql`NULL::timestamptz`)} IS NOT NULL ELSE false END AS previous_there,
                        -- Só o que ainda pode sair precisa da conferência do cadastro.
                        CASE WHEN act.status IN ('pending', 'error') THEN ${MISSING} ELSE '{}' END AS missing
                   FROM ${SOURCE}

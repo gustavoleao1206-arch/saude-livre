@@ -666,10 +666,9 @@ export class OfficialRecordsWorkspaceService {
       targetId: targetId(i.target),
     });
     if (row.state === 'missing_data') return row.missing.map((m) => full(MISSING_ISSUES[m]));
-    const stateMessage =
-      row.state === 'previous_record' && row.rectifies_id
-        ? CORRECTION_MESSAGES[row.correction === 'busy' || row.correction === 'used' ? row.correction : 'other']
-        : STATE_MESSAGES[row.state];
+    const waits = row.correction === 'busy' || row.correction === 'used' ? row.correction : 'other';
+    const correction = row.state === 'before_start' ? row.state : row.state === 'previous_record' ? waits : null;
+    const stateMessage = row.rectifies_id && correction ? CORRECTION_MESSAGES[correction] : STATE_MESSAGES[row.state];
     if (stateMessage) return [{ code: row.state, message: stateMessage, target: null, targetId: null }];
     const open = ['rejected', 'exhausted', 'duplicate', 'uncertain', 'retrying'].includes(row.state);
     if (!open || !row.active_code) return [];

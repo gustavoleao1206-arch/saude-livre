@@ -199,6 +199,8 @@ describe('Correção na Central e a retificação oficial (banco de teste, RNDS 
       return { status: 422, body: outcome('ERR895', 'Paciente não encontrado') };
     });
     await w.queue();
+    // A recusa solta a correção na hora: ela não fica à espera de um registro que não existe.
+    expect(await state(d.id)).not.toBe('previous_record');
     await w.queue();
     // Recusada, nada chegou lá: a original sai da fila sem pedir conserto, e a certa é o único registro.
     expect(await states(c, d)).toEqual(['not_sent', 'homologated']);
@@ -240,15 +242,62 @@ describe('Correção na Central e a retificação oficial (banco de teste, RNDS 
     const certas = [await corrigir(fora), await corrigir(antiga)];
     await rodadas(2);
     expect(rnds.posts()).toBe(0);
-    for (const x of certas) {
+    for (const [i, x] of certas.entries()) {
       const d = await w.detail(x.id, w.admin);
-      expect(d.item.state).toBe('previous_record');
+      // Alguém disse que a primeira está em outro sistema, agora com o dado errado: essa é olhada uma a uma.
+      expect(d.item.state).toBe(i === 0 ? 'previous_record' : 'before_start');
+      expect(d.issues[0]!.message).toContain(i === 0 ? 'registrado por outra via' : 'se lá também está certo');
       expect(d.actions).toEqual(['mark_external', 'release']);
       expect(d.localId).toBe(x.id);
     }
     expectStatus(await w.decide(certas[1]!.id, { decision: 'release' }), 200);
     await w.queue();
     expect(rnds.documents.map((d) => d.localId)).toEqual([certas[1]!.id]);
+  });
+
+  it('05b. a dose anterior ao início e corrigida entra na marcação em lote, uma vez, e nada sai', async () => {
+    await w.completeRegistry();
+    const [simples, uma, duas, fora, passou] = [
+      await w.dose(),
+      await w.dose(),
+      await w.dose(),
+      await w.dose(),
+      await w.dose(),
+    ];
+    expectStatus(await w.decide(fora.id, { decision: 'external' }), 200);
+    // Corrigida antes ou depois de o envio começar, dá no mesmo.
+    const uma2 = await corrigir(uma);
+    await w.advance(MINUTE);
+    await w.enableUnit(w.mcz, CNES.mcz);
+    rnds.hits.length = 0;
+    await w.advance(MINUTE);
+    const duas3 = await corrigir(await corrigir(duas), { dose: 'D3' });
+    const fora2 = await corrigir(fora);
+    // A data certa é depois do início: a dose era para sair por aqui, e uma pessoa olha.
+    const passou2 = await corrigir(passou, { appliedAt: w.t.clock.now().toISOString() });
+    expect(await states(uma, uma2, duas, duas3)).toEqual(['not_sent', 'before_start', 'not_sent', 'before_start']);
+    expect(await states(simples, fora2, passou2)).toEqual(['before_start', 'previous_record', 'previous_record']);
+
+    const lote = (ids: string[]) =>
+      w.admin.post(
+        '/official-records/external',
+        { unitId: w.mcz, applicationIds: ids, reason: 'Registradas pelo sistema anterior (fictício)', confirm: true },
+        chave(),
+      );
+    const todas = [simples, uma2, duas3, fora2, passou2].map((a) => a.id);
+    // Dois pedidos ao mesmo tempo marcam cada uma só uma vez.
+    const respostas = await Promise.all([lote(todas), lote(todas)]);
+    for (const r of respostas) expectStatus(r, 200);
+    expect(respostas.reduce((n, r) => n + (r.body as { marked: number }).marked, 0)).toBe(3);
+    expect((await lote(todas)).body).toEqual({ marked: 0, skipped: 5 });
+    expect(await states(simples, uma2, duas3)).toEqual(['external', 'external', 'external']);
+    expect(await states(fora2, passou2)).toEqual(['previous_record', 'previous_record']);
+    const decisoes = await w.db((tx) =>
+      tx.rndsEvent.count({ where: { kind: 'decision', applicationId: { in: [simples.id, uma2.id, duas3.id] } } }),
+    );
+    expect(decisoes).toBe(3);
+    await rodadas(2);
+    expect([rnds.posts(), deletes()]).toEqual([0, 0]);
   });
 
   it('06. já retificada uma vez: a segunda correção espera a decisão sobre a versão que está na RNDS', async () => {
