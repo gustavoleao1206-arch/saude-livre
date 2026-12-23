@@ -86,6 +86,7 @@ if (process.env.FINANCE_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/financeiro\.
 if (process.env.BOLETO_LINKING_UNITS === "*") FIREFOX_SPECS.push(/boletos\.spec\.ts$/);
 if (process.env.PATIENTS_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/cadastro-termo\.spec\.ts$/);
 if (process.env.OFFICIAL_RECORDS_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/envio-datasus\.spec\.ts$/);
+if (process.env.OFFICIAL_RECORDS_MATRIX_UNITS === "*") FIREFOX_SPECS.push(/envio-matriz\.spec\.ts$/);
 if (process.env.COMPANIES_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/empresas\.spec\.ts$/);
 if (process.env.VACCINATION_CENTER_UNITS === "*") FIREFOX_SPECS.push(/central-vacinacao\.spec\.ts$/);
 
