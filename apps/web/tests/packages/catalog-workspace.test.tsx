@@ -95,11 +95,17 @@ describe("Central de pacotes ativa", () => {
     expect(input).toHaveValue(value);
     state.failDraft = false;
     await user.click(save);
+    // Salvar não publica: o aviso e a faixa dizem o que falta.
+    expect(await screen.findByText(/Rascunho da versão 1 salvo\. Ele ainda não vale/)).toBeVisible();
+    expect(screen.getByText(/A versão 1 está em rascunho e ainda não vale/)).toBeVisible();
     await user.click(await screen.findByRole("button", { name: "Publicar versão 1" }));
     const publish = within(screen.getByRole("dialog"));
     const confirm = publish.getByRole("button", { name: "Confirmar publicação" });
+    expect(publish.getByRole("region", { name: "Texto da versão 1" })).toHaveTextContent(value);
     expect(confirm).toBeDisabled();
+    expect(publish.getByText(/Marque a conferência para liberar/)).toBeVisible();
     await user.click(publish.getByRole("checkbox", { name: /revisão jurídica/ }));
+    expect(publish.queryByText(/Marque a conferência para liberar/)).toBeNull();
     await user.click(confirm);
     await screen.findByRole("heading", { name: /Versão 1 · Publicado · Atual/ });
     expect(screen.getByText(value)).toBeVisible();

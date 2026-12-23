@@ -422,8 +422,9 @@ it("impressão completa URL parcial antes da chamada auditada", async () => {
     session,
   );
   await ready();
+  // A tabela aparece antes do efeito que abre a impressão.
+  await waitFor(() => expect(window.print).toHaveBeenCalledTimes(1));
   expect(calls.print).toHaveBeenCalledExactlyOnceWith("stock-movement", expected);
-  expect(window.print).toHaveBeenCalledTimes(1);
 });
 it("erro na impressão não abre diálogo nem repete a chamada", async () => {
   calls.search = new URLSearchParams(query as Record<string, string>).toString();

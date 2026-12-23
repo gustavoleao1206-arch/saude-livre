@@ -60,10 +60,9 @@ export function profileCookie(profile: MockProfile, suffix = ""): Cookie {
  *
  * Não use `clearCookies()` seguido de `addCookies()`: entre as duas chamadas o contexto fica sem cookie de sessão. A
  * página que continua aberta segue lendo (ex.: a leitura encadeada que sai logo depois do aviso de sucesso), e uma
- * leitura que sai nesse intervalo vai sem cookie: a API responde 401 com o `Set-Cookie` que apaga a sessão (o /api/*
- * do web repassa o Set-Cookie). Essa resposta chega DEPOIS do `addCookies` e apaga o cookie NOVO; a página aberta ainda
- * vai para o login e o `page.goto` seguinte sai sem sessão e também cai no login (CI 49592020402, 15/12/2026: o trace
- * mostra o GET /cash/options sem cookie entre o clearCookies e o addCookies).
+ * leitura que sai nesse intervalo vai sem cookie e recebe 401 (CI 49592020402, 15/12/2026: o trace mostra o GET
+ * /cash/options sem cookie entre o clearCookies e o addCookies). Desde 22/12/2026 essa recusa não apaga mais o cookie
+ * nem leva direto ao login (o web refaz a leitura com o cookie atual), mas o intervalo sem sessão continua errado.
  *
  * `addCookies` com o mesmo nome, domínio e caminho SUBSTITUI o cookie anterior: a página aberta sempre manda uma sessão
  * válida (a antiga ou a nova; a API fictícia continua aceitando a antiga) e nunca recebe 401 por falta de cookie.

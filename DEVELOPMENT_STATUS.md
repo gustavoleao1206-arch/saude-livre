@@ -54,6 +54,15 @@ _Atualizado em 23/12/2026 pelo Claude._
 - **Correção de 22/12 (contratos 0.87.1, sem migração, ainda sem publicar):** a lista não oferece mais "Aprovar" a quem lançou, conferiu ou mudou o
   valor da conta, nem a quem fez isso em outra parcela dela. Diz "A aprovar por outra pessoa", com a mesma regra da API (`approvalNeedsOther`).
 
+## Publicar o termo do pacote: confirmação sempre à vista (22/12/2026, sem contrato nem migração)
+
+- **Por quê:** o proprietário salvou seis rascunhos em 22/12 e nenhum foi publicado. O aviso dizia só "Rascunho salvo.", e a conferência e o botão de
+  publicar ficavam depois do texto inteiro, com o "Fechar" fora da tela.
+- **O que mudou** (`features/packages/terms.tsx`): na janela "Publicar versão", o texto rola sozinho, e a conferência, o botão e o "Fechar" ficam à
+  vista no computador e no celular. O aviso diz que o rascunho ainda não vale, e a faixa da página aponta a versão a publicar.
+- **O que não mudou:** quem publica, a conferência obrigatória da revisão jurídica e o texto, que não muda depois de publicado.
+- **Ainda sem publicar no site.**
+
 ## Botão "Buscar endereço" ao lado do CEP (22/12/2026, sem contrato nem migração)
 
 - **Por quê:** pedido do proprietário de 22/12/2026. A busca só acontecia ao digitar os 8 números; num CEP já salvo, ou preenchido pela consulta
