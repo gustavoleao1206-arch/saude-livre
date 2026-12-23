@@ -51,7 +51,13 @@ const fits = async (page: Page, name: string) => {
   expect.soft(over.page, `rolagem lateral: ${name}`).toBeLessThanOrEqual(0);
   expect.soft(over.table, `tabela fora do quadro: ${name}`).toBeLessThanOrEqual(1);
 };
+/** Mede o contraste com a tela parada: no meio da passagem de desligado para ligado, o botão ainda está apagado. */
 const accessible = async (page: Page, name: string) => {
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every((a) => (a.playState !== "running" && !a.pending) || a.effect?.getComputedTiming().endTime === Infinity),
+  );
   const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
   expect
     .soft(
@@ -495,6 +501,7 @@ for (const [name, width, height] of volumes)
     await expect(save).toBeDisabled();
     await form.getByLabel("Local da aplicação").selectOption("right_deltoid");
     await form.getByLabel("O que estava errado").fill("Local anotado errado");
+    await expect(save).toBeEnabled();
     await fits(page, `corrigir ${name}`);
     await accessible(page, `corrigir ${name}`);
     await evidence(page, `corrigir-rnds-${name}`);
