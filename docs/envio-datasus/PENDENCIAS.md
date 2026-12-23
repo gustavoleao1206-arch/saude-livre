@@ -1,6 +1,6 @@
 # Envio ao DATASUS: pendências e decisões
 
-Situação em 22/12/2026. Nada foi transmitido, nem à homologação.
+Situação em 23/12/2026. Nada foi transmitido, nem à homologação.
 
 ## 1. Por unidade
 
@@ -15,7 +15,7 @@ Os números de CNES, CNPJ e CNS não ficam neste repositório, que é público. 
 | Homologação | Não iniciada | Não iniciada |
 | Credencial de produção | Não pedida | Não pedida |
 | Sistema anterior | Também envia doses à RNDS. Precisa parar antes de ligar | Conferir se envia |
-| Tela nova | Desligada | Desligada |
+| Tela nova | Desligada | Ligada em 23/12/2026 (o envio continua desligado) |
 
 ## 2. Decisões do proprietário
 
