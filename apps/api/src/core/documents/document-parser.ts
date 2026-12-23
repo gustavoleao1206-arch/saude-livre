@@ -1,5 +1,6 @@
 import { Worker } from 'node:worker_threads';
 import { Injectable, Logger } from '@nestjs/common';
+import type { BoletoSlip, NumberedPage } from './boleto-fields.js';
 import type { DocumentPage } from './document-layout.js';
 import type { ContractReading } from './contract-reading.js';
 import type { ContractPage } from './contract-text.js';
@@ -107,6 +108,11 @@ export class DocumentParsing {
   /** Os campos das páginas abertas, com as do reconhecimento de texto. Nulo: passou do limite. */
   fields(extra: readonly DocumentPage[], options: FieldOptions): Promise<FieldsReading | null> {
     return this.step({ kind: 'fields', extra, options }) as Promise<FieldsReading | null>;
+  }
+
+  /** (ADR-0071) Os boletos do arquivo aberto, com as páginas do reconhecimento de texto. Nulo: passou do limite. */
+  boletos(extra: readonly NumberedPage[], options: FieldOptions): Promise<readonly BoletoSlip[] | null> {
+    return this.step({ kind: 'boletos', extra, options }) as Promise<readonly BoletoSlip[] | null>;
   }
 
   /** (ADR-0067) Abre um contrato: o que há em cada página, com o texto guardado na thread. */

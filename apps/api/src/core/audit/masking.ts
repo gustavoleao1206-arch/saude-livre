@@ -99,6 +99,13 @@ const CONTRACT_FIELDS = [
   'priceItems',
 ];
 
+/** ADR-0071: as parcelas antes e depois de uma mudança que distribui o mesmo saldo. */
+const TITLE_OPERATION_FIELDS = [
+  'operationId',
+  'titleIds',
+  ...['amount', 'open', 'parcels', 'dueDates'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+];
+
 export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly string[]>>> = {
   'auth.login_succeeded': ['via'],
   // `scope` (revisão final do M01): origem do bloqueio — `ip`, `device` (dispositivo confiável) ou `mfa`.
@@ -968,6 +975,14 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'installments',
     'titleIds',
   ],
+  // ADR-0071: a conferência e as mudanças nas parcelas. Valores, datas e contagens; nunca o código, o CNPJ ou o arquivo.
+  'finance.boleto_draft_started': ['targetId'],
+  'finance.boleto_draft_discarded': ['boletos'],
+  'finance.boletos_linked': [...TITLE_OPERATION_FIELDS, 'identification', 'boletos', 'divergences'],
+  'finance.title_scheduled': TITLE_OPERATION_FIELDS,
+  'finance.boleto_replaced': [...TITLE_OPERATION_FIELDS, 'reason'],
+  'finance.boleto_removed': [...TITLE_OPERATION_FIELDS, 'reason'],
+  'finance.title_operation_undone': [...TITLE_OPERATION_FIELDS, 'undoes', 'reason'],
   'finance.title_attachment_added': ['attachmentId', 'contentType', 'sizeBytes', 'sha256'],
   'finance.title_reviewed': ['amount'],
   'finance.title_approved': ['amount'],

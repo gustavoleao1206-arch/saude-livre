@@ -138,6 +138,9 @@ listava um dia por linha, inclusive os zerados. Com onze contas no celular, Cont
 4. **O papel Financeiro pode ver o nome da pessoa?** Nos adiantamentos, no extrato e no fluxo de caixa ele vê "Cliente", porque não lê vendas. Na lista e no
    detalhe das contas o nome já aparecia antes desta entrega e continua. Adotado: não abrir o nome em lugar novo.
 
+**Respostas do proprietário (23/12/2026):** "pode manter as três como estão" (perguntas 1, 3 e 4). A Serraria ligou primeiro (pergunta 2). Não
+perguntar de novo.
+
 ### 10. O que ficou de fora
 
 - Matriz e Filial da mesma empresa não têm cobrança entre si (ADR-0054): na produção, Acerto entre CNPJs tende a ficar vazio, e a tela explica por quê.

@@ -1,4 +1,5 @@
 import { parentPort } from 'node:worker_threads';
+import { type BoletoSlip, looseSlips, type NumberedPage, readBoletoSlips } from './boleto-fields.js';
 import { type DocumentFields, readDocumentFields, readDocumentText } from './document-fields.js';
 import type { DocumentPage } from './document-layout.js';
 import { type ContractReading, readContract } from './contract-reading.js';
@@ -18,6 +19,8 @@ export interface FieldOptions {
 export type ParserJob =
   | { readonly kind: 'pdf'; readonly bytes: Uint8Array; readonly images: boolean }
   | { readonly kind: 'fields'; readonly extra: readonly DocumentPage[]; readonly options: FieldOptions }
+  // (ADR-0071) Os boletos do arquivo aberto, um por código, com a página de cada um.
+  | { readonly kind: 'boletos'; readonly extra: readonly NumberedPage[]; readonly options: FieldOptions }
   // (ADR-0067) O contrato de empresa: mais páginas, uma imagem por vez e a origem de cada campo.
   | { readonly kind: 'contract'; readonly bytes: Uint8Array; readonly maxPages: number }
   | { readonly kind: 'contract-image'; readonly page: number; readonly maxPages: number }
@@ -48,7 +51,7 @@ export interface ContractSummary {
   readonly more: boolean;
 }
 
-let pages: DocumentPage[] = [];
+let pages: NumberedPage[] = [];
 let texts: readonly string[] = [];
 
 function openPdf(bytes: Uint8Array, images: boolean): PdfSummary {
@@ -57,7 +60,7 @@ function openPdf(bytes: Uint8Array, images: boolean): PdfSummary {
   const extracted = pdfTexts(parsed.pdf);
   if (extracted.ok) texts = extracted.texts;
   const layout = pdfLayout(parsed.pdf, { images });
-  pages = layout.filter((p) => p.words.length > 0).map((p) => ({ words: p.words }));
+  pages = layout.flatMap((p, i) => (p.words.length > 0 ? [{ words: p.words, number: i + 1, source: 'text' }] : []));
   return {
     problem: null,
     loose: texts.some((t) => t.trim() !== ''),
@@ -72,6 +75,14 @@ function readFields(extra: readonly DocumentPage[], options: FieldOptions): Fiel
   if (fields.parcels.some((p) => p.code) || fields.nfeKey !== null) return { fields, found: true };
   const loose = readDocumentText(texts, options.today);
   return loose ? { fields: readDocumentFields([...all, loose], options), found: true } : { fields, found: false };
+}
+
+function readBoletos(extra: readonly NumberedPage[], options: FieldOptions): BoletoSlip[] {
+  // A página escaneada com algum texto entra pelo que foi reconhecido na imagem dela.
+  const scanned = new Set(extra.map((p) => p.number));
+  const all = [...pages.filter((p) => !scanned.has(p.number)), ...extra].sort((a, b) => a.number - b.number);
+  const slips = readBoletoSlips(all, options);
+  return [...slips, ...looseSlips(texts, slips, options.today)];
 }
 
 let contract: ParsedPdf | null = null;
@@ -121,6 +132,8 @@ function answer(job: ParserJob): unknown {
       return openPdf(job.bytes, job.images);
     case 'fields':
       return readFields(job.extra, job.options);
+    case 'boletos':
+      return readBoletos(job.extra, job.options);
     case 'contract':
       contractPages = [];
       return openContract(job.bytes, job.maxPages);

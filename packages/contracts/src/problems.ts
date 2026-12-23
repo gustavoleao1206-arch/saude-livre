@@ -1783,6 +1783,59 @@ export const PROBLEM_CODES = [
     status: 409,
     message: 'Esta conta já tem 10 arquivos.',
   },
+  // 0.94.0 (ADR-0071): os boletos vinculados à nota.
+  {
+    code: 'finance.possible_duplicate',
+    status: 409,
+    message: 'Esta compra parece já estar em Contas a pagar. Abra a conta que existe antes de lançar outra.',
+  },
+  {
+    code: 'finance.preview_changed',
+    status: 409,
+    message: 'A conta mudou depois da prévia. Nada foi gravado. Confira a prévia nova e confirme de novo.',
+  },
+  {
+    code: 'finance.boleto_pending',
+    status: 422,
+    message: 'Ainda há uma pendência nos boletos. Resolva ou deixe o boleto fora antes de vincular.',
+  },
+  {
+    code: 'finance.boleto_draft_closed',
+    status: 409,
+    message: 'Esta conferência já terminou ou foi descartada.',
+  },
+  {
+    code: 'finance.boleto_draft_limit',
+    status: 409,
+    message: 'Há conferências demais guardadas nesta unidade, ou arquivos demais nesta. Termine ou descarte alguma.',
+  },
+  {
+    code: 'finance.schedule_total',
+    status: 422,
+    message: 'A soma das parcelas precisa ser igual ao saldo sem boleto da conta.',
+    field: 'parcels',
+  },
+  {
+    code: 'finance.schedule_locked',
+    status: 409,
+    message: 'O saldo desta conta não pode ser parcelado agora.',
+  },
+  {
+    code: 'finance.boleto_paid',
+    status: 409,
+    message: 'Esta parcela já tem pagamento. Estorne a baixa antes de mudar o boleto.',
+  },
+  {
+    code: 'finance.operation_undone',
+    status: 409,
+    message: 'Esta mudança já foi desfeita. Atualize a tela.',
+  },
+  {
+    code: 'finance.operation_not_last',
+    status: 409,
+    message:
+      'A conta mudou depois desta operação. Desfaça primeiro a mudança mais recente, ou troque e desvincule o boleto na própria parcela.',
+  },
   // M10c (0.33.0, ADR-0030): o acerto mensal entre CNPJs.
   {
     code: 'intercompany.month_open',

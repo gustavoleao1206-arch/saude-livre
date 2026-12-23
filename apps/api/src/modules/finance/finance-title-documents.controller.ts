@@ -45,7 +45,7 @@ import {
 } from './finance-title-documents.service.js';
 
 /** O nome do arquivo, no cabeçalho e codificado como na URL (cabeçalho só aceita ASCII). */
-function fileNameOf(req: Request): string {
+export function fileNameOf(req: Request): string {
   const raw = req.headers[FINANCE_TITLE_FILE_NAME_HEADER.toLowerCase()];
   let decoded: unknown = raw;
   try {

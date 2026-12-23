@@ -2,6 +2,21 @@
 
 _Atualizado em 23/12/2026 pelo Claude._
 
+## Na `develop` em 23/12/2026: boletos vinculados à nota do Contas a pagar (ADR-0071, contratos 0.94.0, T-0108)
+
+Junto na `develop` com o OK do proprietário; falta publicar.
+
+- **A regra:** uma compra é uma conta só. Os boletos dividem o saldo dela em parcelas, com os vencimentos. O total, o caixa, o estoque e o Contábil não mudam, e
+  nada é aprovado nem pago. O banco confere o total na mesma transação (`finance_title_reschedule`).
+- **Dois caminhos:** "Ler documento" acha a nota; "Vincular boletos" e "Parcelar saldo" partem da conta. A conferência fica guardada, e o que não foi lido espera o
+  preenchimento. Trocar, tirar e desfazer pedem motivo.
+- **Só liga sozinho** com a chave da nota ou com o CNPJ e o número. Valor, fornecedor ou grafia parecidos só sugerem.
+- **Chave por unidade:** `BOLETO_LINKING_UNITS`, vazia por padrão, para as telas. Valem mesmo desligada, nas duas unidades: o aviso de compra repetida, a divisão da
+  conta "em aberto" pelo "Ler documento" e o código da conta aprovada, que só muda com quem aprova.
+- **Migração** `20261226090000_m06_boletos_vinculados`: quatro tabelas, duas funções e duas travas. Nenhuma linha existente muda.
+- **Fica para depois das duas entregas:** o aviso de compra repetida no recebimento de vacinas (T-0107).
+- Ligar, homologar e voltar atrás: `docs/financeiro/BOLETOS-NAS-NOTAS.md`. Parecer: `.ai/reports/T-0108-review.md`.
+
 ## Na `develop` em 23/12/2026: recebimento de vacinas novo (ADR-0070, contratos 0.93.0, T-0107)
 
 Pedido do proprietário de 23/12/2026. Junto na `develop` com o OK do proprietário; falta publicar.

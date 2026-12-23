@@ -30,6 +30,7 @@ import {
   type FinanceTitleUpdateRequestSchema,
   type FinanceTransfer,
   moneyToCents,
+  type ProblemCode,
   SALE_INCOME_CATEGORY_KEYS,
   SettlementBatchCreateRequestSchema,
   type SettlementLinkKind,
@@ -62,6 +63,7 @@ import { addMonthsClamped } from '../sales/sale-invoice.js';
 import { contractWithholdings } from '../companies/contract-withholdings.js';
 import { CATEGORY_RULE_SELECT, expenseCategoryRefusal } from './finance-category-rules.js';
 import { counterpartyOf } from './finance-counterparty.js';
+import { assertNotDuplicated } from './finance-duplicates.js';
 import {
   FinanceSettlementsService,
   type FinanceTransferCreateInput,
@@ -140,14 +142,17 @@ const OPEN = new Set<string>(FINANCE_TITLE_OPEN_STATUSES);
 const PAYMENT_ONLY = new Set<string>(FINANCE_TITLE_PAYMENT_ONLY_ORIGINS);
 const PAYMENT_FIELDS = new Set(['dueOn', 'expectedAccountId', 'documentNumber']);
 
-const DATABASE_PROBLEMS: Record<string, 'finance.invalid_transition'> = {
+const DATABASE_PROBLEMS: Record<string, ProblemCode> = {
   finance_invalid_transition: 'finance.invalid_transition',
   finance_title_locked: 'finance.invalid_transition',
   finance_post_review: 'finance.invalid_transition',
+  finance_schedule_version: 'finance.preview_changed',
+  finance_schedule_locked: 'finance.schedule_locked',
+  finance_schedule_total: 'finance.schedule_total',
 };
 
 /** A pagar que ainda espera a aprovação de outra pessoa antes da baixa (decisão 12). */
-const needsApproval = (r: TitleRow): boolean =>
+export const needsApproval = (r: TitleRow): boolean =>
   r.direction === 'payable' &&
   TITLES_NEEDING_APPROVAL.has(r.origin) &&
   !r.flags.includes('approval_waived') &&
@@ -624,6 +629,7 @@ export class FinanceTitlesService {
         {
           due: FinanceDueWindow;
           n: number;
+          purchases: string[];
           amount: { toFixed(d: number): string };
           review_n: number;
           review: { toFixed(d: number): string } | null;
@@ -631,11 +637,11 @@ export class FinanceTitlesService {
           approve: { toFixed(d: number): string } | null;
         }[]
       >`
-        SELECT x.due, count(*)::int AS n, sum(x.open) AS amount,
+        SELECT x.due, count(*)::int AS n, array_agg(DISTINCT x.purchase) AS purchases, sum(x.open) AS amount,
                count(*) FILTER (WHERE x.status = 'to_review')::int AS review_n,
                sum(x.open) FILTER (WHERE x.status = 'to_review') AS review,
                count(*) FILTER (WHERE x.approve)::int AS approve_n, sum(x.open) FILTER (WHERE x.approve) AS approve
-          FROM (SELECT t.status, coalesce(t.net_amount, t.amount) - t.settled_amount - t.written_off_amount AS open,
+          FROM (SELECT t.status, coalesce(t.group_id, t.id)::text AS purchase, coalesce(t.net_amount, t.amount) - t.settled_amount - t.written_off_amount AS open,
                        t.direction = 'payable' AND t.status = 'open'
                          AND t.origin = ANY(${[...TITLES_NEEDING_APPROVAL]}::text[])
                          AND NOT ('approval_waived' = ANY(t.flags)) AS approve,
@@ -666,6 +672,8 @@ export class FinanceTitlesService {
           (r) => r.n,
           (r) => cents(r.amount),
         ),
+        // ADR-0071: a nota com três parcelas é uma conta só.
+        accounts: new Set(rows.flatMap((r) => r.purchases)).size,
         due: {
           overdue: bucket('overdue'),
           today: bucket('today'),
@@ -762,8 +770,13 @@ export class FinanceTitlesService {
 
   /** Grava e traduz a recusa dos gatilhos. */
   async write(tx: TenantTransactionClient, id: string, data: Prisma.FinanceTitleUpdateInput): Promise<void> {
+    await this.refusing(() => tx.financeTitle.update({ where: { id }, data }));
+  }
+
+  /** Traduz a recusa dos gatilhos e da função que distribui o saldo (ADR-0071). */
+  async refusing<T>(work: () => Promise<T>): Promise<T> {
     try {
-      await tx.financeTitle.update({ where: { id }, data });
+      return await work();
     } catch (error) {
       const code = databaseCodeOf(error) ?? '';
       if (code === 'finance_title_month_closed') {
@@ -844,6 +857,14 @@ export class FinanceTitlesService {
         input.paymentCode,
         ...input.parcels.map((p) => p.paymentCode),
       ]);
+      if (input.direction === 'payable' && !input.acknowledgeDuplicate) {
+        await assertNotDuplicated(tx, auth.session.tenantId, this.readable(auth), {
+          ...counterparty,
+          legalEntityId: unit.legalEntityId,
+          documentNumber: input.documentNumber,
+          amount: input.amount,
+        });
+      }
       const firstDue = dateColumn(input.dueOn);
       const groupId = input.installments > 1 ? randomUUID() : null;
       const ids: string[] = [];
@@ -963,6 +984,14 @@ export class FinanceTitlesService {
       const today = dateOf(await unitToday(tx, input.unitId));
       if (input.settledOn > today) throw fieldError('settledOn', 'A data do dinheiro não pode ser no futuro');
       const counterparty = await manualCounterparty(tx, input.counterparty);
+      if (paid && !input.acknowledgeDuplicate) {
+        await assertNotDuplicated(tx, auth.session.tenantId, this.readable(auth), {
+          ...counterparty,
+          legalEntityId: unit.legalEntityId,
+          documentNumber: input.documentNumber,
+          amount: input.amount,
+        });
+      }
       const row = await tx.financeTitle.create({
         data: {
           tenantId: auth.session.tenantId,
@@ -1033,6 +1062,8 @@ export class FinanceTitlesService {
       ]);
       if (account?.kind !== 'bank') throw fieldError('fee.side', 'A tarifa sai de uma conta bancária');
       const title = await this.settledFee(tx, auth, client, {
+        // A tarifa de duas transferências iguais não é duplicidade.
+        acknowledgeDuplicate: true,
         unitId: fee.unitId,
         counterparty: { kind: 'other', name: account.name },
         categoryId: fee.categoryId,
@@ -1138,7 +1169,10 @@ export class FinanceTitlesService {
       if (codeChanged && input.paymentCode !== null && row.direction !== 'payable') {
         throw fieldError('paymentCode', 'O código de pagamento é só da conta a pagar');
       }
-      if (codeChanged) await assertPaymentCodesFree(tx, auth.session.tenantId, [input.paymentCode], [id]);
+      if (codeChanged) {
+        await this.assertCodeChange(tx, auth, row);
+        await assertPaymentCodesFree(tx, auth.session.tenantId, [input.paymentCode], [id]);
+      }
       const withheld = input.withholdings === undefined ? undefined : storedWithholdings(input.withholdings);
       const withheldChanged = withheld !== undefined && JSON.stringify(withheld) !== JSON.stringify(this.storedOf(row));
       if (withheldChanged) {
@@ -1213,6 +1247,15 @@ export class FinanceTitlesService {
         ...(codeChanged ? { paymentCode: input.paymentCode === null ? 'removed' : 'set' } : {}),
       });
       return this.view(tx, id);
+    });
+  }
+
+  /** (ADR-0071) O boleto vinculado de uma conta já aprovada só muda por quem aprova, por qualquer tela. */
+  async assertCodeChange(tx: TenantTransactionClient, auth: RequestAuth, row: TitleRow): Promise<void> {
+    if (row.approvedAt === null || hasAt(auth.grants, row.unitId, 'finance.approve')) return;
+    if ((await tx.financeBoleto.count({ where: { titleId: row.id, status: 'active' } })) === 0) return;
+    throw new ProblemException('access.forbidden', {
+      detail: 'Esta conta já foi aprovada com este boleto. Peça a quem aprova contas para mudar.',
     });
   }
 

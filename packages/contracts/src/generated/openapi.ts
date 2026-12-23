@@ -4821,6 +4821,250 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/finance/boleto-drafts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** As conferências de boletos abertas da unidade, das mais novas às mais antigas */
+    get: operations['listBoletoDrafts'];
+    put?: never;
+    /**
+     * Abre a conferência dos boletos, por um arquivo ou por uma conta
+     * @description A conta que já tem uma conferência aberta devolve essa, com o que estava preenchido.
+     */
+    post: operations['createBoletoDraft'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/boleto-drafts/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A conferência, com a prévia refeita agora */
+    get: operations['getBoletoDraft'];
+    /** Guarda os boletos conferidos e devolve a prévia nova; nenhuma conta muda */
+    put: operations['updateBoletoDraft'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/boleto-drafts/{id}/files': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Lê um arquivo e junta os boletos dele à conferência (o corpo é o próprio PDF ou a foto, até 5 MB)
+     * @description Um boleto por código, com a página e o que está impresso em volta. A leitura não usa IA. O arquivo repetido, com qualquer nome, não entra duas vezes; a página que não foi lida fica para o código de barras ou a digitação.
+     */
+    post: operations['addBoletoDraftFile'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/boleto-drafts/{id}/files/{fileId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Tira o arquivo da conferência, com os boletos que vieram dele */
+    delete: operations['removeBoletoDraftFile'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/boleto-drafts/{id}/files/{fileId}/file': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** O arquivo da conferência, para ver a página ao lado dos dados (sempre como anexo, `no-store`) */
+    get: operations['downloadBoletoDraftFile'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/boleto-drafts/{id}/discard': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Descarta a conferência; nenhuma conta muda */
+    post: operations['discardBoletoDraft'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/boleto-drafts/{id}/confirm': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Vincula os boletos às contas escolhidas, tudo ou nada
+     * @description Distribui o saldo que já existe: não lança despesa, não aprova e não paga. `planKey` é a da prévia vista; se a conta mudou, 409 `finance.preview_changed`. A conferência já terminada devolve o resultado que existe.
+     */
+    post: operations['confirmBoletoDraft'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/boleto-targets': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Procura a conta da nota pelo número, pelo fornecedor, pelo CNPJ ou pelo valor (só leitura)
+     * @description `POST` para o nome e o CNPJ não irem na URL. As contas pagas e canceladas vêm só para consulta.
+     */
+    post: operations['searchBoletoTargets'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/titles/{id}/obligation': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A compra inteira por qualquer parcela dela: o saldo, as parcelas, os boletos e o histórico */
+    get: operations['getFinanceObligation'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/titles/{id}/schedule': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Parcela o saldo que ainda não tem boleto; a soma é exatamente esse saldo
+     * @description A mesma conta vira parcelas: o total, as baixas e os boletos que já existem não mudam. A parcela que muda de valor volta a esperar a aprovação de outra pessoa; mudar só a data mantém a aprovação.
+     */
+    post: operations['scheduleFinanceTitle'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/title-operations/{id}/undo': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Desfaz a última mudança das parcelas ou dos boletos, com motivo; nada se apaga
+     * @description Só a mudança mais recente, e só enquanto as parcelas dela não têm pagamento novo.
+     */
+    post: operations['undoFinanceTitleOperation'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/boletos/{id}/removal': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Tira o boleto errado, com motivo; a parcela continua com o mesmo valor, sem boleto */
+    post: operations['removeFinanceBoleto'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/boletos/{id}/replacement': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Troca o boleto vencido ou renegociado, com motivo; o anterior fica no histórico
+     * @description O valor da parcela não muda. O que o boleto novo cobra a mais ou a menos vai em juros, multa, desconto ou retenção, e a conta tem de fechar no centavo.
+     */
+    post: operations['replaceFinanceBoleto'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/sales-desk/counter': {
     parameters: {
       query?: never;
@@ -11021,6 +11265,16 @@ export interface components {
         | 'finance.payment_code_in_use'
         | 'finance.attachment_invalid'
         | 'finance.attachment_limit'
+        | 'finance.possible_duplicate'
+        | 'finance.preview_changed'
+        | 'finance.boleto_pending'
+        | 'finance.boleto_draft_closed'
+        | 'finance.boleto_draft_limit'
+        | 'finance.schedule_total'
+        | 'finance.schedule_locked'
+        | 'finance.boleto_paid'
+        | 'finance.operation_undone'
+        | 'finance.operation_not_last'
         | 'intercompany.month_open'
         | 'intercompany.already_closed'
         | 'intercompany.nothing_to_close'
@@ -12463,6 +12717,13 @@ export interface components {
         | 'finance.title_updated'
         | 'finance.title_document_linked'
         | 'finance.title_attachment_added'
+        | 'finance.boleto_draft_started'
+        | 'finance.boleto_draft_discarded'
+        | 'finance.boletos_linked'
+        | 'finance.title_scheduled'
+        | 'finance.boleto_replaced'
+        | 'finance.boleto_removed'
+        | 'finance.title_operation_undone'
         | 'finance.title_reviewed'
         | 'finance.title_approved'
         | 'finance.title_cancelled'
@@ -12708,6 +12969,7 @@ export interface components {
         | 'client_company'
         | 'company_contract'
         | 'finance_title'
+        | 'finance_boleto_draft'
         | 'finance_recurring_payable'
         | 'settlement_batch'
         | 'finance_transfer'
@@ -18978,6 +19240,7 @@ export interface components {
         count: number;
         amount: string;
       };
+      accounts: number;
     };
     FinanceTitleSearchRequest: {
       /** @enum {string} */
@@ -19107,6 +19370,8 @@ export interface components {
         amount: string;
         paymentCode?: string | null;
       }[];
+      /** @default false */
+      acknowledgeDuplicate: boolean;
     };
     FinanceManualCounterparty:
       | {
@@ -19154,6 +19419,8 @@ export interface components {
       settledOn: string;
       /** @default null */
       competence: string | null;
+      /** @default false */
+      acknowledgeDuplicate: boolean;
     };
     FinanceTitleUpdateRequest: {
       version: number;
@@ -20784,6 +21051,702 @@ export interface components {
       nextCursor: string | null;
       count: number;
       total: string;
+    };
+    BoletoDraftList: {
+      items: components['schemas']['BoletoDraftListItem'][];
+    };
+    BoletoDraftListItem: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      unitId: string;
+      unitName: string;
+      boletos: number;
+      files: number;
+      /** Format: uuid */
+      targetId: string | null;
+      targetLabel: string | null;
+      updated: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+    };
+    BoletoDraftCreateRequest: {
+      /** Format: uuid */
+      unitId: string;
+      /**
+       * Format: uuid
+       * @default null
+       */
+      targetId: string | null;
+    };
+    BoletoDraft: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      unitId: string;
+      unitName: string;
+      /** @enum {string} */
+      status: 'open' | 'done' | 'discarded';
+      version: number;
+      target: components['schemas']['FinanceObligationSummary'] | null;
+      files: components['schemas']['BoletoDraftFile'][];
+      rows: components['schemas']['BoletoDraftRow'][];
+      targets: components['schemas']['BoletoDraftTarget'][];
+      groups: components['schemas']['BoletoPlanGroup'][];
+      unassigned: components['schemas']['BoletoUnassigned'][];
+      totals: {
+        codes: number;
+        pages: number;
+        pagesRead: number;
+        ready: number;
+        identified: string;
+        missingAmount: number;
+        missingDue: number;
+      };
+      imageReading: boolean;
+      planKey: string;
+      created: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      updated: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      outcomes: components['schemas']['BoletoLinkOutcome'][];
+    };
+    FinanceObligationSummary: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      unitId: string;
+      unitName: string;
+      counterparty: components['schemas']['FinanceCounterparty'];
+      counterpartyCnpj: string | null;
+      /** @enum {string} */
+      origin:
+        | 'sale_invoice'
+        | 'sale_credit'
+        | 'card'
+        | 'counter_pix'
+        | 'counter_transfer'
+        | 'acquirer_debit'
+        | 'stock_receipt'
+        | 'refund'
+        | 'manual'
+        | 'legacy'
+        | 'intercompany'
+        | 'received_note'
+        | 'tax_assessment';
+      documentNumber: string | null;
+      series: string | null;
+      /** Format: date */
+      issuedOn: string;
+      amount: string;
+      openAmount: string;
+      settledAmount: string;
+      /** @enum {string} */
+      status: 'to_review' | 'open' | 'approved' | 'partially_settled' | 'settled' | 'cancelled';
+      approvalRequired: boolean;
+      parcels: number;
+      parcelsWithBoleto: number;
+      /** Format: date */
+      firstDueOn: string | null;
+      /** Format: date */
+      lastDueOn: string | null;
+    };
+    BoletoDraftFile: {
+      /** Format: uuid */
+      id: string;
+      fileName: string;
+      /** @enum {string} */
+      contentType: 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp';
+      sizeBytes: number;
+      pages: number;
+      pagesRead: number;
+      storedIn: {
+        /** Format: uuid */
+        obligationId: string;
+        label: string;
+      } | null;
+    };
+    BoletoDraftRow: {
+      /** Format: uuid */
+      id: string;
+      /**
+       * Format: uuid
+       * @default null
+       */
+      fileId: string | null;
+      /** @default null */
+      page: number | null;
+      /** @enum {string} */
+      source: 'text' | 'image' | 'barcode' | 'typed' | 'manual';
+      /** @default  */
+      code: string;
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @default null
+       * @example 1234.50
+       */
+      amount: string | null;
+      /**
+       * Format: date
+       * @default null
+       */
+      dueOn: string | null;
+      /** @default false */
+      dueConfirmed: boolean;
+      /** @default null */
+      beneficiaryName: string | null;
+      /** @default null */
+      beneficiaryCnpj: string | null;
+      /** @default null */
+      payerCnpj: string | null;
+      /** @default null */
+      nossoNumero: string | null;
+      /** @default null */
+      documentRef: string | null;
+      /** @default null */
+      parcelLabel: string | null;
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @default 0.00
+       * @example 1234.50
+       */
+      interest: string;
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @default 0.00
+       * @example 1234.50
+       */
+      fine: string;
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @default 0.00
+       * @example 1234.50
+       */
+      discount: string;
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @default 0.00
+       * @example 1234.50
+       */
+      withheld: string;
+      /** @default null */
+      differenceReason: string | null;
+      /**
+       * Format: uuid
+       * @default null
+       */
+      targetId: string | null;
+      /** @default false */
+      excluded: boolean;
+      /** @default [] */
+      rejectedIds: string[];
+      /** @default [] */
+      acknowledged: (
+        | 'code_invalid'
+        | 'code_missing'
+        | 'code_repeated'
+        | 'amount_missing'
+        | 'amount_invalid'
+        | 'amount_conflict'
+        | 'due_missing'
+        | 'due_conflict'
+        | 'due_ambiguous'
+        | 'overdue'
+        | 'repeated_page'
+        | 'adjustment_reason'
+        | 'linked_elsewhere'
+        | 'previously_replaced'
+        | 'other_unit'
+        | 'payer_other_company'
+        | 'payer_branch'
+        | 'beneficiary_differs'
+        | 'beneficiary_branch'
+        | 'reference_differs'
+        | 'due_differs'
+        | 'due_before_issue'
+        | 'parcel_amount_differs'
+        | 'net_of_withholdings'
+        | 'target_settled'
+        | 'target_cancelled'
+        | 'target_locked'
+        | 'withholdings_split'
+        | 'exceeds_balance'
+        | 'parcels_mismatch'
+        | 'parcels_reorganized'
+        | 'remainder'
+      )[];
+      pages: number[];
+      /** @enum {string} */
+      codeState: 'valid' | 'invalid' | 'missing';
+      digitableLine: string | null;
+      bankCode: string | null;
+      codeAmount: string | null;
+      /** Format: date */
+      codeDueOn: string | null;
+      printedAmount: string | null;
+      /** Format: date */
+      printedDueOn: string | null;
+      effectiveAmount: string | null;
+      /** Format: date */
+      effectiveDueOn: string | null;
+      principal: string | null;
+      /** @enum {string} */
+      state: 'ready' | 'pending' | 'linked' | 'excluded';
+      issues: components['schemas']['BoletoIssue'][];
+      linkedTo: {
+        /** Format: uuid */
+        obligationId: string;
+        label: string;
+      } | null;
+    };
+    BoletoIssue: {
+      /** @enum {string} */
+      code:
+        | 'code_invalid'
+        | 'code_missing'
+        | 'code_repeated'
+        | 'amount_missing'
+        | 'amount_invalid'
+        | 'amount_conflict'
+        | 'due_missing'
+        | 'due_conflict'
+        | 'due_ambiguous'
+        | 'overdue'
+        | 'repeated_page'
+        | 'adjustment_reason'
+        | 'linked_elsewhere'
+        | 'previously_replaced'
+        | 'other_unit'
+        | 'payer_other_company'
+        | 'payer_branch'
+        | 'beneficiary_differs'
+        | 'beneficiary_branch'
+        | 'reference_differs'
+        | 'due_differs'
+        | 'due_before_issue'
+        | 'parcel_amount_differs'
+        | 'net_of_withholdings'
+        | 'target_settled'
+        | 'target_cancelled'
+        | 'target_locked'
+        | 'withholdings_split'
+        | 'exceeds_balance'
+        | 'parcels_mismatch'
+        | 'parcels_reorganized'
+        | 'remainder';
+      /** @enum {string} */
+      level: 'block' | 'confirm' | 'info';
+      /** Format: uuid */
+      rowId: string | null;
+      detail: string | null;
+      acknowledged: boolean;
+    };
+    BoletoDraftTarget: {
+      /** Format: uuid */
+      targetId: string;
+      /** @default [] */
+      acknowledged: (
+        | 'code_invalid'
+        | 'code_missing'
+        | 'code_repeated'
+        | 'amount_missing'
+        | 'amount_invalid'
+        | 'amount_conflict'
+        | 'due_missing'
+        | 'due_conflict'
+        | 'due_ambiguous'
+        | 'overdue'
+        | 'repeated_page'
+        | 'adjustment_reason'
+        | 'linked_elsewhere'
+        | 'previously_replaced'
+        | 'other_unit'
+        | 'payer_other_company'
+        | 'payer_branch'
+        | 'beneficiary_differs'
+        | 'beneficiary_branch'
+        | 'reference_differs'
+        | 'due_differs'
+        | 'due_before_issue'
+        | 'parcel_amount_differs'
+        | 'net_of_withholdings'
+        | 'target_settled'
+        | 'target_cancelled'
+        | 'target_locked'
+        | 'withholdings_split'
+        | 'exceeds_balance'
+        | 'parcels_mismatch'
+        | 'parcels_reorganized'
+        | 'remainder'
+      )[];
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @default null
+       * @example 1234.50
+       */
+      confirmedRemainder: string | null;
+      /** @default null */
+      reason: string | null;
+    };
+    BoletoPlanGroup: {
+      target: components['schemas']['FinanceObligationSummary'];
+      /** @enum {string} */
+      identification: 'linked_code' | 'nfe_key' | 'supplier_number' | 'parcel_reference' | 'explicit_target' | 'person';
+      rowIds: string[];
+      /** @enum {string} */
+      state: 'ready' | 'confirm' | 'blocked';
+      /** @enum {string} */
+      mode: 'attach' | 'schedule';
+      openBefore: string;
+      openAfter: string;
+      alreadyLinked: string;
+      newAmount: string;
+      withoutBoleto: string;
+      remainder: string;
+      difference: string;
+      parcels: components['schemas']['BoletoPlanParcel'][];
+      /** @enum {string} */
+      approval: 'review' | 'pending' | 'kept';
+      losesApproval: boolean;
+      issues: components['schemas']['BoletoIssue'][];
+    };
+    BoletoPlanParcel: {
+      /** Format: uuid */
+      titleId: string | null;
+      number: number;
+      /** Format: date */
+      dueOn: string | null;
+      amount: string;
+      openAmount: string;
+      /** @enum {string} */
+      state: 'paid' | 'with_boleto' | 'without_boleto' | 'new_boleto';
+      /** Format: uuid */
+      rowId: string | null;
+    };
+    BoletoUnassigned: {
+      rowIds: string[];
+      candidates: components['schemas']['BoletoCandidate'][];
+    };
+    BoletoCandidate: {
+      target: components['schemas']['FinanceObligationSummary'];
+      reasons: (
+        | 'same_document_number'
+        | 'same_supplier'
+        | 'same_company'
+        | 'sum_is_balance'
+        | 'amounts_match_parcels'
+        | 'no_due_date'
+      )[];
+      selectable: boolean;
+    };
+    BoletoLinkOutcome: {
+      /** Format: uuid */
+      operationId: string;
+      target: components['schemas']['FinanceObligationSummary'];
+      boletos: number;
+      balance: string;
+      withoutBoleto: string;
+      /** @enum {string} */
+      approval: 'review' | 'pending' | 'kept';
+    };
+    BoletoDraftUpdateRequest: {
+      version: number;
+      /**
+       * Format: uuid
+       * @default null
+       */
+      targetId: string | null;
+      rows: components['schemas']['BoletoDraftRowInput'][];
+      targets?: components['schemas']['BoletoDraftTarget'][];
+    };
+    BoletoDraftRowInput: {
+      /** Format: uuid */
+      id: string;
+      /**
+       * Format: uuid
+       * @default null
+       */
+      fileId: string | null;
+      /** @default null */
+      page: number | null;
+      /** @enum {string} */
+      source: 'text' | 'image' | 'barcode' | 'typed' | 'manual';
+      /** @default  */
+      code: string;
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @default null
+       * @example 1234.50
+       */
+      amount: string | null;
+      /**
+       * Format: date
+       * @default null
+       */
+      dueOn: string | null;
+      /** @default false */
+      dueConfirmed: boolean;
+      beneficiaryName?: string | null;
+      beneficiaryCnpj?: string | null;
+      payerCnpj?: string | null;
+      nossoNumero?: string | null;
+      documentRef?: string | null;
+      parcelLabel?: string | null;
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @default 0.00
+       * @example 1234.50
+       */
+      interest: string;
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @default 0.00
+       * @example 1234.50
+       */
+      fine: string;
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @default 0.00
+       * @example 1234.50
+       */
+      discount: string;
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @default 0.00
+       * @example 1234.50
+       */
+      withheld: string;
+      differenceReason?: string | null;
+      /**
+       * Format: uuid
+       * @default null
+       */
+      targetId: string | null;
+      /** @default false */
+      excluded: boolean;
+      /** @default [] */
+      rejectedIds: string[];
+      /** @default [] */
+      acknowledged: (
+        | 'code_invalid'
+        | 'code_missing'
+        | 'code_repeated'
+        | 'amount_missing'
+        | 'amount_invalid'
+        | 'amount_conflict'
+        | 'due_missing'
+        | 'due_conflict'
+        | 'due_ambiguous'
+        | 'overdue'
+        | 'repeated_page'
+        | 'adjustment_reason'
+        | 'linked_elsewhere'
+        | 'previously_replaced'
+        | 'other_unit'
+        | 'payer_other_company'
+        | 'payer_branch'
+        | 'beneficiary_differs'
+        | 'beneficiary_branch'
+        | 'reference_differs'
+        | 'due_differs'
+        | 'due_before_issue'
+        | 'parcel_amount_differs'
+        | 'net_of_withholdings'
+        | 'target_settled'
+        | 'target_cancelled'
+        | 'target_locked'
+        | 'withholdings_split'
+        | 'exceeds_balance'
+        | 'parcels_mismatch'
+        | 'parcels_reorganized'
+        | 'remainder'
+      )[];
+    };
+    BoletoDraftVersionRequest: {
+      version: number;
+    };
+    BoletoDraftConfirmRequest: {
+      version: number;
+      planKey: string;
+      targetIds: string[];
+    };
+    BoletoTargetSearchRequest: {
+      /** Format: uuid */
+      unitId: string;
+      search: string;
+    };
+    BoletoCandidateList: {
+      items: components['schemas']['BoletoCandidate'][];
+    };
+    FinanceObligation: {
+      summary: components['schemas']['FinanceObligationSummary'];
+      parcels: {
+        title: components['schemas']['FinanceTitleListItem'];
+        /** @enum {string} */
+        state: 'paid' | 'with_boleto' | 'without_boleto';
+        boleto: components['schemas']['FinanceBoleto'] | null;
+      }[];
+      withBoleto: string;
+      withoutBoleto: string;
+      canSchedule: boolean;
+      canLink: boolean;
+      endedBoletos: components['schemas']['FinanceBoleto'][];
+      operations: components['schemas']['FinanceTitleOperation'][];
+      drafts: {
+        /** Format: uuid */
+        id: string;
+        updated: {
+          /** Format: date-time */
+          at: string;
+          /** Format: uuid */
+          userId: string | null;
+          name: string;
+        };
+      }[];
+      similar: components['schemas']['FinanceObligationSummary'][];
+    };
+    FinanceBoleto: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      titleId: string;
+      /** @enum {string} */
+      status: 'active' | 'replaced' | 'undone';
+      codeTail: string | null;
+      bankCode: string | null;
+      amount: string;
+      /** Format: date */
+      dueOn: string;
+      principal: string;
+      interest: string;
+      fine: string;
+      discount: string;
+      withheld: string;
+      differenceReason: string | null;
+      beneficiaryName: string | null;
+      beneficiaryCnpj: string | null;
+      nossoNumero: string | null;
+      documentRef: string | null;
+      parcelLabel: string | null;
+      /** Format: uuid */
+      attachmentId: string | null;
+      page: number | null;
+      /** @enum {string} */
+      source: 'text' | 'image' | 'barcode' | 'typed' | 'manual';
+      /** @enum {string} */
+      identification: 'linked_code' | 'nfe_key' | 'supplier_number' | 'parcel_reference' | 'explicit_target' | 'person';
+      linked: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      ended: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+        reason: string;
+      } | null;
+    };
+    FinanceTitleOperation: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      kind: 'link' | 'schedule' | 'replace' | 'remove' | 'undo';
+      recorded: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      reason: string | null;
+      boletos: number;
+      parcelsBefore: number;
+      parcelsAfter: number;
+      balance: string;
+      /** Format: date-time */
+      undoneAt: string | null;
+      canUndo: boolean;
+    };
+    FinanceTitleScheduleRequest: {
+      versions: {
+        /** Format: uuid */
+        titleId: string;
+        version: number;
+      }[];
+      parcels: {
+        /** Format: date */
+        dueOn: string | null;
+        /**
+         * @description Valor em reais, texto decimal com ponto
+         * @example 1234.50
+         */
+        amount: string;
+      }[];
+    };
+    FinanceTitleOperationUndoRequest: {
+      reason: string;
+    };
+    FinanceBoletoRemovalRequest: {
+      version: number;
+      reason: string;
+    };
+    FinanceBoletoReplacementRequest: {
+      version: number;
+      paymentCode: string;
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @default null
+       * @example 1234.50
+       */
+      amount: string | null;
+      /** Format: date */
+      dueOn: string;
+      /** @default false */
+      dueConfirmed: boolean;
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @default 0.00
+       * @example 1234.50
+       */
+      interest: string;
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @default 0.00
+       * @example 1234.50
+       */
+      fine: string;
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @default 0.00
+       * @example 1234.50
+       */
+      discount: string;
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @default 0.00
+       * @example 1234.50
+       */
+      withheld: string;
+      reason: string;
     };
     SaleOtherUnitList: {
       items: components['schemas']['SaleOtherUnitSummary'][];
@@ -24725,6 +25688,13 @@ export interface components {
         | 'finance.title_updated'
         | 'finance.title_document_linked'
         | 'finance.title_attachment_added'
+        | 'finance.boleto_draft_started'
+        | 'finance.boleto_draft_discarded'
+        | 'finance.boletos_linked'
+        | 'finance.title_scheduled'
+        | 'finance.boleto_replaced'
+        | 'finance.boleto_removed'
+        | 'finance.title_operation_undone'
         | 'finance.title_reviewed'
         | 'finance.title_approved'
         | 'finance.title_cancelled'
@@ -24960,6 +25930,7 @@ export interface components {
         | 'client_company'
         | 'company_contract'
         | 'finance_title'
+        | 'finance_boleto_draft'
         | 'finance_recurring_payable'
         | 'settlement_batch'
         | 'finance_transfer'
@@ -36832,6 +37803,13 @@ export interface operations {
           | 'finance.title_updated'
           | 'finance.title_document_linked'
           | 'finance.title_attachment_added'
+          | 'finance.boleto_draft_started'
+          | 'finance.boleto_draft_discarded'
+          | 'finance.boletos_linked'
+          | 'finance.title_scheduled'
+          | 'finance.boleto_replaced'
+          | 'finance.boleto_removed'
+          | 'finance.title_operation_undone'
           | 'finance.title_reviewed'
           | 'finance.title_approved'
           | 'finance.title_cancelled'
@@ -37069,6 +38047,7 @@ export interface operations {
           | 'client_company'
           | 'company_contract'
           | 'finance_title'
+          | 'finance_boleto_draft'
           | 'finance_recurring_payable'
           | 'settlement_batch'
           | 'finance_transfer'
@@ -55373,6 +56352,1173 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listBoletoDrafts: {
+    parameters: {
+      query: {
+        unitId: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Conferências abertas */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BoletoDraftList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  createBoletoDraft: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BoletoDraftCreateRequest'];
+      };
+    };
+    responses: {
+      /** @description Conferência aberta */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BoletoDraft'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `finance.boleto_draft_limit` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getBoletoDraft: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Conferência */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BoletoDraft'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  updateBoletoDraft: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BoletoDraftUpdateRequest'];
+      };
+    };
+    responses: {
+      /** @description Conferência guardada */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BoletoDraft'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `finance.boleto_draft_closed`, `finance.boleto_draft_limit` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  addBoletoDraftFile: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Nome do arquivo, com `encodeURIComponent` (até 120 letras) */
+        'X-File-Name': string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/pdf': string;
+        'image/jpeg': string;
+        'image/png': string;
+        'image/webp': string;
+      };
+    };
+    responses: {
+      /** @description Conferência com os boletos do arquivo */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BoletoDraft'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `finance.boleto_draft_closed`, `finance.boleto_draft_limit`, `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` (arquivo acima de 5 MB) */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `finance.attachment_invalid` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  removeBoletoDraftFile: {
+    parameters: {
+      query: {
+        version: number;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+        fileId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Conferência sem o arquivo */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BoletoDraft'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `finance.boleto_draft_closed`, `finance.boleto_draft_limit` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  downloadBoletoDraftFile: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+        fileId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description O arquivo */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/pdf': string;
+          'image/jpeg': string;
+          'image/png': string;
+          'image/webp': string;
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/pdf': components['schemas']['Problem'];
+          'image/jpeg': components['schemas']['Problem'];
+          'image/png': components['schemas']['Problem'];
+          'image/webp': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/pdf': components['schemas']['Problem'];
+          'image/jpeg': components['schemas']['Problem'];
+          'image/png': components['schemas']['Problem'];
+          'image/webp': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/pdf': components['schemas']['Problem'];
+          'image/jpeg': components['schemas']['Problem'];
+          'image/png': components['schemas']['Problem'];
+          'image/webp': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/pdf': components['schemas']['Problem'];
+          'image/jpeg': components['schemas']['Problem'];
+          'image/png': components['schemas']['Problem'];
+          'image/webp': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  discardBoletoDraft: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BoletoDraftVersionRequest'];
+      };
+    };
+    responses: {
+      /** @description Conferência descartada, sem os códigos e os arquivos */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BoletoDraft'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `finance.boleto_draft_closed`, `finance.boleto_draft_limit`, `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  confirmBoletoDraft: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BoletoDraftConfirmRequest'];
+      };
+    };
+    responses: {
+      /** @description Conferência com o que foi vinculado em `outcomes` */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BoletoDraft'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `finance.boleto_draft_closed`, `finance.boleto_draft_limit`, `conflict.idempotency`, `finance.preview_changed`, `finance.payment_code_in_use`, `finance.schedule_locked`, `finance.attachment_limit`, `finance.invalid_transition` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `finance.boleto_pending`, `finance.schedule_total` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  searchBoletoTargets: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BoletoTargetSearchRequest'];
+      };
+    };
+    responses: {
+      /** @description Contas encontradas */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BoletoCandidateList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getFinanceObligation: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Compra com as parcelas */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FinanceObligation'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  scheduleFinanceTitle: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FinanceTitleScheduleRequest'];
+      };
+    };
+    responses: {
+      /** @description Compra com as parcelas novas */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FinanceObligation'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `finance.invalid_transition`, `finance.schedule_locked`, `finance.preview_changed` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `finance.schedule_total` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  undoFinanceTitleOperation: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FinanceTitleOperationUndoRequest'];
+      };
+    };
+    responses: {
+      /** @description Compra como era antes da mudança */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FinanceObligation'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `finance.invalid_transition`, `finance.schedule_locked`, `finance.boleto_paid`, `finance.operation_undone`, `finance.operation_not_last`, `finance.payment_code_in_use` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  removeFinanceBoleto: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FinanceBoletoRemovalRequest'];
+      };
+    };
+    responses: {
+      /** @description Compra com a parcela sem boleto */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FinanceObligation'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `finance.invalid_transition`, `finance.schedule_locked`, `resource.version_conflict`, `finance.boleto_paid`, `finance.operation_undone`, `finance.payment_code_in_use` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  replaceFinanceBoleto: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FinanceBoletoReplacementRequest'];
+      };
+    };
+    responses: {
+      /** @description Compra com o boleto novo */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FinanceObligation'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `finance.invalid_transition`, `finance.schedule_locked`, `resource.version_conflict`, `finance.boleto_paid`, `finance.operation_undone`, `finance.payment_code_in_use` */
+      409: {
         headers: {
           [name: string]: unknown;
         };

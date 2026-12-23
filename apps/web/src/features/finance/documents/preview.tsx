@@ -24,7 +24,7 @@ export function useObjectUrl(file: Blob | undefined): string | undefined {
  * O documento ao lado dos campos. PDF no leitor do navegador; foto com aproximação. Só tipos que a API conferiu ou que a
  * tela acabou de receber: um arquivo de outro tipo mostra só o nome.
  */
-export function DocumentPreview({ file, name }: { file: Blob; name: string }) {
+export function DocumentPreview({ file, name, page }: { file: Blob; name: string; page?: number | null }) {
   const url = useObjectUrl(file);
   const [zoom, setZoom] = useState(false);
   const pdf = file.type === "application/pdf" || (!file.type && /\.pdf$/i.test(name));
@@ -54,8 +54,10 @@ export function DocumentPreview({ file, name }: { file: Blob; name: string }) {
       {pdf ? (
         url && (
           <iframe
-            title={`Arquivo ${name}`}
-            src={`${url}#toolbar=0&navpanes=0&view=FitH`}
+            // O leitor do navegador só vai à página pedida quando abre: outra página, outro quadro.
+            key={page ?? 1}
+            title={`Arquivo ${name}${page ? `, página ${String(page)}` : ""}`}
+            src={`${url}#${page ? `page=${String(page)}&` : ""}toolbar=0&navpanes=0&view=FitH`}
             className="h-[60dvh] w-full rounded-lg border bg-muted"
           />
         )

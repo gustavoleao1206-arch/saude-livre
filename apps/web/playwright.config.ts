@@ -34,6 +34,8 @@ const PRICES_REAL_SPEC = /precos-real\.spec\.ts$/;
 const PDV_REAL_SPEC = /pdv-real\.spec\.ts$/;
 // ADR-0064 (T-0101): o Financeiro novo, da nota ao acerto, com a API real. No job do balcão, num passo próprio.
 const FINANCE_REDESIGN_REAL_SPEC = /financeiro-real\.spec\.ts$/;
+// ADR-0071 (T-0108): do PDF dos boletos às parcelas da nota, com a API real. No job das telas novas, num passo próprio.
+const BOLETOS_REAL_SPEC = /boletos-real\.spec\.ts$/;
 // ADR-0065 (T-0102): da ficha nova ao termo do pacote, com a API real. No job do balcão, num passo próprio.
 // ADR-0066 (T-0103): a dose aplicada até a fila do Envio ao DATASUS, com a conta do administrador.
 const DATASUS_REAL_SPEC = /envio-datasus-real\.spec\.ts$/;
@@ -81,6 +83,7 @@ if (process.env.CATALOG_WORKSPACE_UNITS === "*") FIREFOX_SPECS.push(/catalog-wor
 if (process.env.PRICES_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/precos\.spec\.ts$/);
 if (process.env.SALES_PDV_UNITS === "*") FIREFOX_SPECS.push(/pdv\.spec\.ts$/);
 if (process.env.FINANCE_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/financeiro\.spec\.ts$/);
+if (process.env.BOLETO_LINKING_UNITS === "*") FIREFOX_SPECS.push(/boletos\.spec\.ts$/);
 if (process.env.PATIENTS_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/cadastro-termo\.spec\.ts$/);
 if (process.env.OFFICIAL_RECORDS_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/envio-datasus\.spec\.ts$/);
 if (process.env.COMPANIES_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/empresas\.spec\.ts$/);
@@ -200,6 +203,17 @@ export default defineConfig({
               {
                 name: "fullstack-finance-redesign",
                 testMatch: FINANCE_REDESIGN_REAL_SPEC,
+                dependencies: ["fullstack-admin"],
+                retries: 0,
+                use: { ...devices["Desktop Chrome"] },
+              },
+            ]
+          : []),
+        ...(process.env.BOLETO_LINKING_UNITS === "*"
+          ? [
+              {
+                name: "fullstack-boletos",
+                testMatch: BOLETOS_REAL_SPEC,
                 dependencies: ["fullstack-admin"],
                 retries: 0,
                 use: { ...devices["Desktop Chrome"] },
@@ -381,6 +395,7 @@ export default defineConfig({
             RECEIVING_REAL_SPEC,
             FINANCE_REAL_SPEC,
             FINANCE_REDESIGN_REAL_SPEC,
+            BOLETOS_REAL_SPEC,
             APPLICATIONS_REAL_SPEC,
             APPOINTMENTS_REAL_SPEC,
             REPORTS_REAL_SPEC,

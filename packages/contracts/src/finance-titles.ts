@@ -539,6 +539,8 @@ export const FinanceTitleSummarySchema = z
     /** Trabalho parado, também dentro de `open`: a conferir e a aprovar. */
     toReview: titleBucket,
     toApprove: titleBucket,
+    /** (0.94.0, ADR-0071) Quantas compras ou recebimentos diferentes há em `open`: as parcelas da mesma conta contam uma vez. */
+    accounts: z.number().int().min(0),
   })
   .meta({ id: 'FinanceTitleSummary' });
 export type FinanceTitleSummary = z.infer<typeof FinanceTitleSummarySchema>;
@@ -599,6 +601,11 @@ export const FinanceTitleCreateRequestSchema = z
       )
       .max(MAX_MANUAL_TITLE_INSTALLMENTS)
       .default([]),
+    /**
+     * (0.94.0, ADR-0071) A pessoa viu a conta parecida (`finance.possible_duplicate`: mesmo fornecedor e mesmo número, ou mesmo
+     * valor numa conta sem vencimento) e confirma que esta é outra despesa.
+     */
+    acknowledgeDuplicate: z.boolean().default(false),
   })
   .superRefine((v, ctx) => {
     if (v.parcels.length > 0) {
@@ -680,6 +687,8 @@ export const FinanceTitleSettledCreateRequestSchema = z
     settledOn: IsoDateSchema,
     /** (0.75.0, ADR-0056) O mês de competência; sem ele, o do dia em que o dinheiro andou. */
     competence: CompetenceMonthSchema.nullable().default(null),
+    /** (0.94.0, ADR-0071) Só na despesa já paga: a pessoa confirma que não é a conta parecida que já existe. */
+    acknowledgeDuplicate: z.boolean().default(false),
   })
   .meta({ id: 'FinanceTitleSettledCreateRequest' });
 export type FinanceTitleSettledCreateRequest = z.input<typeof FinanceTitleSettledCreateRequestSchema>;

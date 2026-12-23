@@ -700,7 +700,7 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
         ? undefined
         : RAW_BODY_PATHS.has(path) || CATALOG_IMAGE_PATH.test(path)
           ? await readRaw(req)
-          : IBPT_IMPORT_PATH.test(path) || path === CONTRACT_FILE_PATH
+          : IBPT_IMPORT_PATH.test(path) || path === CONTRACT_FILE_PATH || BOLETO_FILE_PATH.test(path)
             ? await readNamedFile(req)
             : await readJson(req);
       await route(req, res, method, path, url.searchParams, body);
@@ -758,6 +758,8 @@ const IBPT_IMPORT_PATH = /\/fiscal\/settings\/[^/]+\/ibpt\/import$/;
 
 /** (ADR-0067) O contrato em PDF: o corpo é o arquivo, com o nome no cabeçalho. */
 const CONTRACT_FILE_PATH = "/api/v1/company-contract-imports/files";
+/** (ADR-0071) O boleto na conferência: o corpo é o arquivo, com o nome no cabeçalho. */
+const BOLETO_FILE_PATH = /\/finance\/boleto-drafts\/[^/]+\/files$/;
 
 async function readNamedFile(req: IncomingMessage): Promise<File> {
   const { bytes, type } = await readRaw(req);

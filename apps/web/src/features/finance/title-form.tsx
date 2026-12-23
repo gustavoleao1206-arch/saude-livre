@@ -28,6 +28,7 @@ import { withholdingDefaults, WithholdingFields, withholdingFieldsSchema } from 
 import { CompetenceField } from "./title-competence";
 import { DocumentWarnings } from "./document-reader";
 import { ParcelFields, parcelDefaults, parcelFieldsSchema } from "./documents/parcels";
+import { DuplicateNotice, useDuplicateCheck } from "./boletos/duplicate";
 
 export function useFinanceOptions() {
   const { finance, companies, session, can } = useCommerce();
@@ -118,6 +119,7 @@ export function TitleForm({
   onValues,
   onDone,
   onConflict = () => {},
+  onUseExisting,
 }: {
   direction: C.FinanceTitleDirection;
   options: FinanceOptions;
@@ -130,11 +132,14 @@ export function TitleForm({
   onValues?: (changed: FieldValues) => void;
   onDone: (titles: readonly C.FinanceTitleListItem[]) => void;
   onConflict?: () => void;
+  /** A compra já tem conta: leva o documento para ela em vez de lançar outra. */
+  onUseExisting?: (titleId: string) => void;
 }) {
   const { finance, session, unitId, timezone, canAt } = useCommerce();
   const [registeringSupplier, setRegisteringSupplier] = useState(false);
   const [values, setValues] = useState<FieldValues>();
   const [savedSupplier, setSavedSupplier] = useState<C.Supplier>();
+  const duplicate = useDuplicateCheck();
   const step = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (values) {
@@ -246,10 +251,16 @@ export function TitleForm({
               onConflict,
             );
             onDone([updated]);
-          } else onDone((await finance.createTitle(C.FinanceTitleCreateRequestSchema.parse(v))).items);
+          } else {
+            const created = await duplicate.guard((acknowledgeDuplicate) =>
+              finance.createTitle({ ...C.FinanceTitleCreateRequestSchema.parse(v), acknowledgeDuplicate }),
+            );
+            onDone(created.items);
+          }
         }}
       >
         {onValues && <ChangedValues onValues={onValues} />}
+        <DuplicateNotice check={duplicate} onUse={onUseExisting} />
         {savedSupplier && (
           <p role="status" className="text-sm text-success">
             Fornecedor cadastrado.

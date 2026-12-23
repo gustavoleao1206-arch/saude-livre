@@ -172,12 +172,15 @@ export function ReadingFailure({
   onRetry,
   onChange,
   onManual,
+  onBoleto,
 }: {
   reason: string;
   /** Sem o arquivo (recusado antes de enviar), não há o que tentar de novo. */
   onRetry?: () => void;
   onChange: () => void;
   onManual: () => void;
+  /** O papel é um boleto: a pessoa preenche ao lado dele e escolhe a nota. */
+  onBoleto?: () => void;
 }) {
   return (
     <div className="space-y-4 rounded-xl border p-6">
@@ -187,6 +190,11 @@ export function ReadingFailure({
       </p>
       <div className="flex flex-wrap gap-2">
         {onRetry && <Button onClick={onRetry}>Tentar novamente</Button>}
+        {onBoleto && (
+          <Button variant="outline" onClick={onBoleto}>
+            É um boleto: conferir e vincular
+          </Button>
+        )}
         <Button variant={onRetry ? "outline" : "default"} onClick={onChange}>
           Trocar arquivo
         </Button>

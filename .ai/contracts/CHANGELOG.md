@@ -1,5 +1,42 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.94.0 — 2026-12-23 (boletos vinculados à nota em Contas a pagar)
+
+ADR-0071, T-0108, pedido do proprietário de 23/12/2026. Migração `20261226090000_m06_boletos_vinculados`: quatro tabelas, duas funções e
+duas travas atualizadas. Nenhuma linha existente muda. A 0.93.0 é do recebimento de vacinas (T-0107).
+
+### Novo (`boleto-linking.ts` e `boleto-plan.ts`)
+- **A conferência guardada:** `BoletoDraft`, com os arquivos, os boletos e a prévia calculada (`groups`, `unassigned`, `totals`).
+  `GET` e `POST /finance/boleto-drafts`, `GET` e `PUT /finance/boleto-drafts/:id`, `POST …/files` (o corpo é o arquivo),
+  `DELETE …/files/:fileId?version=`, `GET …/files/:fileId/file`, `POST …/discard` e `POST …/confirm`.
+- **A compra inteira:** `FinanceObligation` em `GET /finance/titles/:id/obligation`, por qualquer parcela: parcelas, boletos, histórico
+  e contas parecidas.
+- **Parcelar e corrigir:** `POST /finance/titles/:id/schedule`, `POST /finance/title-operations/:id/undo`, `POST /finance/boletos/:id/removal`
+  e `POST /finance/boletos/:id/replacement`.
+- **Busca manual:** `POST /finance/boleto-targets`. O número, o fornecedor e o CNPJ vão no corpo.
+- `planBoletoLinks` e `describeBoletoPlan`: as regras da prévia, as mesmas na API e na API fictícia do site. A soma e as linhas saem do
+  mesmo cálculo, e `planKey` muda quando uma conta muda.
+- `BoletoDraftRow.rejectedIds`: as contas que a pessoa recusou para o boleto ("Não é esta nota"), até 20. Não voltam como prova nem como
+  sugestão; a escolha explícita (`targetId`) continua valendo.
+- `FinanceBoletoReplacementRequest.dueConfirmed` (padrão `false`): o vencimento informado é diferente do que está no código e foi
+  conferido no papel. Sem ele, 400 em `dueOn`.
+- Problemas novos: `finance.possible_duplicate` (com `existingId`), `finance.preview_changed`, `finance.boleto_pending`,
+  `finance.boleto_draft_closed`, `finance.boleto_draft_limit`, `finance.schedule_total`, `finance.schedule_locked`,
+  `finance.boleto_paid`, `finance.operation_undone` e `finance.operation_not_last`.
+
+### Mudou, sem quebrar
+- `FinanceTitleCreateRequest.acknowledgeDuplicate` (padrão `false`): "é outra compra". Sem ele, a despesa com o mesmo fornecedor e número de
+  uma conta existente volta 409 `finance.possible_duplicate`.
+- `FinanceTitleSummary.accounts`: quantas compras diferentes há em aberto. `open.count` continua contando parcelas.
+- `POST /finance/titles/link-document` divide também a conta "em aberto", pela mesma função da conferência.
+- `PATCH /finance/titles/:id` e `link-document`: mudar ou apagar o código da conta aprovada que tem boleto pede `finance.approve` (403).
+  Mudar o valor da conta "a conferir" encerra o boleto dela.
+- O número do documento é comparado inteiro, com o que vem depois da barra ("2026/11" não é "2026/12").
+- Auditoria: ações dos boletos, com contagens e ids, nunca o código.
+
+### Atenção
+- Todo `POST` que grava pede `Idempotency-Key`, inclusive o do arquivo. A busca de contas não pede.
+
 ## 0.93.0 — 2026-12-23 (recebimento de vacinas: identificação explicada, conferência e recusa por item)
 
 ADR-0070, T-0107. Migração `20261225090000_estoque_recebimento_por_item`, só de acréscimo (colunas vazias em `vaccine_products`,

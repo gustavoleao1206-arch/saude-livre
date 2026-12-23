@@ -788,6 +788,8 @@ export class BankReconciliationService {
           amount,
           accountId: account.id,
           settledOn: on,
+          // A linha do extrato já prova que o dinheiro saiu: a tarifa que se repete não é duplicidade.
+          acknowledgeDuplicate: true,
         }),
       );
       const settled = await tx.financeSettlement.findFirstOrThrow({

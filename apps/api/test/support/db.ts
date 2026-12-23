@@ -122,6 +122,11 @@ export const TENANT_TABLES = [
   'card_acquirers',
   'card_fee_rules',
   'finance_title_attachments',
+  // ADR-0071: os boletos vinculados à nota.
+  'finance_boletos',
+  'finance_title_operations',
+  'finance_boleto_draft_files',
+  'finance_boleto_drafts',
   'finance_titles',
   // M05 (Etapa 4b)
   'client_companies',

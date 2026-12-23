@@ -8,6 +8,9 @@ import { z } from "zod";
 import * as C from "@sl/contracts";
 import { TitleAttachments } from "./documents/attachments";
 import { DocumentTitleFlow } from "./documents/flow";
+import { DuplicateNotice, useDuplicateCheck } from "./boletos/duplicate";
+import { ObligationSection, OpenBoletoDrafts, useObligationSection } from "./boletos/obligation";
+import { useBoletoLinking } from "./boletos/rollout";
 import { CounterpartyFields, ExpectedAccount, TitleForm, useFinanceOptions, type FinanceOptions } from "./title-form";
 import { missingDue, PaymentOnlyForm, paymentOnly } from "./title-payment";
 import { withholdingText } from "./withholdings";
@@ -102,6 +105,8 @@ function Titles({
     setQuery((q) => ({ ...q, [key]: typeof value === "boolean" ? (value ? "true" : undefined) : value || undefined }));
   };
   const selection = useMemo(() => list.items.filter((t) => selected.includes(t.id)), [list.items, selected]);
+  const linking = useBoletoLinking(session.activeUnitId);
+  const [closed, setClosed] = useState(0);
   return (
     <>
       <Result focusKey={result}>{result}</Result>
@@ -115,6 +120,7 @@ function Titles({
                 <DocumentTitleFlow
                   key={session.activeUnitId}
                   options={options.data}
+                  onClosed={() => setClosed((n) => n + 1)}
                   onDone={(message) => {
                     list.reload();
                     options.reload();
@@ -131,6 +137,14 @@ function Titles({
             </>
           )}
         </div>
+        {linking && direction === "payable" && canAt(session.activeUnitId, "finance.write") && (
+          <OpenBoletoDrafts
+            unitId={session.activeUnitId!}
+            options={options.data}
+            refreshKey={closed}
+            onChange={list.reload}
+          />
+        )}
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Filter
             label="Situação do título"
@@ -489,7 +503,8 @@ function TitleDetail({ id }: { id: string }) {
   const tasksOf = useTitleTasks();
   const [action, setAction] = useState<TitleTask | null>(null),
     [result, setResult] = useState(""),
-    [batch, setBatch] = useState<C.SettlementBatch | null>(null);
+    [batch, setBatch] = useState<C.SettlementBatch | null>(null),
+    [files, setFiles] = useState(0);
   const t = state.data;
   const reload = () => {
     setAction(null);
@@ -558,8 +573,22 @@ function TitleDetail({ id }: { id: string }) {
               </Link>
             )}
           </Section>
+          <TitleObligation
+            title={t}
+            options={options.data}
+            onChange={() => {
+              state.reload();
+              // O boleto vinculado guarda o arquivo na conta: a lista de documentos recarrega.
+              setFiles((n) => n + 1);
+            }}
+          />
           {t.direction === "payable" && (
-            <TitleAttachments key={t.id} title={t} options={options.data} onChange={state.reload} />
+            <TitleAttachments
+              key={`${t.id}:${String(files)}`}
+              title={t}
+              options={options.data}
+              onChange={state.reload}
+            />
           )}
           <div id="baixas">
             <TitleSettlements title={t} onChange={done} />
@@ -588,6 +617,10 @@ function TitleDetail({ id }: { id: string }) {
       )}
     </>
   );
+}
+/** (ADR-0071) As parcelas e os boletos da compra, nas unidades com a chave ligada. */
+export function TitleObligation(props: { title: C.FinanceTitle; options?: FinanceOptions; onChange: () => void }) {
+  return useObligationSection(props.title) ? <ObligationSection {...props} /> : null;
 }
 export type TitleTask =
   "postReview" | "review" | "approve" | "notReceived" | "settle" | "key" | "writeOff" | "charges" | "late";
@@ -1074,6 +1107,7 @@ export function SettledTitleForm({
 }) {
   const { finance, session, unitId, canAt } = useCommerce();
   const received = direction === "receivable";
+  const duplicate = useDuplicateCheck();
   return (
     <CommerceForm
       schema={z
@@ -1106,10 +1140,13 @@ export function SettledTitleForm({
       }}
       label={received ? "Registrar receita recebida" : "Registrar despesa já paga"}
       onSave={async (v) => {
-        await finance[received ? "createReceivedTitle" : "createPaidTitle"](v);
+        await duplicate.guard((acknowledgeDuplicate) =>
+          finance[received ? "createReceivedTitle" : "createPaidTitle"]({ ...v, acknowledgeDuplicate }),
+        );
         onDone();
       }}
     >
+      <DuplicateNotice check={duplicate} />
       <Notice>
         {received
           ? "Lança o título e a baixa juntos, para o dinheiro que já entrou."

@@ -801,6 +801,7 @@ const CASES: readonly Case[] = [
       withholdings: [],
       issuedOn: null,
       parcels: [],
+      acknowledgeDuplicate: false,
     },
   },
   {
@@ -918,6 +919,7 @@ const CASES: readonly Case[] = [
       amount: "80.00",
       accountId: ID2,
       settledOn: "2026-11-27",
+      acknowledgeDuplicate: false,
     },
   },
   {
@@ -946,6 +948,7 @@ const CASES: readonly Case[] = [
       amount: "80.00",
       accountId: ID2,
       settledOn: "2026-11-27",
+      acknowledgeDuplicate: false,
     },
   },
   {
