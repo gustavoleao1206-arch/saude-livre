@@ -35,6 +35,8 @@ const tokensOf = (text: string): string[] => [
   ...new Set(
     plain(text)
       .replace(/\b\d{1,2}\s*(?:a|o)?\s*doses?\b/g, ' ')
+      // "Contra a febre amarela": aqui o "a" é artigo. Sozinho ele fica, por causa da hepatite A.
+      .replace(/\bcontra\s+[ao]s?\b/g, ' ')
       .split(' ')
       .filter((w) => w !== '' && !NOISE.has(w)),
   ),
@@ -96,7 +98,15 @@ export function matchItem(
       ? answer(item!, [], null)
       : answer(item!, [item!, ...variants], 'Há mais de uma apresentação no catálogo. Confirme qual é.');
   }
-  if (exact.length > 1) return answer(null, exact, 'Há mais de um item com este nome no catálogo. Escolha qual é.');
+  if (exact.length > 1) {
+    // O nome escrito por inteiro já vem sugerido ("Hepatite B" e "Pacote Hepatite B"), mas a pessoa ainda confirma.
+    const literal = exact.filter((i) => [i.name, ...i.aliases].some((n) => plain(n) === plain(row.description)));
+    return answer(
+      literal.length === 1 ? literal[0]! : null,
+      exact,
+      'Há mais de um item com este nome no catálogo. Escolha qual é.',
+    );
+  }
   const near = close(pool, wanted, names);
   return answer(
     null,

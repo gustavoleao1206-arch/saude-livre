@@ -25,6 +25,9 @@ export interface DraftView {
   changedElsewhere: boolean;
 }
 
+/** Um não definitivo do servidor, e não uma queda, uma sessão vencida ou um limite de tentativas. */
+const refusedForGood = (error: unknown) => error instanceof ProblemError && [400, 404, 409, 422].includes(error.status);
+
 const LATER = 1200;
 export const READING_POLL = 1500;
 
@@ -162,6 +165,22 @@ export class ImportDraft {
         this.set({ refused: { ...this.view.refused, ...Object.fromEntries(bad) } });
         return this.waiting ? this.save(retried) : true;
       }
+      if (error instanceof ProblemError && error.code === "contract_import.closed") return this.finished(error);
+      // A escolha que o servidor recusou sai da fila: tentar de novo daria no mesmo e seguraria as próximas.
+      if (patch && refusedForGood(error)) this.patches.shift();
+      this.set({ error });
+      return false;
+    }
+  }
+
+  /** Outra pessoa confirmou ou descartou: não há mais o que gravar, e a tela mostra o que aconteceu. */
+  private async finished(error: unknown): Promise<boolean> {
+    try {
+      const fresh = await this.api.contractImport(this.view.data.id);
+      this.patches = [];
+      this.set({ data: fresh, fields: {}, prices: {}, refused: {} });
+      return true;
+    } catch {
       this.set({ error });
       return false;
     }

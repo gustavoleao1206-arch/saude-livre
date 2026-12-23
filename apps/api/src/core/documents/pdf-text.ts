@@ -50,6 +50,8 @@ export type PdfTextResult =
   | { readonly ok: true; readonly texts: string[]; readonly pages: number | null }
   | { readonly ok: false; readonly reason: PdfTextFailure };
 
+/** `N G obj`. Os limites evitam que uma sequência enorme de algarismos dentro de um stream custe o quadrado do tamanho. */
+const OBJECT_HEAD = /(\d{1,10})\s+(\d{1,5})\s+obj\b/g;
 /** Maior dicionário ou objeto lido como texto (o resto é cortado). */
 const MAX_OBJECT_CHARS = 64 * 1024;
 /** CMaps que viram textos candidatos (os demais ainda servem pela fonte). */
@@ -227,7 +229,7 @@ function findStreams(raw: string, maxStreams: number): RawStream[] {
   const headEnds: number[] = [];
   const headNums: number[] = [];
   const headGens: number[] = [];
-  for (const m of raw.matchAll(/(\d+)\s+(\d+)\s+obj\b/g)) {
+  for (const m of raw.matchAll(OBJECT_HEAD)) {
     headEnds.push(m.index + m[0].length);
     headNums.push(Number(m[1]));
     headGens.push(Number(m[2]));
@@ -314,7 +316,7 @@ function decryptorOf(trailer: string, objects: ReadonlyMap<number, string>): Str
 /** O texto (sem o stream) de cada objeto `N G obj`; a última definição vence (atualização incremental). */
 function indexObjects(outside: string): Map<number, string> {
   const objects = new Map<number, string>();
-  const heads = [...outside.matchAll(/(\d+)\s+\d+\s+obj\b/g)];
+  const heads = [...outside.matchAll(OBJECT_HEAD)];
   heads.forEach((m, k) => {
     const start = m.index + m[0].length;
     const body = outside.slice(start, Math.min(heads[k + 1]?.index ?? outside.length, start + MAX_OBJECT_CHARS));

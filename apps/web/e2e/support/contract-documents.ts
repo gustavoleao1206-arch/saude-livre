@@ -43,7 +43,7 @@ export interface Placed {
 export type PdfPage = readonly Placed[] | { readonly jpeg: Buffer; readonly width: number; readonly height: number };
 
 /** O PDF com cada texto no lugar; uma página pode ser só a imagem (escaneada). */
-export function contractPdf(pages: readonly PdfPage[]): Buffer {
+export function contractPdf(pages: readonly PdfPage[], padding = 0): Buffer {
   const objects: Buffer[] = [];
   const add = (body: string | Buffer): number =>
     objects.push(Buffer.isBuffer(body) ? body : Buffer.from(body, "latin1"));
@@ -82,6 +82,8 @@ export function contractPdf(pages: readonly PdfPage[]): Buffer {
       `<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 3 0 R >>${xobject} >> /Contents ${String(stream)} 0 R >>`,
     );
   });
+  // Um objeto que ninguém usa, só para o arquivo ter o tamanho de um contrato escaneado grande.
+  if (padding) add(`<< /Length ${String(padding)} >>\nstream\n${"0".repeat(padding)}\nendstream`);
   // O tamanho da folha vem da árvore, como em muitos PDFs.
   objects[1] = Buffer.from(
     `<< /Type /Pages /MediaBox [0 0 595 842] /Kids [${kids.map((k) => `${String(k)} 0 R`).join(" ")}] /Count ${String(kids.length)} >>`,
@@ -182,7 +184,8 @@ export function contractPages(blocks: readonly Block[], header = "Instrumento pa
   ]);
 }
 
-export const digitalContract = (blocks: readonly Block[]): Buffer => contractPdf(contractPages(blocks));
+export const digitalContract = (blocks: readonly Block[], padding = 0): Buffer =>
+  contractPdf(contractPages(blocks), padding);
 
 // ---------------------------------------------------------------- os contratos
 
@@ -198,29 +201,34 @@ export interface AgreementOptions {
   readonly signedOn?: string;
   /** Descrição e preço, como na tabela do contrato. */
   readonly prices: readonly (readonly [string, string])[];
+  /** Bytes a mais no arquivo, para testar o envio de um PDF grande. */
+  readonly padding?: number;
 }
 /** Convênio pago pela pessoa no caixa, com a tabela de preços no Anexo I. */
 export function agreementContract(o: AgreementOptions): Buffer {
-  return digitalContract([
-    { title: `CONTRATO DE CONVÊNIO DE VACINAÇÃO Nº ${o.number}` },
-    `CONTRATADA: ${o.clinic.name}, pessoa jurídica de direito privado, inscrita no CNPJ sob o nº ${formatted(o.clinic.cnpj)}, com sede na Rua das Flores, nº 10, Bairro Serraria, Maceió/AL, neste ato representada por sua Sócia-Administradora, Sra. Joana Modelo de Souza.`,
-    `CONTRATANTE: ${o.client.name}, pessoa jurídica de direito privado, inscrita no CNPJ sob o nº ${formatted(o.client.cnpj)}, com sede na Avenida das Indústrias, nº 1500, Bairro Distrito Industrial, Maceió/AL, CEP 57082-000, e-mail contato@convenio.exemplo, neste ato representada por seu Diretor, Sr. Carlos Exemplo da Silva.`,
-    { title: "CLÁUSULA PRIMEIRA – DO OBJETO" },
-    "1.1. O presente contrato tem por objeto a prestação de serviços de vacinação aos colaboradores da CONTRATANTE, com os preços do Anexo I.",
-    "1.2. São beneficiários os colaboradores da CONTRATANTE e seus dependentes diretos, mediante apresentação do crachá funcional e de documento com foto.",
-    { title: "CLÁUSULA SEGUNDA – DA VIGÊNCIA" },
-    `2.1. O presente contrato vigorará de ${o.starts} a ${o.ends}.`,
-    "2.2. A renovação não é automática e depende de termo aditivo, assinado com antecedência mínima de 30 (trinta) dias corridos do término da vigência, acompanhado de nova tabela de preços.",
-    { title: "CLÁUSULA TERCEIRA – DO PREÇO E DO PAGAMENTO" },
-    "3.1. O pagamento será feito diretamente pelo beneficiário à CONTRATADA, no ato do atendimento, em até 3 (três) parcelas no cartão de crédito.",
-    "3.2. O recebimento de todas as unidades será centralizado na matriz da CONTRATADA.",
-    { title: "CLÁUSULA QUARTA – DA RESCISÃO" },
-    "4.1. Qualquer das partes poderá rescindir este contrato mediante aviso prévio de 60 (sessenta) dias, por escrito.",
-    "E, por estarem de acordo, as partes assinam o presente instrumento.",
-    ...(o.signedOn ? [`Maceió/AL, ${o.signedOn}.`] : []),
-    { title: "ANEXO I – TABELA DE PREÇOS" },
-    { table: { columns: [60, 420], header: ["Vacina", "Preço do convênio"], rows: o.prices } },
-  ]);
+  return digitalContract(
+    [
+      { title: `CONTRATO DE CONVÊNIO DE VACINAÇÃO Nº ${o.number}` },
+      `CONTRATADA: ${o.clinic.name}, pessoa jurídica de direito privado, inscrita no CNPJ sob o nº ${formatted(o.clinic.cnpj)}, com sede na Rua das Flores, nº 10, Bairro Serraria, Maceió/AL, neste ato representada por sua Sócia-Administradora, Sra. Joana Modelo de Souza.`,
+      `CONTRATANTE: ${o.client.name}, pessoa jurídica de direito privado, inscrita no CNPJ sob o nº ${formatted(o.client.cnpj)}, com sede na Avenida das Indústrias, nº 1500, Bairro Distrito Industrial, Maceió/AL, CEP 57082-000, e-mail contato@convenio.exemplo, neste ato representada por seu Diretor, Sr. Carlos Exemplo da Silva.`,
+      { title: "CLÁUSULA PRIMEIRA – DO OBJETO" },
+      "1.1. O presente contrato tem por objeto a prestação de serviços de vacinação aos colaboradores da CONTRATANTE, com os preços do Anexo I.",
+      "1.2. São beneficiários os colaboradores da CONTRATANTE e seus dependentes diretos, mediante apresentação do crachá funcional e de documento com foto.",
+      { title: "CLÁUSULA SEGUNDA – DA VIGÊNCIA" },
+      `2.1. O presente contrato vigorará de ${o.starts} a ${o.ends}.`,
+      "2.2. A renovação não é automática e depende de termo aditivo, assinado com antecedência mínima de 30 (trinta) dias corridos do término da vigência, acompanhado de nova tabela de preços.",
+      { title: "CLÁUSULA TERCEIRA – DO PREÇO E DO PAGAMENTO" },
+      "3.1. O pagamento será feito diretamente pelo beneficiário à CONTRATADA, no ato do atendimento, em até 3 (três) parcelas no cartão de crédito.",
+      "3.2. O recebimento de todas as unidades será centralizado na matriz da CONTRATADA.",
+      { title: "CLÁUSULA QUARTA – DA RESCISÃO" },
+      "4.1. Qualquer das partes poderá rescindir este contrato mediante aviso prévio de 60 (sessenta) dias, por escrito.",
+      "E, por estarem de acordo, as partes assinam o presente instrumento.",
+      ...(o.signedOn ? [`Maceió/AL, ${o.signedOn}.`] : []),
+      { title: "ANEXO I – TABELA DE PREÇOS" },
+      { table: { columns: [60, 420], header: ["Vacina", "Preço do convênio"], rows: o.prices } },
+    ],
+    o.padding,
+  );
 }
 
 export interface AmendmentOptions extends Pick<AgreementOptions, "client" | "clinic" | "number" | "prices"> {
