@@ -39,6 +39,14 @@ RUN pnpm --filter @sl/contracts build \
 FROM base AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
+# (ADR-0064) Reconhecimento de texto das fotos e dos PDFs escaneados, no próprio servidor. Desligado: só com
+# INSTALL_OCR=true na montagem o programa entra na imagem, e só com DOCUMENT_OCR=tesseract a API o usa.
+ARG INSTALL_OCR=false
+RUN if [ "$INSTALL_OCR" = "true" ]; then \
+      apt-get update \
+      && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-por \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi
 # Monorepo compilado COM as devDependencies: o main.ts importa dotenv, e as migrações e o
 # seed usam prisma e tsx. O código pertence ao root (somente leitura para os processos).
 COPY --from=build /app /app

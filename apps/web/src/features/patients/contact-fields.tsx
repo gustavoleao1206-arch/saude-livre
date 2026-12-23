@@ -4,6 +4,7 @@ import { useEffect, useId, useImperativeHandle, useState, type Ref } from "react
 import { useController, useFormContext } from "react-hook-form";
 import * as C from "@sl/contracts";
 import { FormField } from "@/components/ds/form-field";
+import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 
@@ -51,10 +52,18 @@ export function serializePhones({ telephone, whatsapp }: ContactValues) {
 export function ContactFields({
   prefix = "",
   isMinor,
+  legend = "Contatos",
+  help,
+  copy = false,
   ref,
 }: {
   prefix?: string;
   isMinor: boolean;
+  /** (ADR-0065) De quem é o contato, na ficha nova. */
+  legend?: string;
+  help?: string;
+  /** (ADR-0065) Oferece "Usar este telefone no WhatsApp". */
+  copy?: boolean;
   ref?: Ref<ContactFieldsHandle>;
 }) {
   const form = useFormContext();
@@ -96,9 +105,10 @@ export function ContactFields({
 
   return (
     <fieldset className="min-w-0 space-y-3" aria-describedby={`${id}-contacts-help`}>
-      <legend className="font-semibold">Contatos</legend>
+      <legend className="font-semibold">{legend}</legend>
       <p id={`${id}-contacts-help`} className="text-sm text-muted-foreground">
-        {isMinor ? "O menor utiliza os telefones dos responsáveis." : "Informe ao menos o telefone ou o WhatsApp."}
+        {help ??
+          (isMinor ? "O menor utiliza os telefones dos responsáveis." : "Informe ao menos o telefone ou o WhatsApp.")}
       </p>
       <div className="grid min-w-0 gap-4 sm:grid-cols-2">
         {(["telephone", "whatsapp"] as const).map((key) => {
@@ -120,6 +130,16 @@ export function ContactFields({
               />
               <FieldDescription id={`${inputId}-help`}>Com DDD, ou internacional com +</FieldDescription>
               {error && <FieldError id={`${inputId}-error`}>{error.message}</FieldError>}
+              {copy && key === "telephone" && view.telephone && view.telephone !== view.whatsapp && (
+                <Button
+                  type="button"
+                  variant="link"
+                  className="h-auto min-h-11 justify-start whitespace-normal px-0 text-left sm:min-h-8"
+                  onClick={() => change("whatsapp", view.telephone)}
+                >
+                  Usar este telefone no WhatsApp
+                </Button>
+              )}
             </Field>
           );
         })}

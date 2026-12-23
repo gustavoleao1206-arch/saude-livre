@@ -49,6 +49,7 @@ import { FiscalModule } from './modules/fiscal/fiscal.module.js';
 import { OfficialRecordsModule } from './modules/official-records/official-records.module.js';
 import { CrmModule } from './modules/crm/crm.module.js';
 import { PackagesModule } from './modules/packages/packages.module.js';
+import { PackageTermsModule } from './modules/package-terms/package-terms.module.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
 import { CalendarFeedsModule } from './modules/calendar-feeds/calendar-feeds.module.js';
 import { AppointmentsModule } from './modules/appointments/appointments.module.js';
@@ -110,6 +111,7 @@ import { PurchaseSuggestionsModule } from './modules/purchase-suggestions/purcha
     OfficialRecordsModule,
     CrmModule,
     PackagesModule,
+    PackageTermsModule,
     ReportsModule,
     MessagingModule,
     AppointmentsModule,

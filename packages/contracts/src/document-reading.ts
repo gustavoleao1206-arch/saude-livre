@@ -52,6 +52,13 @@ export const PaymentCodeInputSchema = z
     return result.ok ? result.digitableLine : value;
   });
 
+/**
+ * (0.85.0, ADR-0064) De onde veio o texto da leitura grátis: `text` (o texto do próprio PDF), `ocr` (o reconhecimento da
+ * foto ou da página escaneada), `mixed` (os dois) ou `none` (nenhum texto).
+ */
+export const DOCUMENT_READING_METHODS = ['text', 'ocr', 'mixed', 'none'] as const;
+export type DocumentReadingMethod = (typeof DOCUMENT_READING_METHODS)[number];
+
 /** De onde veio o rascunho: `local` (grátis: código, chave ou XML) ou `ai` (a leitura paga). */
 export const DOCUMENT_READING_SOURCES = ['local', 'ai'] as const;
 export const DocumentReadingSourceSchema = z.enum(DOCUMENT_READING_SOURCES);
@@ -89,6 +96,19 @@ export const DOCUMENT_READING_WARNINGS = [
   'several_installments',
   'nothing_found',
   'pdf_unreadable',
+  // 0.85.0 (ADR-0064): o motivo da falha, as páginas, os vários boletos e de quem é a conta.
+  'pdf_password',
+  'file_damaged',
+  'pdf_without_text',
+  'ocr_disabled',
+  'ocr_unavailable',
+  'illegible',
+  'pages_not_read',
+  'several_payment_codes',
+  'several_suppliers',
+  'parcels_total_differs',
+  'payer_other_unit',
+  'payer_not_ours',
   // 0.41.0: a leitura da DANFE no recebimento de estoque.
   'not_an_invoice',
   'nfe_key_missing',
@@ -108,9 +128,23 @@ export const DOCUMENT_READING_WARNING_LABELS: Record<DocumentReadingWarning, str
   amount_from_code: 'O valor lido era diferente do código de pagamento: vale o do código.',
   due_date_from_code: 'O vencimento lido era diferente do código de pagamento: vale o do código.',
   supplier_not_registered: 'O fornecedor do documento ainda não está cadastrado.',
-  several_installments: 'A nota tem mais de uma parcela: o rascunho traz a primeira.',
+  several_installments: 'A nota tem mais de uma parcela. Confira o vencimento e o valor de cada uma.',
   nothing_found: 'Não foi possível ler os dados deste documento. Preencha à mão.',
   pdf_unreadable: 'O PDF está protegido ou danificado.',
+  pdf_password: 'Este PDF pede senha para abrir. Salve uma cópia sem senha ou envie uma foto do documento.',
+  file_damaged: 'O arquivo está danificado e não abriu. Baixe de novo ou envie uma foto do documento.',
+  pdf_without_text:
+    'O PDF abriu, mas não tem texto nem imagem que dê para ler. Pode estar incompleto: baixe de novo ou envie uma foto.',
+  ocr_disabled: 'A leitura de fotos e de páginas escaneadas não está ligada neste servidor. Preencha o que faltou.',
+  ocr_unavailable: 'A leitura da imagem não respondeu agora. Tente de novo ou preencha o que faltou.',
+  illegible: 'A imagem não ficou legível. Tire outra foto, de perto, com luz e sem sombra.',
+  pages_not_read: 'Algumas páginas não foram lidas. Confira se falta alguma parcela.',
+  several_payment_codes: 'O arquivo tem mais de um boleto. Confira o vencimento e o valor de cada um.',
+  several_suppliers:
+    'O arquivo tem contas de mais de um fornecedor. Só a primeira foi lida: envie as outras separadas.',
+  parcels_total_differs: 'A soma das parcelas é diferente do total da nota. Confira antes de salvar.',
+  payer_other_unit: 'O documento está no CNPJ de outra unidade da rede. Confira a unidade desta conta.',
+  payer_not_ours: 'O CNPJ de quem paga, no documento, não é de nenhuma unidade da rede.',
   not_an_invoice: 'Este documento não parece uma nota fiscal (DANFE). Confira o arquivo.',
   nfe_key_missing: 'A chave de acesso não foi lida: digite os 44 números que ficam perto do código de barras.',
   nfe_fields_from_key: 'O número, a série ou o emitente lidos eram diferentes da chave de acesso: vale o da chave.',
@@ -127,6 +161,9 @@ export const FINANCE_DRAFT_FIELDS = [
   'amount',
   'paymentCode',
   'categoryId',
+  // 0.85.0
+  'issuedOn',
+  'series',
 ] as const;
 export type FinanceDraftField = (typeof FINANCE_DRAFT_FIELDS)[number];
 
@@ -136,6 +173,15 @@ export const DocumentReadingInfoSchema = z.object({
   warnings: z.array(DocumentReadingWarningSchema),
 });
 export type DocumentReadingInfo = z.infer<typeof DocumentReadingInfoSchema>;
+
+/** (0.85.0) Uma parcela lida: o que não estava no documento vem nulo. */
+export const FinanceDocumentParcelSchema = z.object({
+  dueOn: IsoDateSchema.nullable(),
+  amount: MoneyValueSchema.nullable(),
+  /** Linha digitável conferida, só números. */
+  paymentCode: z.string().nullable(),
+});
+export type FinanceDocumentParcel = z.infer<typeof FinanceDocumentParcelSchema>;
 
 /**
  * `POST /finance/titles/read-document` (`finance.write` na unidade; corpo = o arquivo cru, `Content-Type` de
@@ -159,16 +205,47 @@ export const FinanceTitleDocumentDraftSchema = z
         name: z.string().nullable(),
         /** 14 dígitos. */
         cnpj: z.string().nullable(),
+        /** (0.85.0) Quando quem recebe é uma pessoa: só mascarado, para conferir. */
+        cpfMasked: z.string().nullable(),
       })
       .nullable(),
+    /** (0.85.0) Sem o CNPJ no cadastro: os fornecedores ativos de nome parecido, para a pessoa escolher. */
+    supplierSuggestions: z.array(z.object({ id: UuidSchema, name: z.string(), cnpj: z.string() })).max(5),
     documentNumber: z.string().nullable(),
+    /** (0.85.0) Série da nota. */
+    series: z.string().nullable(),
     description: z.string().nullable(),
+    /** (0.85.0) Emissão impressa (nunca a do processamento do boleto). */
+    issuedOn: IsoDateSchema.nullable(),
     dueOn: IsoDateSchema.nullable(),
+    /** O que se paga; com mais de uma parcela, a soma delas. */
     amount: MoneyValueSchema.nullable(),
+    /** (0.85.0) O total da nota, quando está impresso: pode ser diferente do valor a pagar. */
+    documentTotal: MoneyValueSchema.nullable(),
     paymentCode: z.string().nullable(),
     categoryId: UuidSchema.nullable(),
     /** Parcelas da nota (duplicatas), quando há mais de uma. */
     installments: z.number().int().min(1).nullable(),
+    /** (0.85.0) Os boletos ou as duplicatas, quando há mais de um: cada um com o vencimento, o valor e o código. */
+    parcels: z.array(FinanceDocumentParcelSchema).max(60),
+    /** (0.85.0) Campos lidos com dúvida: a tela pede a conferência. */
+    uncertain: z.array(z.enum(FINANCE_DRAFT_FIELDS)),
+    /** (0.85.0) O que está impresso e é diferente do código de pagamento (vale o do código). */
+    conflicts: z.array(z.object({ field: z.enum(['dueOn', 'amount']), printed: z.string() })),
+    /** (0.85.0) Quem paga, no documento: o CNPJ da unidade ativa, o de outra unidade da rede ou nenhum dos dois. */
+    payer: z
+      .object({
+        cnpj: z.string().nullable(),
+        name: z.string().nullable(),
+        owner: z.enum(['active_unit', 'other_unit', 'other']),
+        /** A unidade da rede com esse CNPJ, quando a pessoa a alcança. */
+        unitId: UuidSchema.nullable(),
+        unitName: z.string().nullable(),
+      })
+      .nullable(),
+    /** (0.85.0) As páginas do arquivo e as que tiveram o texto lido. */
+    pages: z.object({ total: z.number().int().min(0), read: z.number().int().min(0) }),
+    method: z.enum(DOCUMENT_READING_METHODS),
     recurringMatch: z
       .object({
         recurringPayableId: UuidSchema,
@@ -221,6 +298,8 @@ export type StockReceiptDocumentDraft = z.infer<typeof StockReceiptDocumentDraft
 export const DocumentReadingStatusSchema = z
   .object({
     aiEnabled: z.boolean(),
+    /** (0.85.0) O reconhecimento de texto em fotos e páginas escaneadas está ligado neste servidor. */
+    ocrEnabled: z.boolean(),
     monthlyLimit: z.number().int().min(0),
     usedThisMonth: z.number().int().min(0),
     /** Custo estimado do mês, em dólares (`"1.23"`), para o administrador. */

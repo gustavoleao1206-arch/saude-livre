@@ -5,7 +5,9 @@ import { Barcode, Boxes, CirclePlus, Search, Trash2 } from "lucide-react";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ContractParties, type OpenRecord } from "@/features/packages/contract/parties";
 import { PackageSalePreview } from "@/features/packages/sale-preview";
+import { usePatientRedesign } from "@/features/patients/redesign/rollout";
 import { formatMoney, useCommerce } from "./shared";
 import { PersonPicker } from "./quick-sale-people";
 import {
@@ -329,6 +331,9 @@ export function CartItem({
   duplicate,
   canApply,
   canIdentify,
+  payer,
+  setPayer,
+  openRecord,
 }: {
   row: Row;
   index: number;
@@ -344,7 +349,11 @@ export function CartItem({
   duplicate: boolean;
   canApply: boolean;
   canIdentify: boolean;
+  payer: Person | null;
+  setPayer: (person: Person) => void;
+  openRecord: OpenRecord;
 }) {
+  const contracting = usePatientRedesign();
   const [adjust, setAdjust] = useState(false);
   const price = prices.find((p) => itemKey(p) === itemKey(row));
   const linked = !!row.sourceAppointmentItemId;
@@ -488,6 +497,17 @@ export function CartItem({
                 : "Previsão de demanda. Escolha o horário na agenda após a confirmação."}
           </p>
         </>
+      )}
+      {contracting && row.itemKind === "package" && row.beneficiary && (
+        <ContractParties
+          key={row.beneficiary.personId}
+          beneficiary={row.beneficiary}
+          payer={payer}
+          onPayer={setPayer}
+          value={row.parties ?? null}
+          onChange={(parties) => change({ parties })}
+          openRecord={openRecord}
+        />
       )}
       {row.itemKind === "package" && (
         <details open>

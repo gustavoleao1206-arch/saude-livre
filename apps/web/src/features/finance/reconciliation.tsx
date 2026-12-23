@@ -1,26 +1,18 @@
 "use client";
-import Link from "next/link";
-import { useCallback, useId, useRef, useState, type ChangeEvent, type ReactNode } from "react";
-import { z } from "zod";
+import { useCallback, useId, useState, type ReactNode } from "react";
 import * as C from "@sl/contracts";
 import { EmptyState } from "@/components/ds/empty-state";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { SupplyForm } from "@/features/sales/form-errors";
-import { contractInput } from "@/features/sales/validation";
 import {
   brazilianMoneySchema,
   CommercePage,
-  Field,
   formatMoney,
   ListState,
   LoadState,
   Modal,
-  Notice,
   Result,
   Section,
-  Stamp,
-  SupplyBadge,
   SupplyError,
   useCommerce,
   useCursor,
@@ -30,14 +22,22 @@ import {
 import { ProblemError } from "@/lib/api/problem";
 import { formatDate } from "@/lib/format";
 import { CardReceivables, MissingDocuments } from "./reconciliation-reports";
+import { Difference, MovementLink, Reconciliation, signed, StatementList, StatementUpload } from "./bank-statement";
 import { ResolveDialog } from "./reconciliation-resolve";
 import { BankAmount, BankLineText, bankMoney, Disclosure, linkClass, plural, sumMoney } from "./reconciliation-shared";
-import { Filter, ResponsiveFinanceTable, unitToday } from "./shared";
+import { Filter, ResponsiveFinanceTable } from "./shared";
+import { FinanceSwitch } from "./workspace/frame";
+import { ReconciliationWorkspace } from "./workspace/reconciliation";
 
 /** Conciliação bancária e de cartões (ADR-0059): o que o banco mostra, o que o CRM registrou e o que falta de cada lado. */
 const TABS = { banco: "Banco", cartoes: "Cartões", documentos: "Documentos" } as const;
 
 export function ReconciliationPage({ tab, account }: { tab?: string; account?: string }) {
+  return (
+    <FinanceSwitch next={<ReconciliationWorkspace />} classic={<ClassicReconciliation tab={tab} account={account} />} />
+  );
+}
+function ClassicReconciliation({ tab, account }: { tab?: string; account?: string }) {
   const [current, setCurrent] = useState(tab !== undefined && tab in TABS ? tab : "banco");
   return (
     <CommercePage title="Conciliação bancária e cartões" finance permission="finance.read">
@@ -228,52 +228,6 @@ function Overview({
     </Section>
   );
 }
-const signed = (value: string) => (value.startsWith("-") ? bankMoney(value) : formatMoney(value));
-
-/** Banco menos CRM, parte por parte. */
-function Difference({ balance, openedOn }: { balance: C.BankBalanceCheck; openedOn: string | null }) {
-  const parts = (
-    [
-      ["Do banco, a conciliar", balance.pendingLines],
-      ["Do banco, ignorados", balance.ignoredLines],
-      ["Do CRM, ainda sem o banco", balance.missingInBank],
-      ["Conciliados com datas diferentes", balance.otherDates],
-      ["Sem explicação", balance.unexplained],
-    ] as const
-  ).filter(([, value]) => C.moneyToCents(value) !== 0n);
-  return (
-    <Disclosure title="De onde vem a diferença" open={C.moneyToCents(balance.unexplained) !== 0n}>
-      <dl className="divide-y">
-        {parts.map(([label, value]) => (
-          <div key={label} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2">
-            <dt className="text-muted-foreground">{label}</dt>
-            <dd className="tabular-nums">{bankMoney(value)}</dd>
-          </div>
-        ))}
-        <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2 font-semibold">
-          <dt>Banco menos CRM</dt>
-          <dd className="tabular-nums">{bankMoney(balance.difference)}</dd>
-        </div>
-      </dl>
-      {C.moneyToCents(balance.unexplained) !== 0n && (
-        <p className="pt-2 text-warning">
-          {openedOn ? (
-            `A parte sem explicação vem do saldo inicial da conta, que vale desde ${formatDate(openedOn)}, ou de dias sem extrato. Confira os dois.`
-          ) : (
-            <>
-              Esta conta não tem{" "}
-              <Link className={linkClass} href="/financeiro/saldo-inicial">
-                saldo inicial
-              </Link>{" "}
-              aprovado. O dinheiro que já estava nela aparece aqui.
-            </>
-          )}
-        </p>
-      )}
-    </Disclosure>
-  );
-}
-
 function Statements({ accountId }: { accountId: string }) {
   const [open, setOpen] = useState(false);
   return (
@@ -282,218 +236,6 @@ function Statements({ accountId }: { accountId: string }) {
     </Disclosure>
   );
 }
-function StatementList({ accountId }: { accountId: string }) {
-  const { finance } = useCommerce();
-  const list = useCursor(
-    useCallback((cursor?: string) => finance.bankStatements({ accountId, cursor, limit: 20 }), [finance, accountId]),
-  );
-  return (
-    <div className="space-y-3">
-      {!!list.items.length && (
-        <ResponsiveFinanceTable
-          caption="Extratos enviados"
-          labels={["Período", "Lançamentos", "Saldo no banco", "Enviado por"]}
-        >
-          {list.items.map((s) => (
-            <tr key={s.id}>
-              <td>
-                {formatDate(s.periodStart)} a {formatDate(s.periodEnd)}
-              </td>
-              <td>
-                {s.lines} no arquivo, {s.added} {s.added === 1 ? "novo" : "novos"}
-              </td>
-              <td className="tabular-nums">
-                {s.balance ? `${signed(s.balance.amount)} em ${formatDate(s.balance.on)}` : "—"}
-              </td>
-              <td>
-                <Stamp value={s.imported} />
-              </td>
-            </tr>
-          ))}
-        </ResponsiveFinanceTable>
-      )}
-      <ListState
-        list={list}
-        empty={{ title: "Nenhum extrato", description: "Envie o primeiro arquivo OFX do banco." }}
-      />
-    </div>
-  );
-}
-
-/** Lê o arquivo no navegador, mostra o que tem nele e só envia depois da confirmação. */
-function StatementUpload({
-  account,
-  onUploaded,
-}: {
-  account: C.BankReconciliationAccount;
-  onUploaded: (message: string) => void;
-}) {
-  const { finance } = useCommerce();
-  const input = useRef<HTMLInputElement>(null);
-  const [preview, setPreview] = useState<{ file: File; statements: C.BankStatementFile[] } | null>(null);
-  const [problem, setProblem] = useState("");
-  async function read(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    setProblem("");
-    if (file.size > C.BANK_STATEMENT_MAX_BYTES) {
-      setProblem(C.BANK_STATEMENT_FILE_PROBLEM_LABELS.too_large);
-      return;
-    }
-    const result = C.readBankStatement(new Uint8Array(await file.arrayBuffer()));
-    if (result.ok) setPreview({ file, statements: result.statements });
-    else setProblem(C.BANK_STATEMENT_FILE_PROBLEM_LABELS[result.problem]);
-  }
-  return (
-    <>
-      <Button type="button" onClick={() => input.current?.click()}>
-        Enviar extrato (OFX)
-      </Button>
-      <input
-        ref={input}
-        type="file"
-        className="hidden"
-        hidden
-        accept=".ofx,application/x-ofx"
-        aria-label="Arquivo do extrato"
-        onChange={(event) => void read(event)}
-      />
-      {problem && (
-        <p role="alert" className="w-full rounded-lg border border-danger/40 bg-danger-soft p-4 text-sm text-danger">
-          {problem}
-        </p>
-      )}
-      {preview && (
-        <Modal
-          title="Enviar extrato"
-          description={`${account.name} · ${account.legalEntity.name}`}
-          onClose={() => setPreview(null)}
-        >
-          <UploadPreview
-            account={account}
-            name={preview.file.name}
-            statements={preview.statements}
-            onSend={async () => {
-              const sent = await finance.uploadBankStatement(account.id, preview.file);
-              setPreview(null);
-              onUploaded(uploadedMessage(sent));
-            }}
-          />
-        </Modal>
-      )}
-    </>
-  );
-}
-function uploadedMessage(sent: C.BankStatementUploaded) {
-  if (!sent.created) return "Este arquivo já tinha sido enviado. Nada mudou.";
-  if (!sent.added) return "Extrato enviado. Todos os lançamentos já estavam aqui.";
-  const before = sent.beforeOpening
-    ? ` ${plural(sent.beforeOpening, "é de até o dia do saldo inicial e entrou como ignorado", "são de até o dia do saldo inicial e entraram como ignorados")}.`
-    : "";
-  return `Extrato enviado: ${plural(sent.added, "lançamento novo", "lançamentos novos")}.${before}`;
-}
-const STATEMENT_OF_OTHERS = {
-  bank: "É de outro banco",
-  account: "A agência ou o número da conta é diferente do cadastro",
-} as const;
-function UploadPreview({
-  account,
-  name,
-  statements,
-  onSend,
-}: {
-  account: C.BankReconciliationAccount;
-  name: string;
-  statements: readonly C.BankStatementFile[];
-  onSend: () => Promise<void>;
-}) {
-  const { session, timezone } = useCommerce();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>();
-  const today = unitToday(session.units.find((u) => u.id === account.unit?.id)?.timezone ?? timezone);
-  const registered = !!account.bankCode && !!account.accountNumber;
-  const others = statements.map((s) => (registered ? C.bankStatementMismatch(s, account) : null));
-  const ours = statements.filter((_, i) => others[i] === null);
-  // As mesmas recusas do servidor, antes do envio.
-  const refusal = !registered
-    ? "Complete o banco, a agência e o número desta conta em Contas e extratos antes de enviar o extrato."
-    : !ours.length
-      ? "Este extrato não é desta conta. Confira a conta escolhida e o cadastro dela em Contas e extratos."
-      : !C.joinBankStatements(ours)
-        ? C.BANK_STATEMENT_GAP_MESSAGE
-        : null;
-  async function send() {
-    if (busy || refusal) return;
-    setBusy(true);
-    setError(undefined);
-    try {
-      await onSend();
-    } catch (error) {
-      setError(error);
-      setBusy(false);
-    }
-  }
-  return (
-    <div className="space-y-4 text-sm">
-      <p className="[overflow-wrap:anywhere]">{name}</p>
-      {statements.map((s, i) => {
-        const lines = s.lines.filter((l) => l.postedOn <= today);
-        const future = s.lines.length - lines.length;
-        const before = account.openedOn ? lines.filter((l) => l.postedOn <= account.openedOn!).length : 0;
-        const total = (sign: 1n | -1n) =>
-          C.centsToMoney(lines.reduce((sum, l) => (l.cents * sign > 0n ? sum + l.cents * sign : sum), 0n));
-        const other = others[i];
-        return (
-          <div key={i} className="space-y-2 rounded-lg border px-4 py-2">
-            {other && (
-              <p className="pt-2 font-medium text-warning">
-                {STATEMENT_OF_OTHERS[other]}
-                {ours.length ? ": este extrato fica de fora." : "."}
-              </p>
-            )}
-            <dl className="divide-y">
-              {[
-                [
-                  "Conta no arquivo",
-                  [s.bankId && `Banco ${s.bankId}`, s.branch && `ag. ${s.branch}`, s.accountNumber]
-                    .filter(Boolean)
-                    .join(" · ") || "Não informada",
-                ],
-                ["Período", `${formatDate(s.periodStart)} a ${formatDate(s.periodEnd)}`],
-                ["Lançamentos", String(lines.length)],
-                ...(future ? [["Com data futura, ficam de fora", String(future)]] : []),
-                ...(before ? [["Até o saldo inicial, entram como ignorados", String(before)]] : []),
-                ["Entradas", total(1n) === "0.00" ? "R$ 0,00" : bankMoney(total(1n))],
-                ["Saídas", total(-1n) === "0.00" ? "R$ 0,00" : bankMoney(`-${total(-1n)}`)],
-                ...(s.balance
-                  ? [["Saldo no banco", `${signed(C.centsToMoney(s.balance.cents))} em ${formatDate(s.balance.on)}`]]
-                  : []),
-              ].map(([label, value]) => (
-                <div key={label} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2">
-                  <dt className="text-muted-foreground">{label}</dt>
-                  <dd className="tabular-nums">{value}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-        );
-      })}
-      {refusal ? (
-        <Notice>{refusal}</Notice>
-      ) : (
-        <p className="text-muted-foreground">
-          Os lançamentos que já vieram em outro extrato não se repetem. CPF, e-mail e telefone ficam mascarados.
-        </p>
-      )}
-      <SupplyError error={error} />
-      <Button type="button" loading={busy} disabled={refusal !== null} onClick={() => void send()}>
-        Enviar
-      </Button>
-    </div>
-  );
-}
-
 // ---------------------------------------------------------------- sugestões
 
 const SUGGESTION_EFFECT: Record<C.BankSuggestion["kind"], string> = {
@@ -885,21 +627,6 @@ function BankLines({ account, situation, from, to, amount, onDone, onStale }: Li
   );
 }
 
-/** Onde estornar ou conferir o lançamento do CRM. */
-function MovementLink({ movement: m }: { movement: C.BankReconciliationMovement }) {
-  const href = m.settlementBatchId
-    ? `/financeiro/baixas/${m.settlementBatchId}`
-    : m.transferId
-      ? `/financeiro/transferencias#transfer-${m.transferId}`
-      : null;
-  if (!href) return <span>{m.description}</span>;
-  return (
-    <Link className={linkClass} href={href}>
-      {m.description}
-    </Link>
-  );
-}
-
 function CrmOnly({ account, from, to, amount }: ListProps) {
   const { finance } = useCommerce();
   const list = useCursor(
@@ -934,83 +661,5 @@ function CrmOnly({ account, from, to, amount }: ListProps) {
       )}
       <ListState list={list} empty={emptyLines.crm} />
     </>
-  );
-}
-
-const undoSchema = z.object({ reason: z.string() }).transform(contractInput(C.BankReconciliationUndoRequestSchema));
-function Reconciliation({ id, canUndo, onUndone }: { id: string; canUndo: boolean; onUndone: () => void }) {
-  const { finance } = useCommerce();
-  const state = useLoad(useCallback(() => finance.bankReconciliation(id), [finance, id]));
-  const r = state.data;
-  return (
-    <div className="space-y-5 text-sm">
-      <LoadState state={state} />
-      {r && (
-        <>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <SupplyBadge>{C.BANK_RECONCILIATION_KIND_LABELS[r.kind]}</SupplyBadge>
-            <span className="text-muted-foreground">
-              <Stamp value={r.created} />
-            </span>
-          </div>
-          {r.ignoreReason && (
-            <p>
-              {C.BANK_IGNORE_REASON_LABELS[r.ignoreReason]}
-              {r.note ? `: ${r.note}` : ""}
-            </p>
-          )}
-          <section aria-label="No banco" className="space-y-2">
-            <h3 className="font-medium">No banco</h3>
-            <ul className="divide-y rounded-lg border">
-              {r.lines.map((line) => (
-                <li key={line.id} className="flex flex-wrap justify-between gap-x-4 gap-y-1 p-3">
-                  <BankLineText line={line} />
-                  <BankAmount value={line.amount} />
-                </li>
-              ))}
-            </ul>
-          </section>
-          {!!r.movements.length && (
-            <section aria-label="No CRM" className="space-y-2">
-              <h3 className="font-medium">No CRM</h3>
-              <ul className="divide-y rounded-lg border">
-                {r.movements.map((m) => (
-                  <li key={m.id} className="flex flex-wrap justify-between gap-x-4 gap-y-1 p-3">
-                    <span className="min-w-0 [overflow-wrap:anywhere]">
-                      <MovementLink movement={m} />
-                      <span className="block text-xs text-muted-foreground">{formatDate(m.businessDate)}</span>
-                    </span>
-                    <BankAmount value={m.amount} />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-          {canUndo && !r.undone && (
-            <Disclosure title="Desfazer esta conciliação">
-              <div className="space-y-4">
-                <p className="text-muted-foreground">
-                  {r.movements.length
-                    ? "Só o par é desfeito. O que está no CRM continua registrado; para tirar, estorne depois."
-                    : "O lançamento do banco volta para A conciliar."}
-                </p>
-                <SupplyForm
-                  schema={undoSchema}
-                  defaults={{ reason: "" }}
-                  label="Desfazer"
-                  savedMessage=""
-                  onSave={async (value) => {
-                    await finance.undoBankReconciliation(r.id, value);
-                    onUndone();
-                  }}
-                >
-                  <Field name="reason" label="Motivo" type="textarea" />
-                </SupplyForm>
-              </div>
-            </Disclosure>
-          )}
-        </>
-      )}
-    </div>
   );
 }

@@ -193,10 +193,16 @@ export function PersonList({
   items,
   onSelect,
   actions,
+  distinguish = false,
+  unavailable,
 }: {
   items: C.PatientListItem[];
   onSelect?: (p: C.PatientListItem) => void;
   actions?: (p: C.PatientListItem) => ReactNode;
+  /** (ADR-0065) Mostra o nascimento e a unidade do cadastro, para separar homônimos. */
+  distinguish?: boolean;
+  /** (ADR-0065) Por que esta pessoa não pode ser escolhida aqui. */
+  unavailable?: (p: C.PatientListItem) => string | null;
 }) {
   const session = useSession();
   return (
@@ -209,6 +215,12 @@ export function PersonList({
                 type="button"
                 variant="link"
                 className="h-auto max-w-full whitespace-normal px-0 text-left"
+                disabled={!!unavailable?.(p)}
+                aria-label={
+                  distinguish
+                    ? `Escolher ${p.displayName}, ${dateLabel(p.birthDate)}, ${p.cpfHint ?? "sem CPF"}`
+                    : undefined
+                }
                 onClick={() => onSelect(p)}
               >
                 {p.displayName}
@@ -222,8 +234,11 @@ export function PersonList({
               </Link>
             )}
             <p className="text-sm text-muted-foreground">
+              {distinguish && `${p.birthDate ? `Nascimento ${dateLabel(p.birthDate)}` : "Sem nascimento"} · `}
               {ageLabel(p, unitToday(session))} · {p.cpfHint ?? "Sem CPF"}
+              {distinguish && p.registeredUnitName && ` · Cadastro em ${p.registeredUnitName}`}
             </p>
+            {unavailable?.(p) && <p className="text-sm text-warning">{unavailable(p)}</p>}
           </div>
           <div className="flex flex-wrap gap-2">
             {p.isMinor && (

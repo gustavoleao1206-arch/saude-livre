@@ -15,14 +15,21 @@ import {
   useLoad,
 } from "@/features/sales/shared";
 import { formatDate } from "@/lib/format";
+import { AdvancesWorkspace } from "./workspace/advances";
+import { FinanceSwitch } from "./workspace/frame";
 import { AdvanceMonthFilter, Filter, ResponsiveFinanceTable, unitToday, validAdvanceMonth } from "./shared";
 
 /** O que foi pago e ainda não virou dose aplicada (ADR-0055). Nenhum nome de pessoa: só a venda, a unidade e os valores. */
 export function CustomerAdvancesPage() {
   return (
-    <CommercePage title="Adiantamento de clientes" finance permission="finance.read">
-      <CustomerAdvances />
-    </CommercePage>
+    <FinanceSwitch
+      next={<AdvancesWorkspace />}
+      classic={
+        <CommercePage title="Adiantamento de clientes" finance permission="finance.read">
+          <CustomerAdvances />
+        </CommercePage>
+      }
+    />
   );
 }
 

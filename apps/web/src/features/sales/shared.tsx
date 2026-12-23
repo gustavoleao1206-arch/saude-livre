@@ -2,6 +2,8 @@
 import { DeskShell } from "./desk-shell";
 import { PdvShell } from "./pdv/shell";
 import { GROUPS } from "@/config/navigation";
+import { FinanceFrame, FinanceGate } from "@/features/finance/workspace/frame";
+import { useFinanceView } from "@/features/finance/workspace/rollout";
 import { useDeskView } from "./rollout";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -54,6 +56,7 @@ export function CommercePage({
   const companies = permission.startsWith("companies.");
   const cash = permission === "sales.cash.operate";
   const view = useDeskView();
+  const financeView = useFinanceView();
   const Shell = view.pdv ? PdvShell : DeskShell;
   if (view.enabled && allowed && !companies && !finance)
     return (
@@ -70,6 +73,15 @@ export function CommercePage({
       >
         {children}
       </Shell>
+    );
+  // (ADR-0064) Com a tela nova do Financeiro, a navegação fica só no menu lateral; o conteúdo da página é o mesmo.
+  if (finance && financeView.enabled)
+    return (
+      <FinanceGate title={title} permission={permission}>
+        <FinanceFrame title={title} toggle={false}>
+          <div className="space-y-6">{children}</div>
+        </FinanceFrame>
+      </FinanceGate>
     );
   const links = companies
     ? [
@@ -125,6 +137,13 @@ export function CommercePage({
                   : "Vendas da unidade ativa"
         }
         breadcrumb={[{ label: finance || cash ? GROUPS.finance : GROUPS.commercial }, { label: title }]}
+        actions={
+          finance && financeView.available ? (
+            <Button variant="outline" onClick={financeView.toggle}>
+              Voltar à tela nova
+            </Button>
+          ) : undefined
+        }
       />
       {allowed ? (
         <div

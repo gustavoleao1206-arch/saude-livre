@@ -767,6 +767,33 @@ export const PROBLEM_CODES = [
     message:
       'Este pacote não pode ser usado nesta unidade. Ele vale na unidade da venda e nas autorizadas do mesmo CNPJ.',
   },
+  /** (0.87.0, ADR-0065) A contratação e o termo do pacote. */
+  {
+    code: 'package_term.locked',
+    status: 409,
+    message:
+      'O termo deste pacote já foi enviado ou assinado. Cancele o envio antes de mudar quem contrata ou quem assina.',
+  },
+  {
+    code: 'package_term.changed',
+    status: 409,
+    message: 'Algum dado do termo mudou depois da sua conferência. Confira a prévia atualizada antes de enviar.',
+  },
+  {
+    code: 'package_term.incomplete',
+    status: 422,
+    message: 'Ainda faltam dados para enviar o termo. Resolva as pendências indicadas.',
+  },
+  {
+    code: 'package_term.signature_unavailable',
+    status: 409,
+    message: 'O envio para assinatura eletrônica ainda não está ligado. Use a impressão enquanto isso.',
+  },
+  {
+    code: 'package_term.not_cancellable',
+    status: 409,
+    message: 'Só o envio que ainda aguarda assinaturas pode ser cancelado. O termo assinado é preservado.',
+  },
   {
     code: 'application.official_record_not_retryable',
     status: 409,
@@ -1613,6 +1640,23 @@ export const PROBLEM_CODES = [
     status: 422,
     message: 'A soma das duplicatas passa do total da nota.',
     field: 'installments',
+  },
+  // 0.85.0 (ADR-0064): o documento da conta.
+  {
+    code: 'finance.payment_code_in_use',
+    status: 409,
+    message: 'Este código de pagamento já está em outra conta. Procure a conta antes de lançar de novo.',
+    field: 'paymentCode',
+  },
+  {
+    code: 'finance.attachment_invalid',
+    status: 422,
+    message: 'Envie o PDF, a foto (JPEG, PNG ou WebP) ou o XML da nota, de até 5 MB.',
+  },
+  {
+    code: 'finance.attachment_limit',
+    status: 409,
+    message: 'Esta conta já tem 10 arquivos.',
   },
   // M10c (0.33.0, ADR-0030): o acerto mensal entre CNPJs.
   {

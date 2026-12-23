@@ -5,16 +5,34 @@ import { PageHeader } from "@/components/ds/page-header";
 import { EmptyState } from "@/components/ds/empty-state";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useSession } from "@/lib/session/session-provider";
+import { Button } from "@/components/ui/button";
+import { FinanceSwitch } from "../workspace/frame";
+import { useFinanceView } from "../workspace/rollout";
+import { IntercompanyWorkspace } from "../workspace/intercompany";
 import { Preview } from "./preview";
 import { Entries } from "./entries";
 import { Closings } from "./closings";
 import { linkClass } from "./shared";
 
 export function IntercompanyPage() {
+  return <FinanceSwitch next={<IntercompanyWorkspace />} classic={<ClassicIntercompany />} />;
+}
+function ClassicIntercompany() {
   const session = useSession();
+  const view = useFinanceView();
   return (
     <div className="min-w-0 space-y-6">
-      <PageHeader title="Acerto entre CNPJs" description="Repasses, extrato e fechamento mensal da rede" />
+      <PageHeader
+        title="Acerto entre CNPJs"
+        description="Repasses, extrato e fechamento mensal da rede"
+        actions={
+          view.available ? (
+            <Button variant="outline" onClick={view.toggle}>
+              Voltar à tela nova
+            </Button>
+          ) : undefined
+        }
+      />
       {session.networkPermissions.includes("finance.read") ? (
         <Workspace
           key={`${session.tenant.id}:${session.user.id}:${session.activeUnitId}:${session.networkPermissions.join()}`}

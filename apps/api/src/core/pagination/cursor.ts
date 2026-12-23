@@ -69,6 +69,9 @@ export type NameCursorList =
   | 'fiscal_credits'
   // ADR-0055: o adiantamento de clientes e a antecipação de CBS e IBS, venda a venda.
   | 'customer_advances'
+  // ADR-0064: o adiantamento por cliente e os lançamentos do fluxo de caixa.
+  | 'customer_advance_customers'
+  | 'finance_cash_movements'
   | 'fiscal_advance_taxes'
   | 'vaccine_packages'
   | 'crm_contact_list'

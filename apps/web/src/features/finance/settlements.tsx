@@ -2,8 +2,8 @@
 import { RecordActions } from "@/components/ds/record-actions";
 import { DeleteDialog } from "@/components/ds/delete-dialog";
 import Link from "next/link";
-import { useCallback, useState, useEffect, useMemo } from "react";
-import { useFormContext, useWatch } from "react-hook-form";
+import { useCallback, useState, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useFormContext, useFormState, useWatch } from "react-hook-form";
 import { z } from "zod";
 import * as C from "@sl/contracts";
 import { CommerceForm } from "@/features/sales/form-errors";
@@ -28,6 +28,7 @@ import {
 import { otherExpenseCategories } from "./category-options";
 import type { FinanceOptions } from "./titles";
 import { groupingIssue } from "./calculations";
+import { useFinanceWorkspace } from "./workspace/rollout";
 import { SignedMoney, unitToday } from "./shared";
 import { WithheldAmount, withholdingDefaults, WithholdingFields, withholdingFieldsSchema } from "./withholdings";
 /** Uma linha da baixa, como a pessoa digita. */
@@ -118,6 +119,9 @@ function SettlementEditor({
   onDone: (b: C.SettlementBatch) => void;
 }) {
   const { finance, timezone, canAt } = useCommerce();
+  // (ADR-0064) Na tela nova, uma conta só não tem "linha 1", e os encargos ficam recolhidos até alguém precisar.
+  const workspace = useFinanceWorkspace();
+  const plain = workspace && titles.length === 1;
   const issue = groupingIssue(titles);
   const main = titles.find((t) => t.origin !== "acquirer_debit");
   if (issue || !main) return <Notice>{issue}</Notice>;
@@ -175,13 +179,17 @@ function SettlementEditor({
       <p>
         {main.counterparty.name} · {C.FINANCE_TITLE_DIRECTION_LABELS[main.direction]}
       </p>
-      <Notice>
-        Uma baixa agrupada exige a mesma direção e empresa, fornecedor ou adquirente. Débitos do adquirente entram
-        negativos, somente com principal.
-      </Notice>
+      {!plain && (
+        <Notice>
+          Uma baixa agrupada exige a mesma direção e empresa, fornecedor ou adquirente. Débitos do adquirente entram
+          negativos, somente com principal.
+        </Notice>
+      )}
       <Field
         name="accountId"
-        label="Conta da baixa"
+        label={
+          workspace ? (main.direction === "payable" ? "Sai de qual conta" : "Entra em qual conta") : "Conta da baixa"
+        }
         options={optionsFor(
           options.accounts.filter(
             (a) =>
@@ -192,7 +200,13 @@ function SettlementEditor({
           ),
         )}
       />
-      <Field name="settledOn" label="Data da baixa" type="date" />
+      <Field
+        name="settledOn"
+        label={
+          workspace ? (main.direction === "payable" ? "Data do pagamento" : "Data do recebimento") : "Data da baixa"
+        }
+        type="date"
+      />
       <SuggestedCharges titles={titles} />
       <Field name="reference" label="Referência do extrato ou comprovante" />
       {titles.map((t, i) => (
@@ -206,41 +220,93 @@ function SettlementEditor({
               Débito a compensar: <SignedMoney value={`-${t.openAmount}`} />
             </p>
           )}
-          <ChargesLimit title={t} index={i} />
+          {!workspace && <ChargesLimit title={t} index={i} />}
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field name={`lines.${i}.principal`} label={`Principal · linha ${i + 1}`} type="money" />
-            {!["acquirer_debit", "refund", "sale_credit"].includes(t.origin) && (
-              <>
-                <Field
-                  name={`lines.${i}.interest`}
-                  label={`Juros · linha ${i + 1}`}
-                  type="money"
-                  help={
-                    t.origin === "sale_invoice" && "lateCharges" in t && t.lateCharges
-                      ? "sugerido pelo contrato"
-                      : undefined
-                  }
-                />
-                <Field
-                  name={`lines.${i}.fine`}
-                  label={`Multa · linha ${i + 1}`}
-                  type="money"
-                  help={
-                    t.origin === "sale_invoice" && "lateCharges" in t && t.lateCharges
-                      ? "sugerido pelo contrato"
-                      : undefined
-                  }
-                />
-                <Field name={`lines.${i}.discount`} label={`Desconto · linha ${i + 1}`} type="money" />
-                <LineWithholdings title={t} index={i} />
-              </>
-            )}
+            <Field
+              name={`lines.${i}.principal`}
+              label={
+                workspace
+                  ? `${main.direction === "payable" ? "Valor pago" : "Valor recebido"} agora${plain ? "" : ` · linha ${i + 1}`}`
+                  : `Principal · linha ${i + 1}`
+              }
+              type="money"
+              help={workspace ? "Um valor menor que o saldo deixa o resto em aberto." : undefined}
+            />
           </div>
+          <Charges folded={workspace} title={t} index={i}>
+            {workspace && <ChargesLimit title={t} index={i} />}
+            <div className="grid gap-3 sm:grid-cols-2">
+              {!["acquirer_debit", "refund", "sale_credit"].includes(t.origin) && (
+                <>
+                  <Field
+                    name={`lines.${i}.interest`}
+                    label={plain ? "Juros" : `Juros · linha ${i + 1}`}
+                    type="money"
+                    help={
+                      t.origin === "sale_invoice" && "lateCharges" in t && t.lateCharges
+                        ? "sugerido pelo contrato"
+                        : undefined
+                    }
+                  />
+                  <Field
+                    name={`lines.${i}.fine`}
+                    label={plain ? "Multa" : `Multa · linha ${i + 1}`}
+                    type="money"
+                    help={
+                      t.origin === "sale_invoice" && "lateCharges" in t && t.lateCharges
+                        ? "sugerido pelo contrato"
+                        : undefined
+                    }
+                  />
+                  <Field
+                    name={`lines.${i}.discount`}
+                    label={plain ? "Desconto" : `Desconto · linha ${i + 1}`}
+                    type="money"
+                  />
+                  <LineWithholdings title={t} index={i} />
+                </>
+              )}
+            </div>
+          </Charges>
         </fieldset>
       ))}
       {acquirer && <Field name="deposited" label="Valor depositado pelo adquirente" type="money" />}
       <SettlementTotal titles={titles} options={options} acquirer={acquirer} />
     </CommerceForm>
+  );
+}
+/** Juros, multa, desconto e retenções: à vista quando a conta já prevê algum; recolhidos no resto. */
+function Charges({
+  folded,
+  title: t,
+  index,
+  children,
+}: {
+  folded: boolean;
+  title: C.FinanceTitleListItem;
+  index: number;
+  children: ReactNode;
+}) {
+  const box = useRef<HTMLDetailsElement>(null);
+  const { errors } = useFormState();
+  const line = (errors.lines as Record<number, Record<string, unknown>> | undefined)?.[index];
+  const failed = !!line && Object.keys(line).some((key) => key !== "principal");
+  // Um erro lá dentro abre a área e leva o foco ao campo: recolhida, ela esconderia o motivo da recusa.
+  useEffect(() => {
+    if (!failed || !box.current || box.current.open) return;
+    box.current.open = true;
+    box.current.querySelector<HTMLElement>("[aria-invalid=true]")?.focus();
+  }, [failed]);
+  if (["acquirer_debit", "refund", "sale_credit"].includes(t.origin)) return null;
+  if (!folded) return <>{children}</>;
+  const expected = !!plannedOf(t) || ("lateCharges" in t && !!t.lateCharges && t.overdue);
+  return (
+    <details ref={box} open={expected} className="rounded-lg border">
+      <summary className="min-h-10 cursor-pointer rounded-lg px-3 py-2 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        Juros, multa, desconto ou retenção
+      </summary>
+      <div className="space-y-3 border-t p-3">{children}</div>
+    </details>
   );
 }
 /** O que a conta prevê reter, ou o que o contrato sugere sobre o saldo. */
@@ -336,16 +402,41 @@ function SettlementTotal({
   options: FinanceOptions;
   acquirer: boolean;
 }) {
+  const workspace = useFinanceWorkspace();
   const { control } = useFormContext();
   const input = useWatch({ control, name: "lines" });
   const deposited = useWatch({ control, name: "deposited" });
+  const accountId = useWatch({ control, name: "accountId" });
   const parsed = z.array(settlementLineFormSchema).safeParse(input);
   if (!parsed.success) return null;
   const sum = parsed.data.reduce((n, l, i) => n + C.settlementLineCents(l, titles[i]!.origin === "acquirer_debit"), 0n);
   const deposit = brazilianMoneySchema().safeParse(deposited);
   const adjustment = acquirer && deposit.success ? C.moneyToCents(deposit.data) - sum : 0n;
+  const account = options.accounts.find((a) => a.id === accountId);
+  const payable = titles[0]?.direction === "payable";
+  // O que continua em aberto depois desta baixa: a baixa em parte não encerra a conta.
+  const left = titles.reduce((n, t, i) => {
+    const rest = C.moneyToCents(t.openAmount) - C.moneyToCents(parsed.data[i]?.principal ?? "0.00");
+    return t.origin === "acquirer_debit" || rest < 0n ? n : n + rest;
+  }, 0n);
   return (
     <div className="space-y-3">
+      {workspace && (
+        <dl className="grid gap-x-6 gap-y-2 rounded-lg border bg-muted/40 p-3 text-sm sm:grid-cols-3">
+          <div>
+            <dt className="text-muted-foreground">Contas nesta baixa</dt>
+            <dd className="font-medium">{titles.length}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">{payable ? "Sai de" : "Entra em"}</dt>
+            <dd className="font-medium">{account?.name ?? "Escolha a conta"}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">Continua em aberto</dt>
+            <dd className="font-medium">{formatMoney(C.centsToMoney(left))}</dd>
+          </div>
+        </dl>
+      )}
       <p className="font-semibold">
         Total das linhas: <SignedMoney value={C.centsToMoney(sum)} />
       </p>
@@ -490,8 +581,46 @@ function BatchDetail({ id }: { id: string }) {
   );
 }
 
+/** Por que esta baixa não se estorna agora; nulo quando pode. A API confere de novo. */
+export function reversalLock(title: C.FinanceTitle, line: C.FinanceTitleSettlement, session: C.SessionContext) {
+  if (line.reversed) return "Baixa já estornada.";
+  if (title.origin === "refund") return "Devolução já paga: não se estorna.";
+  if (title.writtenOff) return "Título com saldo abatido: não se estorna.";
+  if (!session.networkPermissions.includes("finance.approve")) return "Sem permissão de rede para estornar baixas.";
+  if (line.recorded.userId === session.user.id) return "Quem registrou a baixa não estorna: peça a outra pessoa.";
+  return null;
+}
+/** O estorno de uma baixa. A de um encontro de contas ou de um acerto desfaz os dois lados. */
+export function ReverseSettlementDialog({
+  line,
+  onClose,
+  onDone,
+}: {
+  line: Pick<C.FinanceTitleSettlement, "id" | "linkKind">;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const { finance } = useCommerce();
+  return (
+    <DeleteDialog
+      effect="reverse"
+      recordName="esta baixa"
+      description={
+        line.linkKind
+          ? `Esta baixa é um dos dois lados de um ${C.SETTLEMENT_LINK_KIND_LABELS[line.linkKind].toLowerCase()}. O estorno, com o motivo, desfaz os dois: as duas contas voltam a ficar em aberto.`
+          : "Será lançado um estorno com o motivo; o título volta a ficar em aberto."
+      }
+      reason={{ kind: "text" }}
+      onClose={onClose}
+      onConfirm={async (reason) => {
+        await finance.reverseSettlement(line.id, { reason });
+        onDone();
+      }}
+    />
+  );
+}
 export function TitleSettlements({ title, onChange }: { title: C.FinanceTitle; onChange: () => void }) {
-  const { finance, network, session } = useCommerce();
+  const { session } = useCommerce();
   const [reverse, setReverse] = useState<C.FinanceTitleSettlement | null>(null);
   return (
     <Section title="Histórico de baixas">
@@ -543,17 +672,7 @@ export function TitleSettlements({ title, onChange }: { title: C.FinanceTitle; o
                     key: "delete",
                     label: "Excluir",
                     tone: "danger",
-                    disabledReason: line.reversed
-                      ? "Baixa já estornada."
-                      : title.origin === "refund"
-                        ? "Devolução já paga: não se estorna."
-                        : title.writtenOff
-                          ? "Título com saldo abatido: não se estorna."
-                          : !network("finance.approve")
-                            ? "Sem permissão de rede para estornar baixas."
-                            : line.recorded.userId === session.user.id
-                              ? "Quem registrou a baixa não estorna: peça a outra pessoa."
-                              : null,
+                    disabledReason: reversalLock(title, line, session),
                     onSelect: () => setReverse(line),
                   },
                 ]}
@@ -563,19 +682,7 @@ export function TitleSettlements({ title, onChange }: { title: C.FinanceTitle; o
         ))}
       </Table>
       {!title.settlements.length && <p>Nenhuma baixa registrada.</p>}
-      {reverse && (
-        <DeleteDialog
-          effect="reverse"
-          recordName="esta baixa"
-          description="Será lançado um estorno com o motivo; o título volta a ficar em aberto."
-          reason={{ kind: "text" }}
-          onClose={() => setReverse(null)}
-          onConfirm={async (reason) => {
-            await finance.reverseSettlement(reverse.id, { reason });
-            onChange();
-          }}
-        />
-      )}
+      {reverse && <ReverseSettlementDialog line={reverse} onClose={() => setReverse(null)} onDone={onChange} />}
     </Section>
   );
 }

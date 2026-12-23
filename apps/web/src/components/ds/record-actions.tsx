@@ -21,11 +21,14 @@ export function RecordActions({
   items,
   variant = "list",
   onOpenChange,
+  text = "Ações",
 }: {
   label: string;
   items: RecordAction[];
   variant?: "list" | "detail";
   onOpenChange?: (open: boolean) => void;
+  /** O que o botão do menu diz. */
+  text?: string;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -77,8 +80,8 @@ export function RecordActions({
   return (
     <DropdownMenu modal={false} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>
-        <Button ref={trigger} variant="outline" aria-label={`Ações: ${label}`}>
-          Ações
+        <Button ref={trigger} variant="outline" aria-label={`${text}: ${label}`}>
+          {text}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent

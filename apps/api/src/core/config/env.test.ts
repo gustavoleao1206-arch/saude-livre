@@ -162,6 +162,17 @@ describe('DOCUMENT_READER (ADR-0037)', () => {
   });
 });
 
+describe('DOCUMENT_OCR (ADR-0064)', () => {
+  it('desligado em todo ambiente até alguém ligar, e só com o programa conhecido', () => {
+    expect(loadEnv(base()).DOCUMENT_OCR).toBe('disabled');
+    expect(loadEnv(base({ NODE_ENV: 'production', APP_ORIGIN: 'https://crm.exemplo.test' })).DOCUMENT_OCR).toBe(
+      'disabled',
+    );
+    expect(loadEnv(base({ DOCUMENT_OCR: 'tesseract' })).DOCUMENT_OCR).toBe('tesseract');
+    expect(() => loadEnv(base({ DOCUMENT_OCR: 'nuvem' }))).toThrow(/DOCUMENT_OCR/);
+  });
+});
+
 describe('CPF_LOOKUP_PROVIDER (ADR-0012, ADR-0046)', () => {
   const https = { NODE_ENV: 'production', APP_ORIGIN: 'https://crm.exemplo.test' };
   /** Chaves fictícias, só para o teste do esquema (nunca as reais). */

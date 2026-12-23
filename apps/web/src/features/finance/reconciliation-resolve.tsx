@@ -34,6 +34,7 @@ import {
   sumMoney,
 } from "./reconciliation-shared";
 import { settlementLineFormSchema } from "./settlements";
+import { useSystemName } from "./workspace/rollout";
 import { Filter } from "./shared";
 import { CompetenceField } from "./title-competence";
 import { CounterpartyFields, useFinanceOptions, type FinanceOptions } from "./titles";
@@ -195,6 +196,7 @@ const withoutNew = (options: Options): Options => ({
 });
 
 function Resolution({ target, options: loaded }: { target: Target; options: Options }) {
+  const system = useSystemName();
   const { lines, account } = target;
   const total = cents(sumMoney(lines.map((l) => l.amount)));
   const incoming = total > 0n;
@@ -208,7 +210,7 @@ function Resolution({ target, options: loaded }: { target: Target; options: Opti
   const counted = (label: string, list: Exclude<keyof Options, "truncated" | "accounts">) =>
     options[list].length ? `${label} (${options[list].length}${cutList(list) ? "+" : ""})` : undefined;
   const labels: Partial<Record<Destination, string>> = {
-    match: counted("Já está no CRM", "movements") ?? (one ? undefined : "Já está no CRM"),
+    match: counted(`Já está no ${system}`, "movements") ?? (one ? undefined : `Já está no ${system}`),
     deposit: counted("Depósito do cofre", "deposits"),
     card: counted("Repasse de cartão", "cards"),
     title: counted(incoming ? "Baixa de conta a receber" : "Baixa de conta a pagar", "titles"),
@@ -234,7 +236,7 @@ function Resolution({ target, options: loaded }: { target: Target; options: Opti
           {early
             ? `Anterior ao saldo inicial da conta (${formatDate(opened)}): esse dinheiro já está no saldo.`
             : "Esta conta está desativada."}{" "}
-          Aqui só dá para ligar ao que já está no CRM, anular ou ignorar.
+          Aqui só dá para ligar ao que já está no {system}, anular ou ignorar.
         </Notice>
       )}
       {!early && one && lines[0]!.postedOn === opened && (
@@ -279,7 +281,7 @@ function Resolution({ target, options: loaded }: { target: Target; options: Opti
               <Link className={linkClass} href="/financeiro/transferencias">
                 Transferências
               </Link>
-              , com a data do banco, e volte em “Já está no CRM”.
+              , com a data do banco, e volte em “Já está no {system}”.
             </p>
           )}
           <Deposit target={target} deposits={options.deposits} total={total} initial={sure("deposit")} />
@@ -311,13 +313,14 @@ function Elsewhere({ target, incoming, what }: { target: Target; incoming: boole
   );
 }
 function SettleElsewhere({ on, incoming }: { on: string; incoming: boolean }) {
+  const system = useSystemName();
   return (
     <>
       dê a baixa em{" "}
       <Link className={linkClass} href={incoming ? "/financeiro/receber" : "/financeiro/pagar"}>
         {incoming ? "Contas a receber" : "Contas a pagar"}
       </Link>
-      , com a data do banco ({formatDate(on)}), e volte em “Já está no CRM”.
+      , com a data do banco ({formatDate(on)}), e volte em “Já está no {system}”.
     </>
   );
 }
@@ -380,6 +383,7 @@ function Match({
   initial: readonly string[];
   searchable: boolean;
 }) {
+  const system = useSystemName();
   const { finance } = useCommerce();
   const accountId = target.account.id;
   const [chosen, setChosen] = useState(() => movements.filter((m) => initial.includes(m.id)));
@@ -406,7 +410,7 @@ function Match({
   return (
     <Selection
       resolution={{ kind: "match", movementIds: chosen.map((m) => m.id) }}
-      problem={!chosen.length ? "Escolha o lançamento do CRM." : sum === total ? null : mismatch}
+      problem={!chosen.length ? `Escolha o lançamento do ${system}.` : sum === total ? null : mismatch}
       label="Conciliar"
       onSave={(value) => target.send(value, "Lançamento conciliado.")}
     >
@@ -416,9 +420,9 @@ function Match({
             Só os lançamentos mais próximos aparecem. Para achar outro, busque pela data ou pelo valor.
           </p>
           <div className="grid items-start gap-4 sm:grid-cols-2">
-            <Filter label="Data no CRM" type="date" value={day} onChange={setDay} />
+            <Filter label={`Data no ${system}`} type="date" value={day} onChange={setDay} />
             <Filter
-              label="Valor no CRM"
+              label={`Valor no ${system}`}
               value={typed}
               onChange={setTyped}
               error={settled && !parsed.success ? "Informe o valor em reais, no formato 1.234,50." : undefined}
@@ -429,7 +433,7 @@ function Match({
       {searching && <LoadState state={found} />}
       {shown.length > 0 ? (
         <Choices
-          legend="Lançamentos do CRM nesta conta"
+          legend={`Lançamentos do ${system} nesta conta`}
           many
           items={shown.map((m) => ({
             id: m.id,
@@ -442,7 +446,7 @@ function Match({
         />
       ) : (
         (!searching || found.data) && (
-          <p className="text-sm text-muted-foreground">Nenhum lançamento do CRM livre para ligar.</p>
+          <p className="text-sm text-muted-foreground">Nenhum lançamento do {system} livre para ligar.</p>
         )
       )}
       <Balance chosen={sum} total={total} />
@@ -578,6 +582,7 @@ function Transfer({
   accounts: C.BankLineOptions["accounts"];
   incoming: boolean;
 }) {
+  const system = useSystemName();
   const schema = z
     .object({ accountId: z.string(), note: z.string() })
     .transform((v) => ({ kind: "transfer", ...v }))
@@ -591,8 +596,8 @@ function Transfer({
       onSave={(value) => target.send(value, "Transferência registrada e conciliada.")}
     >
       <p className="text-sm text-muted-foreground">
-        O outro lado entra no CRM com a mesma data. Se os dois bancos já têm extrato, concilie a outra conta em “Já está
-        no CRM”.
+        O outro lado entra no {system} com a mesma data. Se os dois bancos já têm extrato, concilie a outra conta em “Já
+        está no {system}”.
       </p>
       <Field
         name="accountId"

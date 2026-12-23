@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type RefObject } from "react";
-import { useFormContext, useWatch } from "react-hook-form";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Controller, useFormContext, useWatch } from "react-hook-form";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/format";
@@ -80,12 +80,21 @@ export function CpfLookupSection({
   birthRequired,
   headingLevel = 2,
   contactRef,
+  line = false,
+  currentCpf,
+  children,
 }: {
   minor: boolean;
   birthRequired: boolean;
   /** (T-0080) 3 dentro do cadastro embutido no agendamento, que fica sob o `h2` "1. Pessoa". */
   headingLevel?: 2 | 3;
   contactRef?: RefObject<ContactFieldsHandle | null>;
+  /** (ADR-0065) CPF, nascimento e busca na mesma linha, dentro da identificação. */
+  line?: boolean;
+  /** (ADR-0065) Na edição, o CPF gravado, mascarado: o campo vazio mantém esse número. */
+  currentCpf?: string | null;
+  /** (ADR-0065) As opções que ficam junto do CPF. */
+  children?: ReactNode;
 }) {
   const Heading = headingLevel === 3 ? "h3" : "h2";
   const form = useFormContext<C.PatientCreateRequest>();
@@ -100,6 +109,7 @@ export function CpfLookupSection({
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const missingId = useId();
   const lookupButton = useRef<HTMLButtonElement>(null);
   const request = useRef({ id: 0, busy: false });
   const { watch } = form;
@@ -275,6 +285,156 @@ export function CpfLookupSection({
       }
     }
   }
+  const failure = error && (
+    <div role="alert" className="rounded-lg bg-warning-soft p-4 text-sm text-warning">
+      <p>{error}</p>
+      <p>Você pode continuar preenchendo o cadastro à mão.</p>
+    </div>
+  );
+  const outcome = (
+    <div role="status" className="space-y-2 text-sm">
+      {busy && <p className="sr-only">Buscando dados do CPF…</p>}
+      {message && <p>{message}</p>}
+      {result && (
+        <>
+          {!result.matched ? (
+            <p>CPF não encontrado na consulta. Confira o número ou preencha à mão.</p>
+          ) : (
+            result.situation && (
+              <p className={result.situation !== "regular" ? "rounded-lg bg-warning-soft p-4 text-warning" : ""}>
+                Situação do CPF na Receita: {C.CPF_SITUATION_LABELS[result.situation]}.
+                {result.situation !== "regular" && " Confira os documentos da pessoa."}
+              </p>
+            )
+          )}
+          {result.source === "simulated" && (
+            <p className="text-xs text-muted-foreground">Consulta simulada (ambiente de testes, dados fictícios).</p>
+          )}
+        </>
+      )}
+    </div>
+  );
+  const choice = replacement && (
+    <PatientDialog
+      title="Usar os dados da consulta?"
+      description="O que você digitou é diferente do que a consulta encontrou. Escolha o que fica no cadastro."
+      onClose={keepEntered}
+    >
+      <div className="min-w-0 space-y-2 text-sm [overflow-wrap:anywhere]">
+        {replacement.conflicts.map(({ name, entered, found }) => (
+          <div key={name}>
+            <p>
+              {fieldLabels[name][0]}: {name === "birthDate" ? formatDate(entered) : entered}
+            </p>
+            <p>
+              {fieldLabels[name][1]}: {name === "birthDate" ? formatDate(found) : found}
+            </p>
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-3">
+        <Button
+          type="button"
+          variant="outline"
+          className="h-auto min-h-11 max-w-full whitespace-normal"
+          onClick={keepEntered}
+        >
+          Manter o que digitei
+        </Button>
+        <Button type="button" className="h-auto min-h-11 max-w-full whitespace-normal" onClick={chooseFound}>
+          Usar os dados da consulta
+        </Button>
+      </div>
+    </PatientDialog>
+  );
+  const pendingField = minor && !foreignDocument && (
+    <CheckField
+      name="cpfPending"
+      label="Ainda sem CPF"
+      onChange={(checked) => {
+        if (checked) form.setValue("cpf", null, { shouldDirty: true });
+      }}
+    />
+  );
+  const button = available && (
+    <Button
+      ref={lookupButton}
+      type="button"
+      variant={line ? "outline" : "default"}
+      className="min-h-11 max-w-full whitespace-normal [&_svg]:motion-reduce:animate-none"
+      disabled={!valid || form.formState.isSubmitting}
+      aria-describedby={line && !valid ? missingId : undefined}
+      loading={busy}
+      onClick={lookup}
+    >
+      {busy ? "Buscando dados do CPF…" : "Buscar dados do CPF"}
+    </Button>
+  );
+  if (line) {
+    const digits = C.onlyDigits(cpf ?? "").length;
+    return (
+      <div className="space-y-3">
+        {failure}
+        <div className="flex min-w-0 flex-wrap items-start gap-3 sm:gap-4">
+          {available && (
+            <div className="w-[calc(50%-0.375rem)] min-w-0 sm:w-40">
+              <TextField
+                name="cpf"
+                label="CPF"
+                required={!currentCpf}
+                format={(value) => {
+                  if (value) form.setValue("cpfPending", false, { shouldDirty: true });
+                  return C.formatCpf(C.onlyDigits(value).slice(0, 11));
+                }}
+              />
+            </div>
+          )}
+          <div className={`${available ? "w-[calc(50%-0.375rem)]" : "w-full"} min-w-0 sm:w-40`}>
+            <TextField name="birthDate" label="Data de nascimento" type="date" required={birthRequired} />
+          </div>
+          <div className="sm:pt-7">{button}</div>
+        </div>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-1">
+          {children}
+          {minor && !foreignDocument && (
+            <Controller
+              control={form.control}
+              name="cpfPending"
+              render={({ field }) => (
+                <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-9">
+                  <input
+                    ref={field.ref}
+                    type="checkbox"
+                    className="size-5 shrink-0 accent-primary"
+                    checked={!!field.value}
+                    onBlur={field.onBlur}
+                    onChange={(e) => {
+                      field.onChange(e.target.checked);
+                      if (e.target.checked) form.setValue("cpf", null, { shouldDirty: true });
+                    }}
+                  />
+                  Ainda sem CPF
+                </label>
+              )}
+            />
+          )}
+          {available && !valid && (
+            <p id={missingId} className="min-w-0 text-sm text-muted-foreground">
+              {currentCpf && !digits
+                ? `CPF gravado: ${currentCpf}. Digite só para trocar.`
+                : digits === 11
+                  ? "Este CPF não é válido. Confira os números para buscar."
+                  : digits
+                    ? `Para buscar, faltam ${11 - digits} ${11 - digits === 1 ? "número" : "números"} do CPF.`
+                    : "Para buscar, digite os 11 números do CPF."}
+            </p>
+          )}
+        </div>
+        {outcome}
+        {choice}
+      </div>
+    );
+  }
   return (
     <section aria-labelledby="cpf-lookup-title" className="surface space-y-5 p-4 sm:p-6">
       <Heading id="cpf-lookup-title" className="text-lg font-semibold">
@@ -284,12 +444,7 @@ export function CpfLookupSection({
         Digite o CPF e clique em Buscar dados do CPF. O nome, a data de nascimento, o sexo, o nome da mãe, os telefones,
         o e-mail e o endereço vêm preenchidos, e você confere.
       </p>
-      {error && (
-        <div role="alert" className="rounded-lg bg-warning-soft p-4 text-sm text-warning">
-          <p>{error}</p>
-          <p>Você pode continuar preenchendo o cadastro à mão.</p>
-        </div>
-      )}
+      {failure}
       <div className="grid min-w-0 gap-4 sm:grid-cols-2">
         {available && (
           <TextField
@@ -301,81 +456,10 @@ export function CpfLookupSection({
         )}
         <TextField name="birthDate" label="Data de nascimento" type="date" required={birthRequired} />
       </div>
-      {minor && !foreignDocument && (
-        <CheckField
-          name="cpfPending"
-          label="Ainda sem CPF"
-          onChange={(checked) => {
-            if (checked) form.setValue("cpf", null, { shouldDirty: true });
-          }}
-        />
-      )}
-      {available && (
-        <Button
-          ref={lookupButton}
-          type="button"
-          className="min-h-11 max-w-full whitespace-normal [&_svg]:motion-reduce:animate-none"
-          disabled={!valid || form.formState.isSubmitting}
-          loading={busy}
-          onClick={lookup}
-        >
-          {busy ? "Buscando dados do CPF…" : "Buscar dados do CPF"}
-        </Button>
-      )}
-      <div role="status" className="space-y-2 text-sm">
-        {busy && <p className="sr-only">Buscando dados do CPF…</p>}
-        {message && <p>{message}</p>}
-        {result && (
-          <>
-            {!result.matched ? (
-              <p>CPF não encontrado na consulta. Confira o número ou preencha à mão.</p>
-            ) : (
-              result.situation && (
-                <p className={result.situation !== "regular" ? "rounded-lg bg-warning-soft p-4 text-warning" : ""}>
-                  Situação do CPF na Receita: {C.CPF_SITUATION_LABELS[result.situation]}.
-                  {result.situation !== "regular" && " Confira os documentos da pessoa."}
-                </p>
-              )
-            )}
-            {result.source === "simulated" && (
-              <p className="text-xs text-muted-foreground">Consulta simulada (ambiente de testes, dados fictícios).</p>
-            )}
-          </>
-        )}
-      </div>
-      {replacement && (
-        <PatientDialog
-          title="Usar os dados da consulta?"
-          description="O que você digitou é diferente do que a consulta encontrou. Escolha o que fica no cadastro."
-          onClose={keepEntered}
-        >
-          <div className="min-w-0 space-y-2 text-sm [overflow-wrap:anywhere]">
-            {replacement.conflicts.map(({ name, entered, found }) => (
-              <div key={name}>
-                <p>
-                  {fieldLabels[name][0]}: {name === "birthDate" ? formatDate(entered) : entered}
-                </p>
-                <p>
-                  {fieldLabels[name][1]}: {name === "birthDate" ? formatDate(found) : found}
-                </p>
-              </div>
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-3">
-            <Button
-              type="button"
-              variant="outline"
-              className="h-auto min-h-11 max-w-full whitespace-normal"
-              onClick={keepEntered}
-            >
-              Manter o que digitei
-            </Button>
-            <Button type="button" className="h-auto min-h-11 max-w-full whitespace-normal" onClick={chooseFound}>
-              Usar os dados da consulta
-            </Button>
-          </div>
-        </PatientDialog>
-      )}
+      {pendingField}
+      {button}
+      {outcome}
+      {choice}
     </section>
   );
 }

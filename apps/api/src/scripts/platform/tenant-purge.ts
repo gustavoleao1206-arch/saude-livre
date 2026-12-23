@@ -200,6 +200,8 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['unit_schedule_settings'],
   ['consent_terms'],
   ['finance_settlement_batches'],
+  // ADR-0064: o arquivo aponta a conta.
+  ['finance_title_attachments'],
   ['finance_titles', 'sale_payments', 'sale_refunds', 'sale_requests'],
   // ADR-0057: a conta a pagar aponta a linha da apuração, que aponta a apuração.
   ['fiscal_assessment_lines'],
@@ -208,6 +210,11 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['fiscal_distribution_documents'],
   ['nfe_documents'],
   ['stock_transfer_lines'],
+  // ADR-0065: quem assina aponta o documento, que aponta o item e a unidade; a contratação aponta o item e as pessoas.
+  ['package_term_signers'],
+  ['package_term_documents'],
+  ['package_contracts'],
+  ['package_term_settings'],
   // M05: a origem da venda aponta a dose da agenda, que aponta o direito e a aplicação.
   // O direito aponta o item da venda. As quatro tabelas formam um único ciclo de chaves.
   ['appointment_items', 'vaccine_applications', 'dose_entitlements', 'sale_items'],

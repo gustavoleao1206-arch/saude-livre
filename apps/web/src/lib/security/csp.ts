@@ -24,6 +24,9 @@ export function buildCsp({ nonce, isDev }: { nonce: string; isDev: boolean }): s
     "font-src": ["'self'"],
     "connect-src": ["'self'", ...(isDev ? ["ws:"] : [])],
     "worker-src": ["'self'", "blob:"],
+    // (ADR-0064) Só o documento que a própria tela abriu da memória: o PDF ao lado dos campos. Nenhuma página, nem a do
+    // próprio site, entra num quadro, e o endereço blob herda esta política (scripts só com o nonce).
+    "frame-src": ["blob:"],
     "manifest-src": ["'self'"],
     "object-src": ["'none'"],
     "base-uri": ["'self'"],

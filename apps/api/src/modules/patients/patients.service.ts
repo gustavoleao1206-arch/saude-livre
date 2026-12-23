@@ -50,7 +50,8 @@ import {
 import type { ClientInfo } from '../../core/http/client-info.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
-import { hourWindowOf, type UsageCheck, UsageService } from '../../core/usage/usage.service.js';
+import { IdentifierRevealService } from '../../core/usage/identifier-reveal.service.js';
+import { type UsageCheck, UsageService } from '../../core/usage/usage.service.js';
 import { ConsentsService } from './consents.service.js';
 import {
   ageFacts,
@@ -231,6 +232,7 @@ export class PatientsService {
     private readonly store: PatientStore,
     private readonly consents: ConsentsService,
     private readonly usage: UsageService,
+    private readonly reveals: IdentifierRevealService,
     private readonly audit: AuditService,
     private readonly clock: ClockService,
     @Inject(CPF_LOOKUP_PROVIDER) private readonly cpfProvider: CpfLookupProvider,
@@ -604,15 +606,10 @@ export class PatientsService {
 
   /** "Mostrar completo": exige a permissão própria (no controller), é auditado e limitado. */
   async revealIdentifiers(auth: RequestAuth, client: ClientInfo, id: string): Promise<PatientIdentifiers> {
-    const tenantId = auth.session.tenantId;
     const outcome = await this.db.run(async (tx): Promise<Outcome<PatientIdentifiers>> => {
       const row = await this.store.requireRow(tx, id);
-      const limits = await this.limits(tx, tenantId);
-      const check = await this.usage.consume(tx, { tenantId, userId: auth.user.id }, 'identifier_reveal', [
-        { windowHours: 1, max: limits.identifierRevealsPerHour },
-        { windowHours: 24, max: limits.identifierRevealsPerDay },
-      ]);
-      if (!check.allowed) return this.limitReached(tx, auth, client, 'identifier_reveal', check);
+      const limited = await this.reveals.consume(tx, auth, client);
+      if (limited) return limited;
       const revealed = this.store.reveal(row);
       const fields = [
         ...(revealed.cpf ? ['cpf'] : []),
@@ -1403,8 +1400,6 @@ export class PatientsService {
         patientSearchesPerHour: true,
         patientIdentifierMissesPerDay: true,
         patientViewsPerDay: true,
-        identifierRevealsPerHour: true,
-        identifierRevealsPerDay: true,
       },
     });
   }
@@ -1441,42 +1436,15 @@ export class PatientsService {
     return null;
   }
 
-  /**
-   * Limite atingido: a ação é recusada (fora da transação, para a auditoria ficar gravada) e o
-   * evento `patient.usage_limit_reached` vai para a auditoria uma vez por janela e tipo.
-   */
-  private async limitReached(
+  /** Limite atingido: a recusa e a auditoria dela têm uma regra só (`IdentifierRevealService`). */
+  private limitReached(
     tx: TenantTransactionClient,
     auth: RequestAuth,
     client: ClientInfo,
     bucket: string,
     check: Extract<UsageCheck, { allowed: false }>,
   ): Promise<{ limited: number }> {
-    const now = this.clock.now();
-    const since = check.limit.windowHours === 1 ? hourWindowOf(now) : new Date(now.getTime() - 24 * 3_600_000);
-    const already = await tx.auditEvent.findFirst({
-      where: {
-        action: 'patient.usage_limit_reached',
-        actorUserId: auth.user.id,
-        occurredAt: { gte: since },
-        changes: { path: ['bucket'], equals: bucket },
-      },
-      select: { id: true },
-    });
-    if (!already) {
-      await this.audit.record(
-        {
-          ...actorOf(auth, client),
-          outcome: 'denied',
-          action: 'patient.usage_limit_reached',
-          entityType: 'patient',
-          entityLabel: null,
-          changes: { bucket, limit: check.limit.max, windowHours: check.limit.windowHours },
-        },
-        tx,
-      );
-    }
-    return { limited: check.retryAfterSeconds };
+    return this.reveals.limitReached(tx, auth, client, bucket, check);
   }
 
   /**

@@ -15,6 +15,7 @@ import {
   type DocumentReader,
   DocumentReaderUnavailableError,
 } from './document-reader.provider.js';
+import { DocumentOcr } from './document-ocr.js';
 
 /** O mês do limite e do uso: o calendário de Brasília (o país tem um fuso de negócio; o limite é da rede). */
 const MONTH_TIME_ZONE = 'America/Sao_Paulo';
@@ -35,6 +36,7 @@ export class DocumentAiService {
   constructor(
     private readonly usage: UsageService,
     @Inject(DOCUMENT_READER) readonly reader: DocumentReader,
+    private readonly ocr: DocumentOcr,
   ) {}
 
   /** O uso da IA no mês (a tela avisa antes; o administrador vê o custo). */
@@ -46,6 +48,7 @@ export class DocumentAiService {
     const used = await this.monthUsage(tx);
     return {
       aiEnabled: this.reader.enabled && tenant.documentAiReadsPerMonth > 0,
+      ocrEnabled: this.ocr.enabled,
       monthlyLimit: tenant.documentAiReadsPerMonth,
       usedThisMonth: used.count,
       estimatedCostUsd: (Number(used.costMicroUsd) / 1_000_000).toFixed(2),

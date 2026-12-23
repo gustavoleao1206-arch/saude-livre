@@ -4,6 +4,7 @@ import {
   FINANCE_MOVEMENT_KIND_LABELS,
   type FinanceAccountKind,
   type FinanceDepositConfirmRequestSchema,
+  type FinanceMovement,
   type FinanceMovementKind,
   type FinanceMovementListQueryParsed,
   type FinanceStatement,
@@ -17,6 +18,7 @@ import {
   moneyToCents,
   type SettlementBatch,
   type SettlementBatchCreateRequestSchema,
+  type SettlementLinkKind,
   settlementLineCents,
   settlementTitleChargesCents,
   SETTLEMENT_ADJUSTMENT_NOTE_FROM,
@@ -39,19 +41,27 @@ import type { TenantTransactionClient } from '../../core/tenancy/tenant-transact
 import { unitToday } from '../cash/cash.service.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { CATEGORY_RULE_SELECT, expenseCategoryRefusal, fixedAssetCategories } from './finance-category-rules.js';
+import { settledTitles } from './finance-counterparty.js';
 import { balanceOf, postFinance } from './finance-ledger.js';
 import { storedWithholdings, withholdingItems, withholdingsLeft } from './withholdings.js';
 
 export type SettlementBatchCreateInput = z.output<typeof SettlementBatchCreateRequestSchema>;
 export type FinanceTransferCreateInput = z.output<typeof FinanceTransferCreateRequestSchema>;
 export type FinanceDepositConfirmInput = z.output<typeof FinanceDepositConfirmRequestSchema>;
+/** (ADR-0064) O outro lado da baixa: as duas têm o mesmo id e se estornam juntas. */
+export interface SettlementLink {
+  readonly id: string;
+  readonly kind: SettlementLinkKind;
+}
+type MovementRow = Prisma.FinanceMovementGetPayload<object>;
 
 const fieldError = (path: string, message: string) =>
   new ProblemException('validation_failed', { errors: [{ path, message }] });
 const m2 = (v: { toFixed(d: number): string }): string => v.toFixed(2);
 /** Títulos cuja baixa mexe na venda (e trava a venda antes do título). */
 const SALE_LINKED = new Set<string>(['sale_invoice', 'sale_credit', 'refund', 'counter_pix', 'counter_transfer']);
-const cents = (v: { toFixed(d: number): string }): bigint => moneyToCents(m2(v));
+type Money = { toFixed(d: number): string };
+const cents = (v: Money): bigint => moneyToCents(m2(v));
 const dateOf = (d: Date): string => d.toISOString().slice(0, 10);
 const dateColumn = (day: string): Date => new Date(`${day}T00:00:00Z`);
 const brDay = (day: string): string => day.split('-').reverse().join('/');
@@ -113,8 +123,15 @@ export class FinanceSettlementsService {
     ]);
     const title = new Map(titles.map((t) => [t.id, t]));
     const userName = new Map(users.map((u) => [u.id, u.name]));
+    const other = batch.linkId
+      ? await tx.financeSettlementBatch.findFirst({
+          where: { linkId: batch.linkId, id: { not: batch.id } },
+          select: { id: true },
+        })
+      : null;
     return {
       id: batch.id,
+      link: other ? { kind: batch.linkKind as SettlementLinkKind, batchId: other.id } : null,
       direction: batch.direction as FinanceTitleDirection,
       account,
       settledOn: dateOf(batch.settledOn),
@@ -192,13 +209,19 @@ export class FinanceSettlementsService {
     auth: RequestAuth,
     client: ClientInfo,
     input: SettlementBatchCreateInput,
+    link: SettlementLink | null = null,
   ): Promise<SettlementBatch> {
     const readable = new Set(this.readable(auth));
     {
       const account = await tx.financeAccount.findUnique({ where: { id: input.accountId } });
       // Revisão da 4b (S4/N8): a conta da unidade com `finance.write` nela; a bancária sem unidade, só de rede.
       // Sem permissão, a mesma resposta da conta inexistente.
-      if (account?.status !== 'active' || !['bank', 'safe'].includes(account.kind) || !this.canWrite(auth, account)) {
+      // ADR-0064: o encontro de contas não tem dinheiro. Os dois lados passam pela conta em trânsito do CNPJ, que volta a zero.
+      const usable =
+        link?.kind === 'credit_offset'
+          ? account?.kind === 'transit'
+          : account !== null && ['bank', 'safe'].includes(account.kind) && this.canWrite(auth, account);
+      if (account?.status !== 'active' || !usable) {
         throw fieldError('accountId', 'Selecione uma conta bancária ou um cofre ativo');
       }
       const ids = input.lines.map((l) => l.titleId);
@@ -424,6 +447,8 @@ export class FinanceSettlementsService {
           adjustmentNote: input.adjustment?.note ?? null,
           reference: input.reference,
           recordedBy: auth.user.id,
+          linkId: link?.id ?? null,
+          linkKind: link?.kind ?? null,
         },
       });
       try {
@@ -506,91 +531,125 @@ export class FinanceSettlementsService {
     return this.db.run(async (tx) => {
       const line = await tx.financeSettlement.findUnique({ where: { id } });
       if (!line) throw new ProblemException('resource.not_found');
-      const title = await tx.financeTitle.findUniqueOrThrow({
-        where: { id: line.titleId },
+      const batch = await tx.financeSettlementBatch.findUniqueOrThrow({
+        where: { id: line.batchId },
+        select: { linkId: true },
+      });
+      // ADR-0064: a baixa ligada se estorna com a outra, na mesma transação. A saída volta antes da entrada, para a conta por
+      // onde as duas passaram nunca ficar sem saldo no meio do caminho.
+      const linked = batch.linkId
+        ? await tx.financeSettlementBatch.findMany({
+            where: { linkId: batch.linkId },
+            select: { id: true },
+            orderBy: { direction: 'asc' },
+          })
+        : [{ id: line.batchId }];
+      const lines = batch.linkId
+        ? await tx.financeSettlement.findMany({ where: { batchId: { in: linked.map((b) => b.id) } } })
+        : [line];
+      lines.sort((x, y) => linked.findIndex((b) => b.id === x.batchId) - linked.findIndex((b) => b.id === y.batchId));
+      const titles = await tx.financeTitle.findMany({
+        where: { id: { in: lines.map((l) => l.titleId) } },
         select: { id: true, saleId: true, unitId: true, origin: true },
       });
-      if (!readable.has(title.unitId)) throw new ProblemException('resource.not_found');
-      if (title.saleId) await tx.$queryRaw`SELECT id FROM sales WHERE id = ${title.saleId}::uuid FOR UPDATE`;
-      await tx.$queryRaw`SELECT id FROM finance_titles WHERE id = ${title.id}::uuid FOR UPDATE`;
-      await tx.$queryRaw`SELECT id FROM finance_settlements WHERE id = ${id}::uuid FOR UPDATE`;
-      const current = await tx.financeSettlement.findUniqueOrThrow({ where: { id } });
-      if (current.reversedAt) throw new ProblemException('finance.invalid_transition');
-      if (title.origin === 'refund') {
-        throw new ProblemException('finance.invalid_transition', { detail: 'A devolução já paga não se estorna.' });
-      }
-      if (current.recordedBy === auth.user.id) throw new ProblemException('finance.self_approval');
-      // Decisão 31: o título abatido não reabre.
-      const written = await tx.financeTitle.findUniqueOrThrow({
-        where: { id: title.id },
-        select: { writtenOffAt: true },
-      });
-      if (written.writtenOffAt) {
-        throw new ProblemException('finance.invalid_transition', {
-          detail: 'O título teve o saldo abatido: a baixa não se estorna.',
-        });
-      }
-      // Revisão da 4b (N3): a baixa do PIX ou da transferência do balcão não se estorna depois que a devolução
-      // sobre esse pagamento foi paga ao cliente.
-      if (title.origin === 'counter_pix' || title.origin === 'counter_transfer') {
-        const full = await tx.financeTitle.findUniqueOrThrow({ where: { id: title.id }, select: { paymentId: true } });
-        if (full.paymentId && (await tx.saleRefund.count({ where: { paymentId: full.paymentId, status: 'done' } }))) {
-          throw new ProblemException('finance.invalid_transition', {
-            detail: 'A devolução sobre este pagamento já foi paga ao cliente: a confirmação não se estorna.',
-          });
-        }
-      }
-      try {
-        await tx.financeSettlement.update({
-          where: { id },
-          data: { reversedAt: this.clock.now(), reversedBy: auth.user.id, reverseReason: reason },
-        });
-        await postFinance(tx, 'settlement_reversal', id, auth.user.id);
-      } catch (error) {
-        // A venda já foi reduzida depois desta baixa (crédito à empresa ou devolução): o pago não pode ficar
-        // abaixo do devolvido e do pendente (CHECK `sales_totals_check`).
-        if (isCheckViolation(error) && violatedConstraintOf(error) === 'sales_totals_check') {
-          throw new ProblemException('finance.invalid_transition', {
-            detail: 'A venda já tem crédito ou devolução sobre este valor; resolva-os antes de estornar a baixa.',
-          });
-        }
-        throw error;
-      }
-      // Revisão da 4b (N16): o título da nota cujo recebimento foi estornado não volta a ficar pagável.
-      const reopened = await tx.financeTitle.findUniqueOrThrow({
-        where: { id: title.id },
-        select: { flags: true, settledAmount: true, status: true },
-      });
-      if (
-        reopened.flags.includes('receipt_reversed_paid') &&
-        cents(reopened.settledAmount) === 0n &&
-        reopened.status !== 'cancelled'
-      ) {
-        await tx.financeTitle.update({
-          where: { id: title.id },
-          data: {
-            status: 'cancelled',
-            cancelledAt: this.clock.now(),
-            cancelledBy: auth.user.id,
-            cancelReason: 'Recebimento da nota estornado: o título sai com o estorno da baixa',
-            version: { increment: 1 },
-          },
-        });
-      }
-      await this.audit.record(
-        {
-          ...actorOf(auth, client),
-          unitId: title.unitId,
-          unitName: null,
-          action: 'finance.settlement_reversed',
-          entityType: 'settlement_batch',
-          entityId: current.batchId,
-          changes: { settlementId: id, titleId: title.id, amount: m2(current.amount), reason },
-        },
-        tx,
-      );
-      return this.batchView(tx, current.batchId);
+      const title = new Map(titles.map((t) => [t.id, t]));
+      if (!readable.has(title.get(line.titleId)!.unitId)) throw new ProblemException('resource.not_found');
+      if (titles.some((t) => !readable.has(t.unitId))) throw new ProblemException('access.forbidden');
+      const saleIds = [...new Set(titles.flatMap((t) => (t.saleId ? [t.saleId] : [])))].sort();
+      for (const saleId of saleIds) await tx.$queryRaw`SELECT id FROM sales WHERE id = ${saleId}::uuid FOR UPDATE`;
+      await tx.$queryRaw`
+        SELECT id FROM finance_titles WHERE id = ANY(${titles.map((t) => t.id)}::uuid[]) ORDER BY id FOR UPDATE`;
+      await tx.$queryRaw`
+        SELECT id FROM finance_settlements WHERE id = ANY(${lines.map((l) => l.id)}::uuid[]) ORDER BY id FOR UPDATE`;
+      for (const l of lines) await this.reverseLine(tx, auth, client, l.id, title.get(l.titleId)!, reason);
+      return this.batchView(tx, line.batchId);
     });
+  }
+
+  /** O estorno de uma linha, com a venda, o título e a linha já travados. */
+  private async reverseLine(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    title: { id: string; saleId: string | null; unitId: string; origin: string },
+    reason: string,
+  ): Promise<void> {
+    const current = await tx.financeSettlement.findUniqueOrThrow({ where: { id } });
+    if (current.reversedAt) throw new ProblemException('finance.invalid_transition');
+    if (title.origin === 'refund') {
+      throw new ProblemException('finance.invalid_transition', { detail: 'A devolução já paga não se estorna.' });
+    }
+    if (current.recordedBy === auth.user.id) throw new ProblemException('finance.self_approval');
+    // Decisão 31: o título abatido não reabre.
+    const written = await tx.financeTitle.findUniqueOrThrow({
+      where: { id: title.id },
+      select: { writtenOffAt: true },
+    });
+    if (written.writtenOffAt) {
+      throw new ProblemException('finance.invalid_transition', {
+        detail: 'O título teve o saldo abatido: a baixa não se estorna.',
+      });
+    }
+    // Revisão da 4b (N3): a baixa do PIX ou da transferência do balcão não se estorna depois que a devolução
+    // sobre esse pagamento foi paga ao cliente.
+    if (title.origin === 'counter_pix' || title.origin === 'counter_transfer') {
+      const full = await tx.financeTitle.findUniqueOrThrow({ where: { id: title.id }, select: { paymentId: true } });
+      if (full.paymentId && (await tx.saleRefund.count({ where: { paymentId: full.paymentId, status: 'done' } }))) {
+        throw new ProblemException('finance.invalid_transition', {
+          detail: 'A devolução sobre este pagamento já foi paga ao cliente: a confirmação não se estorna.',
+        });
+      }
+    }
+    try {
+      await tx.financeSettlement.update({
+        where: { id },
+        data: { reversedAt: this.clock.now(), reversedBy: auth.user.id, reverseReason: reason },
+      });
+      await postFinance(tx, 'settlement_reversal', id, auth.user.id);
+    } catch (error) {
+      // A venda já foi reduzida depois desta baixa (crédito à empresa ou devolução): o pago não pode ficar
+      // abaixo do devolvido e do pendente (CHECK `sales_totals_check`).
+      if (isCheckViolation(error) && violatedConstraintOf(error) === 'sales_totals_check') {
+        throw new ProblemException('finance.invalid_transition', {
+          detail: 'A venda já tem crédito ou devolução sobre este valor; resolva-os antes de estornar a baixa.',
+        });
+      }
+      throw error;
+    }
+    // Revisão da 4b (N16): o título da nota cujo recebimento foi estornado não volta a ficar pagável.
+    const reopened = await tx.financeTitle.findUniqueOrThrow({
+      where: { id: title.id },
+      select: { flags: true, settledAmount: true, status: true },
+    });
+    if (
+      reopened.flags.includes('receipt_reversed_paid') &&
+      cents(reopened.settledAmount) === 0n &&
+      reopened.status !== 'cancelled'
+    ) {
+      await tx.financeTitle.update({
+        where: { id: title.id },
+        data: {
+          status: 'cancelled',
+          cancelledAt: this.clock.now(),
+          cancelledBy: auth.user.id,
+          cancelReason: 'Recebimento da nota estornado: o título sai com o estorno da baixa',
+          version: { increment: 1 },
+        },
+      });
+    }
+    await this.audit.record(
+      {
+        ...actorOf(auth, client),
+        unitId: title.unitId,
+        unitName: null,
+        action: 'finance.settlement_reversed',
+        entityType: 'settlement_batch',
+        entityId: current.batchId,
+        changes: { settlementId: id, titleId: title.id, amount: m2(current.amount), reason },
+      },
+      tx,
+    );
   }
 
   // ---------------------------------------------------------------- transferências e depósitos
@@ -613,6 +672,9 @@ export class FinanceSettlementsService {
       where: { transferId: id, kind: { in: ['transfer_out', 'transfer_in'] } },
       select: { accountId: true, businessDate: true },
     });
+    const fee = t.feeTitleId
+      ? await tx.financeTitle.findUnique({ where: { id: t.feeTitleId }, select: { id: true, amount: true } })
+      : null;
     const dayAt = (accountId: string) => {
       const found = days.find((d) => d.accountId === accountId);
       return found ? dateOf(found.businessDate) : null;
@@ -629,6 +691,7 @@ export class FinanceSettlementsService {
       receivedAmount: t.receivedAmount ? m2(t.receivedAmount) : null,
       note: t.note,
       receiveNote: t.receiveNote,
+      fee: fee ? { titleId: fee.id, amount: m2(fee.amount) } : null,
       movedOn: dayAt(t.fromAccountId) ?? dateOf(t.recordedAt),
       // Sem valor recebido não há lançamento de chegada: vale o dia da confirmação.
       receivedOn: dayAt(t.toAccountId) ?? (t.receivedAt ? dateOf(t.receivedOn ?? t.receivedAt) : null),
@@ -656,22 +719,15 @@ export class FinanceSettlementsService {
 
   /**
    * Transferência entre contas do mesmo CNPJ (banco e cofre), na hora; depósito do cofre no banco pela conta
-   * de trânsito (entra quando o Financeiro confirma no extrato). O caixa só se movimenta pela sessão.
+   * de trânsito (entra quando o Financeiro confirma no extrato). O caixa só se movimenta pela sessão. Sempre dentro de
+   * uma transação já aberta: a conciliação (0.78.0) a liga ao extrato, e a tela (0.86.0) lança a tarifa junto.
    */
-  async createTransfer(
-    auth: RequestAuth,
-    client: ClientInfo,
-    input: FinanceTransferCreateInput,
-  ): Promise<FinanceTransfer> {
-    return this.db.run((tx) => this.recordTransfer(tx, auth, client, input));
-  }
-
-  /** A transferência dentro de uma transação já aberta (0.78.0): a conciliação a registra e já liga ao extrato. */
   async recordTransfer(
     tx: TenantTransactionClient,
     auth: RequestAuth,
     client: ClientInfo,
-    input: FinanceTransferCreateInput,
+    input: Omit<FinanceTransferCreateInput, 'fee'>,
+    fee: { titleId: string; amount: string } | null = null,
   ): Promise<FinanceTransfer> {
     {
       const [from, to] = await Promise.all([
@@ -708,6 +764,7 @@ export class FinanceSettlementsService {
           note: input.note,
           movedOn: input.movedOn ? dateColumn(input.movedOn) : null,
           recordedBy: auth.user.id,
+          feeTitleId: fee?.titleId ?? null,
         },
       });
       await postFinance(
@@ -730,6 +787,7 @@ export class FinanceSettlementsService {
             toAccountId: to!.id,
             amount: m2(transfer.amount),
             movedOn: input.movedOn,
+            ...(fee ? { feeTitleId: fee.titleId, fee: fee.amount } : {}),
           },
         },
         tx,
@@ -920,6 +978,19 @@ export class FinanceSettlementsService {
         this.networkReader(auth) ? {} : { unitId: { in: readable } },
       ];
       if (query.status) filters.push({ status: query.status });
+      if (query.accountId) filters.push({ OR: [{ fromAccountId: query.accountId }, { toAccountId: query.accountId }] });
+      if (query.from || query.to) {
+        const day = {
+          ...(query.from ? { gte: dateColumn(query.from) } : {}),
+          ...(query.to ? { lte: dateColumn(query.to) } : {}),
+        };
+        // Sem o dia informado, vale o do registro, no horário do Brasil (o mesmo dia do movimento).
+        const recorded = {
+          ...(query.from ? { gte: new Date(`${query.from}T00:00:00-03:00`) } : {}),
+          ...(query.to ? { lt: new Date(Date.parse(`${query.to}T00:00:00-03:00`) + 86_400_000) } : {}),
+        };
+        filters.push({ OR: [{ movedOn: day }, { movedOn: null, recordedAt: recorded }] });
+      }
       if (after) filters.push({ id: { lt: after.id } });
       const rows = await tx.financeTransfer.findMany({
         where: { AND: filters },
@@ -980,71 +1051,116 @@ export class FinanceSettlementsService {
       const page = pageFrom(rows, query.limit, (last) =>
         this.cursors.encodeName('finance_movements', owner, { name: last.id, id: last.id }),
       );
-      const ids = (pick: (r: (typeof rows)[number]) => string | null) => [
-        ...new Set(page.items.map(pick).filter((x): x is string => !!x)),
-      ];
-      const [units, users, transfers, payments, refunds] = await Promise.all([
-        tx.unit.findMany({ where: { id: { in: ids((r) => r.unitId) } }, select: { id: true, name: true } }),
-        tx.user.findMany({ where: { id: { in: ids((r) => r.recordedBy) } }, select: { id: true, name: true } }),
-        tx.financeTransfer.findMany({
-          where: { id: { in: ids((r) => r.transferId) } },
-          select: { id: true, fromAccountId: true, toAccountId: true },
-        }),
-        tx.salePayment.findMany({ where: { id: { in: ids((r) => r.paymentId) } }, select: { id: true, saleId: true } }),
-        tx.saleRefund.findMany({ where: { id: { in: ids((r) => r.refundId) } }, select: { id: true, saleId: true } }),
-      ]);
-      const sales = await tx.sale.findMany({
-        where: { id: { in: [...payments.map((p) => p.saleId), ...refunds.map((r) => r.saleId)] } },
-        select: { id: true, number: true },
-      });
-      const otherAccounts = await tx.financeAccount.findMany({
-        where: { id: { in: transfers.flatMap((t) => [t.fromAccountId, t.toAccountId]) } },
-        select: { id: true, name: true },
-      });
-      const unitName = new Map(units.map((u) => [u.id, u.name]));
-      const userName = new Map(users.map((u) => [u.id, u.name]));
-      const transfer = new Map(transfers.map((t) => [t.id, t]));
-      const accountName = new Map(otherAccounts.map((a) => [a.id, a.name]));
-      const saleNumber = new Map(sales.map((s) => [s.id, s.number]));
-      const paymentSale = new Map(payments.map((p) => [p.id, p.saleId]));
-      const refundSale = new Map(refunds.map((r) => [r.id, r.saleId]));
-      const describe = (r: (typeof rows)[number]): string => {
-        const kind = r.kind as FinanceMovementKind;
-        const base = FINANCE_MOVEMENT_KIND_LABELS[kind];
-        if (r.transferId) {
-          const t = transfer.get(r.transferId);
-          const other = t ? (t.fromAccountId === accountId ? t.toAccountId : t.fromAccountId) : null;
-          return other ? `${base} · ${accountName.get(other) ?? ''}` : base;
-        }
-        const saleId = r.paymentId ? paymentSale.get(r.paymentId) : r.refundId ? refundSale.get(r.refundId) : null;
-        if (saleId) return `${base} · venda nº ${String(saleNumber.get(saleId) ?? '')}`;
-        return base;
-      };
       // O saldo da conta bancária e o do trânsito (do CNPJ inteiro) só para a rede (S11; revisão da 4b, S5).
       const showBalance = network || (account.unitId !== null && account.kind !== 'bank');
       const balance = showBalance ? await balanceOf(tx, accountId) : null;
+      const [views, titles] = await Promise.all([
+        this.movementViews(tx, page.items),
+        settledTitles(
+          tx,
+          auth,
+          page.items.map((r) => r.settlementBatchId),
+        ),
+      ]);
       return {
-        items: page.items.map((r) => ({
-          id: r.id,
-          kind: r.kind as FinanceMovementKind,
-          amount: m2(r.amount),
-          businessDate: dateOf(r.businessDate),
-          unitId: r.unitId,
-          unitName: r.unitId ? (unitName.get(r.unitId) ?? null) : null,
-          description: describe(r),
-          settlementBatchId: r.settlementBatchId,
-          transferId: r.transferId,
-          sessionId: r.sessionId,
-          recorded: {
-            at: r.recordedAt.toISOString(),
-            userId: r.recordedBy,
-            name: r.recordedBy ? (userName.get(r.recordedBy) ?? '') : '',
-          },
-        })),
+        items: views.map((v) => {
+          const settled = v.settlementBatchId ? (titles.get(v.settlementBatchId) ?? []) : [];
+          return { ...v, titles: settled.slice(0, 3), titlesCount: settled.length };
+        }),
         nextCursor: page.nextCursor,
         balance,
+        period: showBalance ? await this.period(tx, accountId, query) : null,
         asOf: this.clock.now().toISOString(),
       };
     });
+  }
+
+  /** O período do extrato (ADR-0064): saldo inicial + entradas − saídas = saldo final. O saldo da conta é a soma do razão. */
+  private async period(
+    tx: TenantTransactionClient,
+    accountId: string,
+    query: Pick<FinanceMovementListQueryParsed, 'from' | 'to'>,
+  ): Promise<FinanceStatement['period']> {
+    const from = query.from ? dateColumn(query.from) : null;
+    const to = query.to ? dateColumn(query.to) : null;
+    const [row] = await tx.$queryRaw<{ opening: Money; inflow: Money; outflow: Money }[]>`
+      SELECT coalesce(sum(m.amount) FILTER (WHERE m.business_date < ${from}::date), 0) AS opening,
+             coalesce(sum(m.amount) FILTER (WHERE m.amount > 0
+               AND (${from}::date IS NULL OR m.business_date >= ${from}::date)), 0) AS inflow,
+             coalesce(-sum(m.amount) FILTER (WHERE m.amount < 0
+               AND (${from}::date IS NULL OR m.business_date >= ${from}::date)), 0) AS outflow
+        FROM finance_movements m
+       WHERE m.account_id = ${accountId}::uuid AND (${to}::date IS NULL OR m.business_date <= ${to}::date)`;
+    const [opening, inflow, outflow] = [cents(row!.opening), cents(row!.inflow), cents(row!.outflow)];
+    return {
+      from: query.from ?? null,
+      to: query.to ?? null,
+      opening: centsToMoney(opening),
+      inflow: centsToMoney(inflow),
+      outflow: centsToMoney(outflow),
+      closing: centsToMoney(opening + inflow - outflow),
+    };
+  }
+
+  /** Os movimentos como no extrato: o texto diz a venda ou a outra conta, nunca a pessoa. */
+  async movementViews(tx: TenantTransactionClient, rows: readonly MovementRow[]): Promise<FinanceMovement[]> {
+    if (rows.length === 0) return [];
+    const ids = (pick: (r: MovementRow) => string | null) => [
+      ...new Set(rows.map(pick).filter((x): x is string => !!x)),
+    ];
+    const [units, users, transfers, payments, refunds] = await Promise.all([
+      tx.unit.findMany({ where: { id: { in: ids((r) => r.unitId) } }, select: { id: true, name: true } }),
+      tx.user.findMany({ where: { id: { in: ids((r) => r.recordedBy) } }, select: { id: true, name: true } }),
+      tx.financeTransfer.findMany({
+        where: { id: { in: ids((r) => r.transferId) } },
+        select: { id: true, fromAccountId: true, toAccountId: true },
+      }),
+      tx.salePayment.findMany({ where: { id: { in: ids((r) => r.paymentId) } }, select: { id: true, saleId: true } }),
+      tx.saleRefund.findMany({ where: { id: { in: ids((r) => r.refundId) } }, select: { id: true, saleId: true } }),
+    ]);
+    const sales = await tx.sale.findMany({
+      where: { id: { in: [...payments.map((p) => p.saleId), ...refunds.map((r) => r.saleId)] } },
+      select: { id: true, number: true },
+    });
+    const otherAccounts = await tx.financeAccount.findMany({
+      where: { id: { in: transfers.flatMap((t) => [t.fromAccountId, t.toAccountId]) } },
+      select: { id: true, name: true },
+    });
+    const unitName = new Map(units.map((u) => [u.id, u.name]));
+    const userName = new Map(users.map((u) => [u.id, u.name]));
+    const transfer = new Map(transfers.map((t) => [t.id, t]));
+    const accountName = new Map(otherAccounts.map((a) => [a.id, a.name]));
+    const saleNumber = new Map(sales.map((s) => [s.id, s.number]));
+    const paymentSale = new Map(payments.map((p) => [p.id, p.saleId]));
+    const refundSale = new Map(refunds.map((r) => [r.id, r.saleId]));
+    const describe = (r: MovementRow): string => {
+      const kind = r.kind as FinanceMovementKind;
+      const base = FINANCE_MOVEMENT_KIND_LABELS[kind];
+      if (r.transferId) {
+        const t = transfer.get(r.transferId);
+        const other = t ? (t.fromAccountId === r.accountId ? t.toAccountId : t.fromAccountId) : null;
+        return other ? `${base} · ${accountName.get(other) ?? ''}` : base;
+      }
+      const saleId = r.paymentId ? paymentSale.get(r.paymentId) : r.refundId ? refundSale.get(r.refundId) : null;
+      if (saleId) return `${base} · venda nº ${String(saleNumber.get(saleId) ?? '')}`;
+      return base;
+    };
+    return rows.map((r) => ({
+      id: r.id,
+      kind: r.kind as FinanceMovementKind,
+      amount: m2(r.amount),
+      businessDate: dateOf(r.businessDate),
+      unitId: r.unitId,
+      unitName: r.unitId ? (unitName.get(r.unitId) ?? null) : null,
+      description: describe(r),
+      settlementBatchId: r.settlementBatchId,
+      transferId: r.transferId,
+      sessionId: r.sessionId,
+      recorded: {
+        at: r.recordedAt.toISOString(),
+        userId: r.recordedBy,
+        name: r.recordedBy ? (userName.get(r.recordedBy) ?? '') : '',
+      },
+    }));
   }
 }

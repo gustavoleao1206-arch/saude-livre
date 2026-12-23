@@ -12,6 +12,10 @@ import { DiscountField } from "./quick-sale-items";
 import type { Cart, Discount, Quote } from "./quick-sale-model";
 import type { useSaleDraft } from "./use-sale-draft";
 import { usePdv } from "./rollout";
+import { SavedParties } from "@/features/packages/contract/parties";
+import { savedChoice } from "@/features/packages/contract/choice";
+import { recordHref } from "@/features/patients/redesign/return";
+import { usePatientRedesign } from "@/features/patients/redesign/rollout";
 
 export function SaleReview({
   sale,
@@ -32,6 +36,7 @@ export function SaleReview({
 }) {
   const { can } = useCommerce();
   const pdv = usePdv();
+  const contracting = usePatientRedesign();
   const receiving = pdv && !approve && sale.billing === "counter" && can("sales.cash.operate");
   const [ack, setAck] = useState(false);
   const [checked, setChecked] = useState(false);
@@ -72,6 +77,9 @@ export function SaleReview({
                   {item.packageQuote?.expires &&
                     " · Proposta até " + item.packageQuote.expires.split("-").reverse().join("/")}
                 </p>
+              )}
+              {contracting && item.package && item.beneficiary && (
+                <SavedParties beneficiary={item.beneficiary} choice={savedChoice(item)} payer={sale.payer} />
               )}
               <PackageWarnings item={item} />
             </li>
@@ -142,7 +150,7 @@ export function SaleReview({
   );
 }
 
-function ErrorMessage({ error }: { error: unknown }) {
+function ErrorMessage({ error, payerHref }: { error: unknown; payerHref?: string }) {
   const { can } = useCommerce();
   const fields = problemFieldErrors(error);
   return (
@@ -158,7 +166,11 @@ function ErrorMessage({ error }: { error: unknown }) {
         );
       })}
       {error instanceof ProblemError && error.code === "sale.payer_incomplete" && can("patients.write") && (
-        <Link target="_blank" rel="noopener noreferrer" className="text-link underline" href="/pacientes">
+        <Link
+          {...(!payerHref && { target: "_blank", rel: "noopener noreferrer" })}
+          className="text-link underline"
+          href={payerHref ?? "/pacientes"}
+        >
           Completar cadastro do pagador
         </Link>
       )}
@@ -197,6 +209,7 @@ export function Summary({
 }) {
   const { can } = useCommerce();
   const pdv = usePdv();
+  const contracting = usePatientRedesign();
   const { sale, saving, uncertain, changed, priceChanged } = draft;
   const totals = quote.totals;
   const received = sale?.paidTotal ?? "0.00";
@@ -277,7 +290,16 @@ export function Summary({
             {sale && " Total salvo · " + formatMoney(sale.total)}
           </p>
         )}
-        {!!failure && <ErrorMessage error={failure} />}
+        {!!failure && (
+          <ErrorMessage
+            error={failure}
+            payerHref={
+              contracting && sale && cart.payer
+                ? recordHref(cart.payer.personId, { place: "orcamento", sale: sale.id }, "cpf")
+                : undefined
+            }
+          />
+        )}
         {conflict && (
           <div role="alert" className="space-y-1">
             <p>O rascunho mudou em outra sessão. A edição foi interrompida para preservar as alterações.</p>
@@ -338,7 +360,9 @@ export function Summary({
           O rascunho não recebe pagamentos, movimenta estoque ou emite documentos fiscais.
         </p>
       </aside>
-      <div className="fixed inset-x-0 bottom-0 z-20 flex flex-wrap items-center justify-between gap-2 border-t bg-background px-4 pt-3 pb-[max(.75rem,env(safe-area-inset-bottom))] shadow-lg lg:hidden print:hidden [body:has(input:focus)_&]:hidden [body:has(textarea:focus)_&]:hidden">
+      {/* Some enquanto se digita e volta com um atraso: se voltasse na hora, apareceria embaixo do dedo e engoliria o toque
+          que tirou o cursor do campo. */}
+      <div className="fixed inset-x-0 bottom-0 z-20 flex flex-wrap items-center justify-between gap-2 border-t bg-background px-4 pt-3 pb-[max(.75rem,env(safe-area-inset-bottom))] shadow-lg transition-[visibility] delay-300 duration-0 lg:hidden print:hidden [body:has(input:focus,textarea:focus)_&]:invisible [body:has(input:focus,textarea:focus)_&]:delay-0">
         <div className="min-w-0 break-words">
           <p className="text-xs text-muted-foreground">Total</p>
           <strong className="tabular-nums">{total}</strong>

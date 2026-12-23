@@ -649,7 +649,9 @@ describe('Conciliação bancária e de cartões (ADR-0059, sl_test)', () => {
       kind: 'card',
       on: today(),
       label: 'Repasse Maquininha Fictícia · 1 parcela',
+      card: { gross: '150.00', fee: '3.00', net: '147.00' },
     });
+    expect(of('PIX BALCAO')!.card).toBeNull();
     expect(of('BOLETO ENERGIA')).toMatchObject({ kind: 'title', resolution: { titles: [{ titleId: bill.id }] } });
     // O que a tela manda de volta é a própria sugestão.
     await done(found.items.map((i) => ({ lineIds: [i.line.id], resolution: i.resolution })));

@@ -8,6 +8,9 @@ import { SupplyForm } from "@/features/sales/form-errors";
 import { useCommerce, useLoad, LoadState, Section, Modal, Field, Notice, Result, Stamp } from "@/features/sales/shared";
 import { PackagesPage, usePackages } from "./shared";
 import { usePackageWorkspace } from "./rollout";
+import { usePatientRedesign } from "@/features/patients/redesign/rollout";
+import { ContractSearch } from "./contract/contracts";
+import { OfficialModelButton, UnitTermSettings } from "./contract/settings";
 
 export function PackageTermsPage() {
   const { session, can } = useCommerce();
@@ -145,7 +148,8 @@ function TermHistory({ terms, publish }: { terms: C.PackageTerm[]; publish?: (te
 
 function Terms() {
   const api = usePackages();
-  const { network } = useCommerce();
+  const { network, can } = useCommerce();
+  const contracting = usePatientRedesign();
   const manage = network("packages.manage");
   const workspace = usePackageWorkspace();
   const state = useLoad(useCallback(() => api.terms(), [api]));
@@ -202,6 +206,8 @@ function Terms() {
           ))}
         </>
       )}
+      {contracting && can("sales.read") && can("patients.read") && <ContractSearch />}
+      {contracting && manage && <UnitTermSettings />}
       {draft && manage && (
         <Modal title="Novo rascunho" onClose={() => setDraft(false)}>
           <SupplyForm
@@ -215,6 +221,7 @@ function Terms() {
               setResult("Rascunho salvo.");
             }}
           >
+            {contracting && <OfficialModelButton />}
             <Field
               name="body"
               label="Texto do termo"

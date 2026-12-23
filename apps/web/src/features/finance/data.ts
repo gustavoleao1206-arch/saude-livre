@@ -119,6 +119,27 @@ export interface FinanceData {
   /** `POST /finance/recurring-payables/:id/cancel` ("Excluir" do rascunho ou do modelo a aprovar). */
   cancelRecurringPayable(id: string, input: C.FinanceRecurringReasonRequest): Promise<C.FinanceRecurringPayable>;
 
+  /** (0.86.0, ADR-0064) `POST /finance/recurring-payables/:id/pause|resume` (`finance.write`). */
+  pauseRecurringPayable(id: string, input: C.FinanceRecurringReasonRequest): Promise<C.FinanceRecurringPayable>;
+  resumeRecurringPayable(id: string, input: C.FinanceVersionRequest): Promise<C.FinanceRecurringPayable>;
+
+  // --- Tela nova (0.86.0, ADR-0064) ---
+  /** `POST /finance/titles/search`: a lista com texto, janela de vencimento e ordem; o texto vai no corpo. */
+  searchTitles(query: C.FinanceTitleSearchRequest): Promise<C.FinanceTitlePage>;
+  /** `GET /finance/titles/summary`: quantidade e saldo em aberto em cada janela de vencimento. */
+  titleSummary(query: C.FinanceTitleSummaryQuery): Promise<C.FinanceTitleSummary>;
+  /** `GET /finance/movements`: os lançamentos que explicam o realizado do fluxo de caixa. */
+  cashMovements(query: C.FinanceCashMovementQuery): Promise<C.FinanceCashMovementPage>;
+  /** `POST /finance/customer-advances/customers/search`: o crédito disponível por cliente. */
+  advanceCustomers(query: C.CustomerAdvanceCustomerSearch): Promise<C.CustomerAdvanceCustomerPage>;
+  /** `GET /finance/customer-advances/customers/:kind/:id`: o extrato do cliente. */
+  advanceStatement(
+    customer: Pick<C.CustomerAdvanceCustomerRef, "kind" | "id">,
+    query: C.CustomerAdvanceStatementQuery,
+  ): Promise<C.CustomerAdvanceStatement>;
+  /** `POST /finance/customer-advances/offsets` → 201: o crédito da empresa abate uma fatura dela, sem dinheiro. */
+  offsetCredit(input: C.CustomerCreditOffsetRequest): Promise<C.CustomerCreditOffset>;
+
   // --- Baixas (4b) ---
   /** `POST /finance/settlement-batches` → 201 (simples ou agrupada; ajuste só na do adquirente). */
   createSettlement(input: C.SettlementBatchCreateRequest): Promise<C.SettlementBatch>;
@@ -501,6 +522,73 @@ export function createFinanceData(session: C.SessionContext): FinanceData {
           body: parseInput(C.FinanceRecurringReasonRequestSchema, input),
         }),
       ),
+    pauseRecurringPayable: async (id, input) =>
+      parseData(
+        C.FinanceRecurringPayableSchema,
+        await browserApi.POST("/api/v1/finance/recurring-payables/{id}/pause", {
+          params: once(id),
+          body: parseInput(C.FinanceRecurringReasonRequestSchema, input),
+        }),
+      ),
+    resumeRecurringPayable: async (id, input) =>
+      parseData(
+        C.FinanceRecurringPayableSchema,
+        await browserApi.POST("/api/v1/finance/recurring-payables/{id}/resume", {
+          params: once(id),
+          body: version(input),
+        }),
+      ),
+
+    searchTitles: async (query) =>
+      parseData(
+        C.FinanceTitlePageSchema,
+        await browserApi.POST("/api/v1/finance/titles/search", {
+          params: { header },
+          body: parseInput(C.FinanceTitleSearchRequestSchema, query),
+        }),
+      ),
+    titleSummary: async (query) =>
+      parseData(
+        C.FinanceTitleSummarySchema,
+        await browserApi.GET("/api/v1/finance/titles/summary", {
+          params: { query: queryOf(C.FinanceTitleSummaryQuerySchema, query), header },
+        }),
+      ),
+    cashMovements: async (query) =>
+      parseData(
+        C.FinanceCashMovementPageSchema,
+        await browserApi.GET("/api/v1/finance/movements", {
+          params: { query: queryOf(C.FinanceCashMovementQuerySchema, query), header },
+        }),
+      ),
+    advanceCustomers: async (query) =>
+      parseData(
+        C.CustomerAdvanceCustomerPageSchema,
+        await browserApi.POST("/api/v1/finance/customer-advances/customers/search", {
+          params: { header },
+          body: parseInput(C.CustomerAdvanceCustomerSearchSchema, query),
+        }),
+      ),
+    advanceStatement: async ({ kind, id }, query) =>
+      parseData(
+        C.CustomerAdvanceStatementSchema,
+        await browserApi.GET("/api/v1/finance/customer-advances/customers/{kind}/{id}", {
+          params: {
+            path: { kind, id: pathId(id) },
+            query: queryOf(C.CustomerAdvanceStatementQuerySchema, query),
+            header,
+          },
+        }),
+      ),
+    offsetCredit: async (input) =>
+      parseData(
+        C.CustomerCreditOffsetSchema,
+        await browserApi.POST("/api/v1/finance/customer-advances/offsets", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.CustomerCreditOffsetRequestSchema, input),
+        }),
+      ),
+
     revealPaymentKey: async (id) =>
       parseData(
         C.FinanceTitlePaymentKeySchema,
