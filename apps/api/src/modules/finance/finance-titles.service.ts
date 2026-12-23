@@ -51,6 +51,7 @@ import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
 import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
 import { sql } from '../../core/tenancy/sql.js';
+import { TenantContext } from '../../core/tenancy/tenant-context.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { noChanges } from '../catalog/catalog.service.js';
@@ -145,6 +146,13 @@ const DATABASE_PROBLEMS: Record<string, 'finance.invalid_transition'> = {
   finance_post_review: 'finance.invalid_transition',
 };
 
+/** A pagar que ainda espera a aprovação de outra pessoa antes da baixa (decisão 12). */
+const needsApproval = (r: TitleRow): boolean =>
+  r.direction === 'payable' &&
+  TITLES_NEEDING_APPROVAL.has(r.origin) &&
+  !r.flags.includes('approval_waived') &&
+  (r.status === 'to_review' || r.status === 'open');
+
 /**
  * Títulos a receber e a pagar (M06 2.4.10 e 2.4.11, Etapa 4b). Ler com `finance.read` nas unidades do
  * título; lançar, editar, conferir e ver a chave da devolução com `finance.write` na unidade; aprovar e
@@ -159,6 +167,7 @@ export class FinanceTitlesService {
     private readonly clock: ClockService,
     private readonly keys: PaymentKeyCipher,
     private readonly settlements: FinanceSettlementsService,
+    private readonly context: TenantContext,
   ) {}
 
   private readable(auth: RequestAuth): string[] {
@@ -172,13 +181,43 @@ export class FinanceTitlesService {
     return new Map(rows.map((r) => [r.id, dateOf(r.d)]));
   }
 
+  /**
+   * As contas que esta pessoa não aprova (decisão 12): lançou, conferiu ou mudou o valor. Nas parcelas da mesma conta, quem lançou
+   * ou mudou o valor de uma não aprova as outras (ADR-0064). A regra é uma só para recusar a aprovação e para avisar na tela.
+   */
+  private async involvedIn(
+    tx: TenantTransactionClient,
+    userId: string | null,
+    rows: readonly TitleRow[],
+  ): Promise<Set<string>> {
+    if (!userId) return new Set();
+    const groups = [...new Set(rows.map((r) => r.groupId).filter((x): x is string => !!x))];
+    const mine = groups.length
+      ? await tx.financeTitle.findMany({
+          where: { groupId: { in: groups }, OR: [{ createdBy: userId }, { amountChangedBy: userId }] },
+          select: { groupId: true },
+          distinct: ['groupId'],
+        })
+      : [];
+    const involved = new Set(mine.map((r) => r.groupId));
+    return new Set(
+      rows
+        .filter(
+          (r) =>
+            [r.createdBy, r.reviewedBy, r.amountChangedBy].includes(userId) ||
+            (r.groupId !== null && involved.has(r.groupId)),
+        )
+        .map((r) => r.id),
+    );
+  }
+
   // ---------------------------------------------------------------- visão
 
   async views(tx: TenantTransactionClient, rows: readonly TitleRow[], detail = true): Promise<FinanceTitle[]> {
     if (rows.length === 0) return [];
     const extras = detail ? await this.detailExtras(tx, rows) : null;
     const ids = (pick: (r: TitleRow) => string | null) => [...new Set(rows.map(pick).filter((x): x is string => !!x))];
-    const [units, sales, categories, accounts, users, refunds, today] = await Promise.all([
+    const [units, sales, categories, accounts, users, refunds, today, involved] = await Promise.all([
       tx.unit.findMany({ where: { id: { in: ids((r) => r.unitId) } }, select: { id: true, name: true } }),
       tx.sale.findMany({ where: { id: { in: ids((r) => r.saleId) } }, select: { id: true, number: true } }),
       tx.financeCategory.findMany({
@@ -211,6 +250,7 @@ export class FinanceTitlesService {
         select: { id: true, paymentKeyHint: true },
       }),
       this.todays(tx),
+      this.involvedIn(tx, this.context.get()?.userId ?? null, rows.filter(needsApproval)),
     ]);
     const unitName = new Map(units.map((u) => [u.id, u.name]));
     const saleNumber = new Map(sales.map((s) => [s.id, s.number]));
@@ -255,11 +295,8 @@ export class FinanceTitlesService {
         groupId: r.groupId,
         flags: r.flags as FinanceTitleFlag[],
         overdue: OPEN.has(status) && dueOn !== null && open > 0n && dueOn < (today.get(r.unitId) ?? dueOn),
-        approvalRequired:
-          r.direction === 'payable' &&
-          TITLES_NEEDING_APPROVAL.has(r.origin) &&
-          !r.flags.includes('approval_waived') &&
-          (status === 'to_review' || status === 'open'),
+        approvalRequired: needsApproval(r),
+        approvalNeedsOther: involved.has(r.id),
         version: r.version,
         createdAt: r.createdAt.toISOString(),
         paymentKeyMasked: hint ? `•••• ${hint}` : null,
@@ -1231,17 +1268,9 @@ export class FinanceTitlesService {
       if (row.direction !== 'payable' || !TITLES_NEEDING_APPROVAL.has(row.origin) || row.status !== 'open') {
         throw new ProblemException('finance.invalid_transition');
       }
-      if (row.createdBy === auth.user.id || row.reviewedBy === auth.user.id || row.amountChangedBy === auth.user.id) {
+      if ((await this.involvedIn(tx, auth.user.id, [row])).has(id)) {
         throw new ProblemException('finance.self_approval');
       }
-      // Parcelas da mesma conta: quem lançou ou mudou o valor de uma não aprova as outras (ADR-0064).
-      const involved =
-        row.groupId &&
-        (await tx.financeTitle.findFirst({
-          where: { groupId: row.groupId, OR: [{ createdBy: auth.user.id }, { amountChangedBy: auth.user.id }] },
-          select: { id: true },
-        }));
-      if (involved) throw new ProblemException('finance.self_approval');
       await this.write(tx, id, {
         status: 'approved',
         approvedAt: this.clock.now(),

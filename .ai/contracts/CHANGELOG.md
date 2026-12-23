@@ -33,6 +33,14 @@ seis colunas nulas em `sales` e `sale_items`. O 0.88.0 é do envio ao DATASUS (A
 ### Mudou
 - `CompanyContract.prices` passa a ser a parte avulsa (vacinas e serviços) da tabela que vale hoje. No contrato que já existe, é a mesma lista de antes.
 
+## 0.87.1 — 2026-12-22 (Quem pode aprovar a conta, já na lista)
+
+ADR-0064, T-0101. Sem migração.
+
+### Novo
+- `FinanceTitleListItem.approvalNeedsOther` (também no detalhe): a conta espera aprovação, mas não a de quem está lendo, que lançou, conferiu ou
+  mudou o valor dela ou de outra parcela dela. É a mesma regra que recusa `POST /finance/titles/:id/approve` com `finance.self_approval`.
+
 ## 0.87.0 — 2026-12-22 (Contratação e termo de cada pacote)
 
 ADR-0065, T-0102. Migração `20261222190000_m09_contratacao_e_termo`, só de acréscimo: `package_contracts`, `package_term_documents`,

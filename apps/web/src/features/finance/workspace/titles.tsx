@@ -608,7 +608,7 @@ function TitleRow({
   const next: readonly [TitleTask | null, string] =
     canWrite && t.status === "to_review"
       ? ["review", "Conferir"]
-      : canApprove && t.approvalRequired && t.status === "open"
+      : canApprove && t.approvalRequired && !t.approvalNeedsOther && t.status === "open"
         ? ["approve", "Aprovar"]
         : selectable(t, canWrite)
           ? ["settle", payable ? "Pagar" : "Receber"]
@@ -678,6 +678,9 @@ function TitleRow({
       </Cell>
       <Cell kind="aux">
         <Chip tone={state.tone}>{state.text}</Chip>
+        {canApprove && t.approvalNeedsOther && t.status === "open" && (
+          <span className="ml-1 text-xs text-muted-foreground">por outra pessoa</span>
+        )}
         {t.flags.includes("possible_duplicate") && <span className="ml-1 text-xs text-warning">pode ser repetida</span>}
       </Cell>
       <Cell kind="action">

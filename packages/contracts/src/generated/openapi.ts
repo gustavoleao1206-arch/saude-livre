@@ -5752,7 +5752,7 @@ export interface paths {
     put?: never;
     /**
      * Aprova o aditivo: as condições e a tabela nova passam a valer na data dele
-     * @description Quem importou o aditivo não aprova. As vendas anteriores não mudam.
+     * @description Quem lançou o aditivo não aprova. As vendas anteriores não mudam.
      */
     post: operations['approveContractAmendment'];
     delete?: never;

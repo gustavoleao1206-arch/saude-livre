@@ -187,6 +187,11 @@ const titleCore = {
   /** A pagar que ainda precisa da aprovação de outra pessoa antes da baixa (decisão 12). */
   approvalRequired: z.boolean(),
   /**
+   * (0.87.1, decisão 12) Espera aprovação, mas não a de quem está lendo: a pessoa lançou, conferiu ou mudou o valor desta
+   * conta, ou lançou ou mudou o valor de outra parcela dela. É a mesma regra que recusa a aprovação (`finance.self_approval`).
+   */
+  approvalNeedsOther: z.boolean(),
+  /**
    * (0.16.1, decisão 37) Despesa já paga: quem a conferiu depois (outra pessoa com `finance.approve`). Na lista
    * desde a 0.19.5, para o selo e o filtro `postReviewPending` sem ler o detalhe de cada título.
    */

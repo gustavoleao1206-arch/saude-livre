@@ -45741,7 +45741,7 @@
     },
     "/api/v1/company-contracts/{id}/amendments/{amendmentId}/approve": {
       "post": {
-        "description": "Quem importou o aditivo não aprova. As vendas anteriores não mudam.",
+        "description": "Quem lançou o aditivo não aprova. As vendas anteriores não mudam.",
         "operationId": "approveContractAmendment",
         "parameters": [
           {
