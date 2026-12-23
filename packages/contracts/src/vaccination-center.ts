@@ -525,7 +525,9 @@ export const VaccinationHistoryRowSchema = z
     /** Este registro corrige outro. */
     correction: z.boolean(),
     /** A situação do envio, só para mostrar: quem cuida é a tela de Envios. */
-    official: z.object({ status: OfficialRecordStatusSchema, environment: OfficialRecordEnvironmentSchema }).nullable(),
+    official: z
+      .object({ status: OfficialRecordStatusSchema, environment: OfficialRecordEnvironmentSchema.nullable() })
+      .nullable(),
     reactions: z.number().int().min(0),
   })
   .meta({ id: 'VaccinationHistoryRow' });
@@ -753,7 +755,7 @@ export const REVERSAL_DOSE_OUTCOME_LABELS: Record<(typeof REVERSAL_DOSE_OUTCOMES
   quarantine: 'Foi usada em outra pessoa, ou há dúvida',
 };
 
-/** `GET /applications/:id/rectification?unitId=`: os lotes que podem ser o certo, inclusive o já registrado. */
+/** `GET /applications/:id/rectification`: os lotes que podem ser o certo, inclusive o já registrado. */
 export const RectificationOptionsSchema = z
   .object({
     current: z.object({ lotId: UuidSchema, lotNumber: z.string(), expiresOn: z.iso.date() }),

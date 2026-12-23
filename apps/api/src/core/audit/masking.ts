@@ -152,9 +152,9 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   // M08 (ADR-0013): o conselho e a UF; o número é dado público do conselho, mas não precisa estar aqui.
   'user.professional_registry_updated': ['council', 'uf', 'cnsChanged', 'removed'],
   // Sem o nome da pessoa, o texto dos motivos ou as respostas da triagem.
-  'application.created': ['dose', 'route', 'site', 'alerts', 'screeningVersion'],
+  'application.created': ['dose', 'route', 'site', 'alerts', 'screeningVersion', 'backdated'],
   // M09 (C-26): o estorno diz se o produto foi descartado (perda no lote), sem o motivo do estorno.
-  'application.reversed': ['productDiscarded', 'lossReason', 'lossMovementId', 'recallId'],
+  'application.reversed': ['productDiscarded', 'lossReason', 'lossMovementId', 'recallId', 'doseOutcome'],
   'application.history_viewed': ['results', 'externalDoses'],
   'external_dose.recorded': ['dose', 'place', 'source'],
   'external_dose.voided': [],
