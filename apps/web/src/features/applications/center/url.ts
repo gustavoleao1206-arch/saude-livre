@@ -23,6 +23,24 @@ function subscribe(listener: () => void) {
 let held: string | null = null;
 export const holdAddress = (search: string | null) => void (held = search);
 
+/** O navegador leva um instante para desfazer um passo do histórico. Quem muda o endereço nesse meio-tempo espera. */
+let stepping = false;
+const afterStep: (() => void)[] = [];
+export function dropStep() {
+  if (stepping) return;
+  stepping = true;
+  const done = () => {
+    window.removeEventListener("popstate", done);
+    clearTimeout(limit);
+    stepping = false;
+    afterStep.splice(0).forEach((run) => run());
+  };
+  const limit = setTimeout(done, 1_000);
+  window.addEventListener("popstate", done);
+  window.history.back();
+}
+const whenSettled = (run: () => void) => (stepping ? void afterStep.push(run) : run());
+
 type Values = Record<string, string | null | undefined>;
 const withValues = (params: URLSearchParams, values: Values) => {
   for (const [key, value] of Object.entries(values)) {
@@ -49,20 +67,24 @@ export function useCenterUrl() {
   const params = useMemo(() => new URLSearchParams(search), [search]);
   /** Muda os filtros no mesmo lugar do histórico do navegador. */
   const update = useCallback((values: Values) => {
-    const next = withValues(new URLSearchParams(window.location.search), values);
-    held = null;
-    window.history.replaceState(null, "", addressOf(next));
-    window.dispatchEvent(new Event(event));
+    whenSettled(() => {
+      const next = withValues(new URLSearchParams(window.location.search), values);
+      held = null;
+      window.history.replaceState(null, "", addressOf(next));
+      window.dispatchEvent(new Event(event));
+    });
   }, []);
   /** Vai para outra visão: o "voltar" do navegador traz a anterior, com os filtros dela. */
   const go = useCallback((view: CenterView, values: Values = {}) => {
-    const all = new URLSearchParams(window.location.search).get("escopo");
-    // Um atalho com filtros abre a lista que ele conta: a busca que ficou naquela visão não entra na conta.
-    if (Object.values(values).some(Boolean)) forgetSearch(view);
-    held = null;
-    window.history.pushState(null, "", viewHref(view, { escopo: all, ...values }));
-    window.dispatchEvent(new Event(event));
-    window.scrollTo?.({ top: 0 });
+    whenSettled(() => {
+      const all = new URLSearchParams(window.location.search).get("escopo");
+      // Um atalho com filtros abre a lista que ele conta: a busca que ficou naquela visão não entra na conta.
+      if (Object.values(values).some(Boolean)) forgetSearch(view);
+      held = null;
+      window.history.pushState(null, "", viewHref(view, { escopo: all, ...values }));
+      window.dispatchEvent(new Event(event));
+      window.scrollTo?.({ top: 0 });
+    });
   }, []);
   return { params, update, go };
 }

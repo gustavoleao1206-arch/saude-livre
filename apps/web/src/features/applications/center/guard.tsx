@@ -2,7 +2,7 @@
 import { useEffect, useEffectEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/features/purchases/shared";
-import { holdAddress } from "./url";
+import { dropStep, holdAddress } from "./url";
 
 /**
  * Enquanto há algo preenchido e não gravado: o "voltar" do navegador faz a mesma pergunta do "Fechar", em vez de levar
@@ -39,7 +39,7 @@ export function useLeaveGuard(active: boolean, ask: () => void, panel?: string) 
       window.removeEventListener("beforeunload", unload);
       holdAddress(null);
       // O passo da guarda sai do histórico, para o próximo "voltar" não parecer sem efeito.
-      if (window.location.href === below.href) window.history.back();
+      if (window.location.href === below.href) dropStep();
     };
   }, [active, panel]);
 }

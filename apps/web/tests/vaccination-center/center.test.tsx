@@ -85,7 +85,9 @@ vi.mock("@/features/applications/center/official", () => ({
 }));
 
 beforeAll(installBrowserMocks);
-beforeEach(() => {
+beforeEach(async () => {
+  // O passo do histórico que o teste anterior desfez ao fechar um formulário termina antes de este começar.
+  await new Promise((done) => setTimeout(done, 10));
   vi.unstubAllEnvs();
   sessionStorage.clear();
   localStorage.clear();
@@ -514,6 +516,25 @@ describe("a conferência", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(reload()).toBe(false);
   });
+  it("o filtro mudado logo depois de sair da conferência não se perde", async () => {
+    const u = user();
+    open();
+    await u.click((await screen.findAllByRole("button", { name: /^Conferir dose: .*Ana Exemplo/ }))[0]!);
+    const panel = await screen.findByRole("dialog", { name: "Ana Exemplo" });
+    await u.click(await within(panel).findByRole("checkbox", { name: /Confirmei o nome/ }));
+    await u.keyboard("{Escape}");
+    // O navegador demora a desfazer o passo da guarda, e a pessoa já está mexendo na fila.
+    const back = window.history.back.bind(window.history);
+    const late = vi.spyOn(window.history, "back").mockImplementationOnce(() => void setTimeout(back, 60));
+    await u.click(await screen.findByRole("button", { name: "Sair sem registrar" }));
+    await waitFor(() => expect(late).toHaveBeenCalled());
+    await u.click(screen.getByRole("button", { name: /^Todas as datas/ }));
+    await waitFor(() => expect(window.location.search).toContain("periodo=all"));
+    await new Promise((done) => setTimeout(done, 120));
+    expect(window.location.search).toContain("periodo=all");
+    expect(screen.getByRole("button", { name: /^Todas as datas/ })).toHaveAttribute("aria-pressed", "true");
+    late.mockRestore();
+  });
   it("programar o retorno propõe a próxima dose da mesma compra, e não a de outra venda da mesma vacina", async () => {
     const u = user();
     const other = { ...centerStore.doses.find((d) => d.entitlementId === CENTER.anaSecond)! };
@@ -666,7 +687,7 @@ describe("registro, retorno, reação e carteira", () => {
     await u.click(await screen.findByRole("button", { name: /^Validar data: .*Ana Exemplo/ }));
     const form = within(await screen.findByRole("dialog", { name: /^Retorno de/ }));
     // O pacote calcula outra data, que continua à vista para escolher.
-    expect(form.getByRole("radio", { name: /como no pacote contratado/ })).not.toBeChecked();
+    expect(await form.findByRole("radio", { name: /como no pacote contratado/ })).not.toBeChecked();
     expect(form.getByLabelText("Data")).toHaveValue(plusDays(today, 45));
     await u.click(form.getByRole("button", { name: "Validar a data" }));
     expect(await screen.findByRole("dialog", { name: "Retorno definido" })).toBeVisible();

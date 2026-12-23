@@ -34,7 +34,7 @@ export function OverviewView() {
         {
           key: "previous",
           n: d.period.previous,
-          text: "doses com data em dias anteriores",
+          text: d.period.previous === 1 ? "dose com data em dia anterior" : "doses com data em dias anteriores",
           tone: "danger",
           view: "sala",
           values: { periodo: "previous" },
@@ -42,7 +42,7 @@ export function OverviewView() {
         {
           key: "undated",
           n: d.period.undated,
-          text: "doses contratadas sem data",
+          text: d.period.undated === 1 ? "dose contratada sem data" : "doses contratadas sem data",
           tone: "warning",
           view: "sala",
           values: { periodo: "undated" },
@@ -50,7 +50,8 @@ export function OverviewView() {
         {
           key: "review",
           n: d.forecastsToReview,
-          text: "datas de retorno esperando validação",
+          text:
+            d.forecastsToReview === 1 ? "data de retorno esperando validação" : "datas de retorno esperando validação",
           tone: "warning",
           view: "retornos",
           values: { ver: "review" },
@@ -58,7 +59,10 @@ export function OverviewView() {
         {
           key: "followup",
           n: d.reactionsToFollowUp,
-          text: "reações com contato para hoje ou atrasado",
+          text:
+            d.reactionsToFollowUp === 1
+              ? "reação com contato para hoje ou atrasado"
+              : "reações com contato para hoje ou atrasado",
           tone: "danger",
           view: "reacoes",
           values: { situacao: "contato" },
