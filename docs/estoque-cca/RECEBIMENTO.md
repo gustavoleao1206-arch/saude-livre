@@ -23,8 +23,8 @@ publicação depende de autorização do proprietário, com backup.
 2. No Coolify, preencha `RECEIVING_REDESIGN_UNITS` com o id da unidade (ou `*` para todas) e reinicie o aplicativo.
 3. Entre de novo e abra **Estoque e lotes → Nova entrada**. O título passa a ser "Recebimento de vacinas".
 
-A variável só escolhe a tela, só o web a lê e ela não dá permissão a ninguém. Só vale na unidade que também está em `STOCK_REDESIGN_UNITS`: hoje, só a
-Serraria. Na Ponta Verde, é preciso ligar antes a tela nova do estoque.
+A variável só escolhe a tela, só o web a lê e ela não dá permissão a ninguém. Só vale na unidade que também está em `STOCK_REDESIGN_UNITS`. Desde
+23/12/2026, às 12h56, são a Serraria e a Ponta Verde. Comece pela Serraria, com o id dela.
 
 ```bash
 STOCK_REDESIGN_UNITS='*' RECEIVING_REDESIGN_UNITS='*' pnpm dev
