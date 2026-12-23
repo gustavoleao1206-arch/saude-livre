@@ -5586,7 +5586,7 @@ export interface paths {
     put?: never;
     /**
      * Cria um contrato de empresa (rascunho)
-     * @description Ativar exige ao menos um preço e a empresa ativa.
+     * @description Ativar exige ao menos um preço, a empresa ativa e outra pessoa.
      */
     post: operations['createCompanyContract'];
     delete?: never;
@@ -5807,7 +5807,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Ativa o contrato (rascunho → ativo) */
+    /**
+     * Ativa o contrato (rascunho → ativo)
+     * @description Quem lançou ou alterou o rascunho não ativa.
+     */
     post: operations['activateCompanyContract'];
     delete?: never;
     options?: never;
@@ -21874,6 +21877,7 @@ export interface components {
         userId: string | null;
         name: string;
       };
+      activationNeedsOther: boolean;
       activated: {
         /** Format: date-time */
         at: string;
@@ -57820,7 +57824,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`, `contract.self_approval` */
       403: {
         headers: {
           [name: string]: unknown;

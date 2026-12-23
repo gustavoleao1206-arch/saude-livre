@@ -3137,6 +3137,8 @@ model CompanyContract {
   /// draft | active | ended | cancelled
   status              String    @default("draft")
   notes               String?
+  /// Quem alterou o rascunho (lista que só cresce): não ativa o contrato.
+  editorIds           String[]  @default([]) @map("editor_ids") @db.Uuid
   activatedAt         DateTime? @map("activated_at") @db.Timestamptz(6)
   activatedBy         String?   @map("activated_by") @db.Uuid
   endedAt             DateTime? @map("ended_at") @db.Timestamptz(6)

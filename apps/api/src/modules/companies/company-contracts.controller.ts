@@ -167,7 +167,7 @@ export class CompanyContractsController {
   @ApiOperation({
     operationId: 'createCompanyContract',
     summary: 'Cria um contrato de empresa (rascunho)',
-    description: 'Ativar exige ao menos um preço e a empresa ativa.',
+    description: 'Ativar exige ao menos um preço, a empresa ativa e outra pessoa.',
   })
   @ResponseSchema(CompanyContractSchema, { status: HttpStatus.CREATED, description: 'Contrato criado' })
   @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'company.inactive', 'conflict.idempotency')
@@ -316,9 +316,13 @@ export class CompanyContractsController {
   @ApiIdempotencyKey({ required: true })
   @RequirePermission('companies.manage', MANAGE)
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ operationId: 'activateCompanyContract', summary: 'Ativa o contrato (rascunho → ativo)' })
+  @ApiOperation({
+    operationId: 'activateCompanyContract',
+    summary: 'Ativa o contrato (rascunho → ativo)',
+    description: 'Quem lançou ou alterou o rascunho não ativa.',
+  })
   @ResponseSchema(CompanyContractSchema, { description: 'Contrato ativado' })
-  @ApiProblems(...TRANSITION_PROBLEMS, 'contract.prices_required', 'company.inactive')
+  @ApiProblems(...TRANSITION_PROBLEMS, 'contract.prices_required', 'company.inactive', 'contract.self_approval')
   activate(
     @Param('id', { schema: UuidSchema }) id: string,
     @Body({ schema: VersionedRequestSchema }) body: VersionedRequest,

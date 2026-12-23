@@ -1602,7 +1602,7 @@ export const PROBLEM_CODES = [
   {
     code: 'contract.self_approval',
     status: 403,
-    message: 'Quem lançou o aditivo não pode aprovar. Peça a outra pessoa.',
+    message: 'Quem lançou ou alterou não pode aprovar. Peça a outra pessoa.',
   },
   {
     code: 'contract.amendment_pending',
