@@ -2,6 +2,18 @@
 
 _Atualizado em 23/12/2026 pelo Claude._
 
+## Na `develop` em 23/12/2026: o sexo que falta, preenchido pelo primeiro nome (ADR-0069, contratos 0.91.0, T-0106)
+
+Pedido do proprietário de 18/12/2026, que tinha ficado parado com a CI vermelha. A importação do sistema antigo não trouxe o sexo, e cerca
+de 2.300 cadastros ficaram com a pendência "Paciente sem o sexo informado".
+
+- **Onde:** Configurações › Importar planilhas, card "Sexo pelo primeiro nome". "Conferir" só conta; "Preencher" grava, até 1.000 por vez.
+  Só o administrador da rede vê.
+- **Nunca sobrescreve** quem já tem o sexo, inclusive "Não informado". Nome usado nos dois sexos ou fora da lista fica para o balcão.
+- **O que estava errado:** a gravação não subia a versão do cadastro, e o banco recusava tudo (erro 500). Corrigido, com os 12 testes verdes.
+- **A lista** tem só nomes brasileiros comuns, escolhidos sem olhar a base, porque o repositório é público. Os raros ficam para o balcão.
+- Publicar **não altera nenhum cadastro**: a rotina só grava quando o administrador clica. Sem migração.
+
 ## No ar desde 23/12/2026, 10h00: DATASUS, Empresas e contratos e Central de Vacinação, desligados (contratos 0.90.0)
 
 - **O que entrou:** Envio ao DATASUS (T-0103), Empresas e contratos (T-0104) e Central de Vacinação (T-0105), nesta ordem, com o OK do proprietário de 23/12/2026.

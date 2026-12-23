@@ -1,5 +1,19 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.91.0 — 2026-12-23 (pacientes: o sexo pelo primeiro nome)
+
+ADR-0069, T-0106, pedido do proprietário em 18/12/2026. Sem migração: a rotina só grava a coluna `sex` que já existe, nos cadastros em que ela
+está nula.
+
+### Novo (`patients.ts`)
+- `SexBackfillPreview`, `SexBackfillApplyRequest` e `SexBackfillResult`, com `SEX_BACKFILL_PER_REQUEST` (1.000):
+  `GET /patients/sex-backfill/preview` (só contagens, nenhum nome) e `POST /patients/sex-backfill`
+  (`Idempotency-Key`, `expectedFillable` da prévia exibida).
+- Permissões iguais às das mães (ADR-0040): `admin.data.import` de rede + `patients.write` na unidade ativa.
+- Problema `patient.sex_backfill_changed` (409): o número mudou desde a prévia e nada foi gravado.
+- Auditoria: `patient.sex_backfill_applied` (só contagens) e uma linha `patient.updated` por cadastro, com
+  `{ fields: ['sex'], source: 'first_name' }`.
+
 ## 0.90.0 — 2026-12-24 (Central de Vacinação)
 
 ADR-0068, T-0105. Migração `20261224100000_m08_central_de_vacinacao`, só de acréscimo: `dose_forecasts`, `vaccination_schedule_approvals`,
