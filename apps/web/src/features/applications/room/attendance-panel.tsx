@@ -783,7 +783,7 @@ function NextDose({
       </p>
       <div className="grid gap-2">
         {next && (
-          <Button className="h-auto min-h-10 whitespace-normal" onClick={() => onNext(next.entitlementId)}>
+          <Button className="h-auto min-h-10 py-2 whitespace-normal" onClick={() => onNext(next.entitlementId)}>
             Conferir próxima dose: {doseText(next)}
           </Button>
         )}

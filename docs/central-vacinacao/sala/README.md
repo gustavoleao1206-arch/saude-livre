@@ -31,7 +31,7 @@ Imagens com pessoas, vendas e lotes fictícios, em [`capturas/`](./capturas). As
 As outras imagens:
 
 - **O atendimento, passo a passo:** `atendimento-1-identidade`, `atendimento-2-doses`, `atendimento-3-lote`, `atendimento-3-resumo`, `atendimento-4-concluir` e `atendimento-celular`.
-- **As listas:** `em-atendimento`, `compras-fora-da-fila`, `todas-as-unidades`, `recepcao` (sem registrar dose), `sala-tablet` e `sala-celular`.
+- **As listas:** `em-atendimento`, `compras-fora-da-fila`, `todas-as-unidades`, `recepcao` (sem registrar dose), `sala-tablet`, `sala-celular` e `sala-escuro`.
 - **Os estados:** `sala-vazia`, `falha` (traço, e não zero), `sem-conexao`, `gravacao-sem-resposta` e `gravacao-conferida`.
 - **Quem está com o atendimento e como ele termina:** `atendimento-de-outra-pessoa` e `encerrar-com-doses`.
 

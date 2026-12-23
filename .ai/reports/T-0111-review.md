@@ -49,6 +49,7 @@ nota de entrega.
 | Da chegada à última dose, com a API e o banco de teste | 20 de 20 |
 | Aplicações, agenda, vendas, pacotes, estoque e DATASUS no navegador, com a sala **desligada** ¹ | 213 passaram, 33 pulados pelo próprio teste, 3 falhas explicadas abaixo |
 | Os mesmos, com a sala **ligada** ¹ | 198 passaram, 33 pulados pelo próprio teste, nenhuma falha |
+| Tema escuro em 1073 × 817 e 390 × 844, Chrome e Firefox | 4 de 4, sem falha de contraste |
 | Acessibilidade (axe), nas telas e nos painéis novos | sem violação |
 | Tipos, estilo e formatação | sem erro |
 | Memória da montagem do site, como na imagem de produção | passa com 1.800 MB e falha com 1.700, igual à `develop` sem esta entrega (o limite é 2.048) |

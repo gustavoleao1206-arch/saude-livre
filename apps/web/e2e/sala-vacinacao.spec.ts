@@ -196,6 +196,49 @@ for (const [size, width, height] of SIZES)
     await evidence(page, `${size}-sala-vazia`);
   });
 
+for (const [width, height] of [
+  [1073, 817],
+  [390, 844],
+] as const)
+  test(`[02] tema escuro em ${width} × ${height}: a fila, o atendimento e a Visão geral continuam legíveis`, async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(90_000);
+    await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+    await page.addInitScript(() => localStorage.setItem("theme", "dark"));
+    await page.setViewportSize({ width, height });
+    const check = async (name: string) => {
+      await settled(page);
+      await fits(page, `escuro ${width} ${name}`);
+      await accessible(page, `escuro ${width} ${name}`);
+      await evidence(page, `escuro-${width}-${name}`);
+    };
+    await enter(page, context);
+    await expect(page.locator("html")).toHaveClass(/dark/);
+    await expect(rows(page, "Na fila")).toHaveCount(4);
+    await check("sala");
+    await counter(page, /Em atendimento/).click();
+    await expect(rows(page, "Em atendimento")).toHaveCount(2);
+    await check("em-atendimento");
+    await counter(page, /Na fila/).click();
+    await page.getByRole("button", { name: "Conferir: Ana Exemplo" }).click();
+    await check("identidade");
+    const p = await begin(page, "Ana Exemplo");
+    await p
+      .getByRole("button", { name: /Influenza/ })
+      .first()
+      .click();
+    await conference(page, "Ana Exemplo");
+    await check("resumo");
+    await p.getByRole("button", { name: "Confirmar aplicação" }).click();
+    await expect(p.getByText(/A aplicação foi registrada/)).toBeVisible();
+    await check("concluir");
+    await page.goto("/aplicacoes?aba=visao");
+    await expect(page.getByRole("region", { name: "Agora" }).getByText("Aguardando agora")).toBeVisible();
+    await check("visao");
+  });
+
 test("[02] em 1073 × 817, com o menu aberto, cabem quatro atendimentos completos, a busca e a ação principal", async ({
   page,
   context,
