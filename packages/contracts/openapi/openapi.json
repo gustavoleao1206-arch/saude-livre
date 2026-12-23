@@ -91921,7 +91921,7 @@
               "key": {
                 "type": "string",
                 "maxLength": 120,
-                "pattern": "^(stock|finance|sales|companies):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
+                "pattern": "^(stock|finance|sales|companies|purchases):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
               },
               "severity": {
                 "type": "string",
@@ -91994,7 +91994,8 @@
                   "acquirer_debit_open",
                   "ledger_divergence",
                   "paid_upfront_to_review",
-                  "recurring_to_approve"
+                  "recurring_to_approve",
+                  "title_due_soon"
                 ]
               },
               "entityType": {
@@ -92007,7 +92008,7 @@
               "key": {
                 "type": "string",
                 "maxLength": 120,
-                "pattern": "^(stock|finance|sales|companies):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
+                "pattern": "^(stock|finance|sales|companies|purchases):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
               },
               "severity": {
                 "type": "string",
@@ -92093,7 +92094,7 @@
               "key": {
                 "type": "string",
                 "maxLength": 120,
-                "pattern": "^(stock|finance|sales|companies):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
+                "pattern": "^(stock|finance|sales|companies|purchases):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
               },
               "severity": {
                 "type": "string",
@@ -92171,7 +92172,83 @@
               "key": {
                 "type": "string",
                 "maxLength": 120,
-                "pattern": "^(stock|finance|sales|companies):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
+                "pattern": "^(stock|finance|sales|companies|purchases):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "info",
+                  "warning",
+                  "critical"
+                ]
+              },
+              "unitId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "unitName": {
+                "nullable": true,
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "refId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "at": {
+                "type": "string"
+              },
+              "seen": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "source",
+              "kind",
+              "entityType",
+              "key",
+              "severity",
+              "unitId",
+              "unitName",
+              "message",
+              "refId",
+              "at",
+              "seen"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": [
+                  "purchases"
+                ]
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "purchase_suggestion"
+                ]
+              },
+              "entityType": {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
+              },
+              "key": {
+                "type": "string",
+                "maxLength": 120,
+                "pattern": "^(stock|finance|sales|companies|purchases):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
               },
               "severity": {
                 "type": "string",
@@ -92234,7 +92311,7 @@
             "items": {
               "type": "string",
               "maxLength": 120,
-              "pattern": "^(stock|finance|sales|companies):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
+              "pattern": "^(stock|finance|sales|companies|purchases):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
             }
           }
         },
@@ -92285,7 +92362,9 @@
               "cash_session_day_over",
               "daily_stock_check",
               "inventory_overdue",
-              "open_vial_expired"
+              "open_vial_expired",
+              "title_due_soon",
+              "purchase_suggestion_weekly"
             ]
           },
           "enabled": {
@@ -92316,8 +92395,8 @@
         "type": "object",
         "properties": {
           "items": {
-            "minItems": 9,
-            "maxItems": 9,
+            "minItems": 11,
+            "maxItems": 11,
             "type": "array",
             "items": {
               "type": "object",
@@ -92333,7 +92412,9 @@
                     "cash_session_day_over",
                     "daily_stock_check",
                     "inventory_overdue",
-                    "open_vial_expired"
+                    "open_vial_expired",
+                    "title_due_soon",
+                    "purchase_suggestion_weekly"
                   ]
                 },
                 "enabled": {
@@ -107020,7 +107101,9 @@
               "cash_session_day_over",
               "daily_stock_check",
               "inventory_overdue",
-              "open_vial_expired"
+              "open_vial_expired",
+              "title_due_soon",
+              "purchase_suggestion_weekly"
             ]
           },
           "costs": {

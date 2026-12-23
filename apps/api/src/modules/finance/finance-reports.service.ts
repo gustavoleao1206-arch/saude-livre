@@ -395,6 +395,53 @@ export class FinanceReportsService {
     });
   }
 
+  /**
+   * (0.92.0, ADR-0025) Os títulos em aberto que vencem de hoje até `days` dias, pelo dia de cada unidade, para a rotina
+   * `title_due_soon` da central de avisos. O vencido continua nos alertas do Financeiro (`title_overdue`), que não mudam.
+   */
+  async dueSoon(
+    auth: RequestAuth,
+    unitId: string,
+    days: number,
+  ): Promise<{ unitId: string; refId: string; message: string; dueOn: string }[]> {
+    const { units } = this.scope(auth, unitId);
+    const now = this.clock.now();
+    return this.db.run(async (tx) => {
+      const rows = await tx.$queryRaw<
+        {
+          id: string;
+          unit_id: string;
+          direction: string;
+          description: string;
+          due_on: Date;
+          open: Num;
+          today: boolean;
+        }[]
+      >`
+        SELECT t.id::text, t.unit_id::text, t.direction, t.description, t.due_on,
+               coalesce(t.net_amount, t.amount) - t.settled_amount - t.written_off_amount AS open,
+               t.due_on = (${now}::timestamptz AT TIME ZONE u.timezone)::date AS today
+          FROM finance_titles t JOIN units u ON u.tenant_id = t.tenant_id AND u.id = t.unit_id
+         WHERE t.unit_id = ANY(${units}::uuid[])
+           AND t.status IN ('to_review', 'open', 'approved', 'partially_settled')
+           AND coalesce(t.net_amount, t.amount) - t.settled_amount - t.written_off_amount > 0
+           AND t.due_on >= (${now}::timestamptz AT TIME ZONE u.timezone)::date
+           AND t.due_on <= (${now}::timestamptz AT TIME ZONE u.timezone)::date + ${days}::int
+         ORDER BY t.due_on, t.id
+         LIMIT ${ALERTS_PER_KIND}`;
+      return rows.map((t) => {
+        const dueOn = iso(t.due_on);
+        const when = t.today ? 'vence hoje' : `vence em ${dueOn.split('-').reverse().join('/')}`;
+        return {
+          unitId: t.unit_id,
+          refId: t.id,
+          dueOn,
+          message: `${t.direction === 'payable' ? 'A pagar' : 'A receber'}: ${t.description}, ${when}, falta ${brMoney(cents(t.open))}`,
+        };
+      });
+    });
+  }
+
   /** Alertas do Financeiro (4b), das unidades com `finance.read`; a divergência do razão, só para a rede. */
   async alerts(auth: RequestAuth, q: FinanceAlertQueryParsed): Promise<FinanceAlertList> {
     const { units, withoutUnit: network } = this.scope(auth, q.unitId);

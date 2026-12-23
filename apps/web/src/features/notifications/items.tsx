@@ -14,6 +14,8 @@ export function notificationHref(item: C.Notification): string {
     });
   }
   if (item.source === "finance") return "/financeiro";
+  if (item.source === "purchases") return "/compras/sugestao";
+  if (item.source === "companies") return item.refId ? `/empresas/contratos/${item.refId}` : "/empresas/contratos";
   if (item.kind.startsWith("cash_")) return "/caixa";
   if (item.kind === "sale_request_pending") return "/vendas/aprovacoes";
   if (item.kind.startsWith("package_")) return "/pacotes";
