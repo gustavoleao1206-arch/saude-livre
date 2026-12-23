@@ -113,6 +113,24 @@ it("o preço do convênio exige conferir o direito, mostra a origem e não aceit
   });
 });
 
+it("trocar a pessoa pede outra conferência do direito", async () => {
+  const c = await agreement();
+  mount();
+  const row = await addPersonAndItem();
+  fireEvent.change(await picker(), { target: { value: c.id } });
+  const check = await screen.findByRole("checkbox", { name: "Conferi que a pessoa tem direito a este convênio" });
+  fireEvent.click(check);
+  expect(check).toBeChecked();
+  // Mais um item para a mesma pessoa não muda quem foi conferido.
+  fireEvent.change(within(row).getByLabelText(/Quantidade/), { target: { value: "2" } });
+  expect(check).toBeChecked();
+  fireEvent.click(screen.getByRole("button", { name: "Trocar Paciente para novos itens" }));
+  const name = await screen.findByRole("combobox", { name: "Paciente para novos itens" });
+  fireEvent.change(name, { target: { value: "Bruno" } });
+  fireEvent.click(await screen.findByRole("option", { name: "Bruno Família Exemplo" }));
+  await waitFor(() => expect(check).not.toBeChecked());
+});
+
 it("tirar o convênio volta para a tabela da clínica", async () => {
   const c = await agreement();
   mount();

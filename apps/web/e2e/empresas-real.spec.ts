@@ -185,6 +185,9 @@ test("a rede de teste: vacina, pacote, preços da clínica, caixa e a segunda pe
       items: [{ vaccineId, doses: 3, intervalDays: 30 }],
     })
   ).id;
+  // Sem termo publicado, nenhum pacote pode ser vendido.
+  const term = await api<{ id: string }>("/package-terms", { body: "Termo fictício do pacote, só para os testes." });
+  await api(`/package-terms/${term.id}/publish`, {});
   await api("/sale-prices", { itemKind: "vaccine", itemId: vaccineId, unitId, price: "310.00" });
   await api("/sale-prices", { itemKind: "package", itemId: packId, unitId: null, price: "880.00" });
   registerId = (await api<{ id: string }>("/finance/accounts", { kind: "cash_register", name: `Caixa ${tag}`, unitId }))

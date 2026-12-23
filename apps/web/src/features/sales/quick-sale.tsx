@@ -20,6 +20,7 @@ import { saleContext } from "./quick-sale-data";
 import { AgreementPicker, useAgreements } from "./quick-sale-agreement";
 import {
   agreementPrices,
+  recheckAgreement,
   appointmentRows,
   asCart,
   asPerson,
@@ -279,7 +280,7 @@ function observeConnection(notify: () => void) {
 function Editor({ seed }: { seed: Seed }) {
   const { can, unitId, session, sales, timezone } = useCommerce();
   const router = useRouter();
-  const [cart, setCart] = useState(seed.cart),
+  const [cart, setCart] = useState(() => recheckAgreement(seed.cart, seed.cart, null, seed.person)),
     [person, setPerson] = useState(seed.person);
   const [info, setInfo] = useState(seed.info);
   const [outcome, setOutcome] = useState<C.Sale>();
@@ -381,7 +382,7 @@ function Editor({ seed }: { seed: Seed }) {
               ? agreements.loading
                 ? "Conferindo o convênio."
                 : "O convênio não vale hoje nesta unidade."
-              : table.error || contract.error || agreements.error
+              : table.error || contract.error || (cart.agreement && agreements.error)
                 ? "Confira a tabela de preços."
                 : state.error || !state.data
                   ? "Confira a disponibilidade da unidade."
@@ -423,9 +424,9 @@ function Editor({ seed }: { seed: Seed }) {
       document.removeEventListener("visibilitychange", visible);
     };
   }, [refresh, review, busy, outcome]);
-  function edit(patch: Partial<Cart>) {
+  function edit(patch: Partial<Cart>, selected = person) {
     setError(undefined);
-    setCart((current) => ({ ...current, ...patch }));
+    setCart((current) => recheckAgreement(current, { ...current, ...patch }, person, selected));
   }
   /** Com o convênio escolhido, o item coberto sai pelo preço dele: o desconto que havia é tirado. */
   function agree(next: { contractId: string; confirmed: boolean } | null) {
@@ -441,9 +442,10 @@ function Editor({ seed }: { seed: Seed }) {
   function choose(next: Person | null) {
     setPerson(next);
     if (next && !company)
-      edit({
-        rows: cart.rows.map((r) => (r.itemKind !== "service" && !r.beneficiary ? { ...r, beneficiary: next } : r)),
-      });
+      edit(
+        { rows: cart.rows.map((r) => (r.itemKind !== "service" && !r.beneficiary ? { ...r, beneficiary: next } : r)) },
+        next,
+      );
   }
   /** A dose já paga entra no lugar de uma cobrança: sai uma dose da linha, nunca a linha inteira por engano. */
   function takeDose(id: string, row?: Row) {

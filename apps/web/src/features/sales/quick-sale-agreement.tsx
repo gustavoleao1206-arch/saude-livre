@@ -68,11 +68,15 @@ export function AgreementPicker({
           </p>
           {agreement.beneficiaries && (
             <p className="break-words">
-              <span className="text-muted-foreground">Quem tem direito · </span>
+              <span className="text-muted-foreground">
+                {agreement.eligibility === agreement.beneficiaries
+                  ? "Quem tem direito e o que apresentar · "
+                  : "Quem tem direito · "}
+              </span>
               {agreement.beneficiaries}
             </p>
           )}
-          {agreement.eligibility && (
+          {agreement.eligibility && agreement.eligibility !== agreement.beneficiaries && (
             <p className="break-words">
               <span className="text-muted-foreground">O que apresentar · </span>
               {agreement.eligibility}

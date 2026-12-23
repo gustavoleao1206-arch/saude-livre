@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import { FileText, FileUp, LoaderCircle } from "lucide-react";
+import { toast } from "sonner";
 import * as C from "@sl/contracts";
 import { RecordActions } from "@/components/ds/record-actions";
 import { Button } from "@/components/ui/button";
@@ -27,14 +28,14 @@ function progress(d: C.ContractDocument): string {
 export function ImportDocuments({
   data: d,
   onKind,
-  onChanged,
+  onAttach,
   onReread,
   onRemove,
 }: {
   data: C.ContractImport;
   onKind: (id: string, kind: C.ContractDocumentKind) => void;
-  /** Um arquivo novo entrou: a tela busca a importação de novo. */
-  onChanged: () => Promise<void>;
+  /** Envia um arquivo e traz a importação de novo. */
+  onAttach: (send: () => Promise<C.ContractImportUploadResult>) => Promise<C.ContractImportUploadResult>;
   onReread: () => Promise<void>;
   onRemove: (id: string) => Promise<void>;
 }) {
@@ -62,7 +63,7 @@ export function ImportDocuments({
   return (
     <div className="space-y-3">
       <ul className="space-y-2">
-        {d.documents.map((doc) => (
+        {d.documents.map((doc, i) => (
           <li key={doc.id} className="space-y-2 rounded-lg border px-3 py-2.5 text-sm">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               {busy(doc) ? (
@@ -103,8 +104,8 @@ export function ImportDocuments({
                     key: "remove",
                     label: "Retirar",
                     tone: "danger",
-                    disabledReason:
-                      d.documents.length === 1 ? "É o único arquivo. Substitua ou descarte a importação." : null,
+                    // O primeiro da lista é o contrato ou o aditivo que abriu a importação.
+                    disabledReason: i === 0 ? "É o arquivo principal. Substitua ou descarte a importação." : null,
                     onSelect: () => void attempt(doc.fileName, () => onRemove(doc.id)),
                   },
                 ]}
@@ -186,8 +187,8 @@ export function ImportDocuments({
           e.target.value = "";
           if (file)
             void attempt(file.name, async () => {
-              await companies.uploadContract(file, { importId: d.id, ...target.current });
-              await onChanged();
+              const sent = await onAttach(() => companies.uploadContract(file, { importId: d.id, ...target.current }));
+              if (sent.duplicate) toast.info("Este PDF já está nesta importação. Nada foi anexado de novo.");
             });
         }}
       />

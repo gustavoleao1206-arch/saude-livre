@@ -6,6 +6,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import type * as C from "@sl/contracts";
 import { ImportReview } from "@/features/companies/redesign/import-review";
+import { rowInput } from "@/features/companies/redesign/import-draft";
 import type { PdfTarget } from "@/features/companies/redesign/pdf-viewer";
 import { CompaniesUnitsProvider } from "@/features/companies/redesign/rollout";
 import { SessionProvider } from "@/lib/session/session-provider";
@@ -137,6 +138,70 @@ describe("conferência", () => {
     expect(name).not.toHaveValue("Aurora Serviços Exemplo S.A.");
     await user().click(extracted!);
     await waitFor(() => expect(name).toHaveValue("Aurora Serviços Exemplo S.A."));
+  });
+
+  it("valor errado não vira preço, e ponto nos centavos é aceito", async () => {
+    const id = await upload();
+    mount(id);
+    const box = (await screen.findAllByLabelText(/^Preço de /))[0]!;
+    const row = box.closest("li")!;
+    const saved = async () => (await api().contractImport(id)).prices.find((p) => row.id.endsWith(p.id))!.price;
+    fireEvent.change(box, { target: { value: "250,555" } });
+    expect(within(row).getByText("Use reais e centavos, como 1.234,50.")).toBeVisible();
+    await waitFor(async () => expect(await saved()).toBeNull(), { timeout: 4000 });
+    expect(box).toHaveValue("250,555");
+    fireEvent.change(box, { target: { value: "250.50" } });
+    fireEvent.blur(box);
+    expect(box).toHaveValue("250,50");
+    await waitFor(async () => expect(await saved()).toBe("250.50"), { timeout: 4000 });
+  });
+
+  it("o preço do pacote inteiro não vira o preço de uma dose ao trocar o item", async () => {
+    const id = await upload();
+    // Uma linha de três doses juntas, como a tabela do contrato costuma trazer.
+    const first = await api().contractImport(id);
+    const three = { ...rowInput(first.prices[0]!), quantity: 3, price: "690.00" };
+    await api().updateImport(id, { version: first.version, prices: [three] });
+    mount(id);
+    const now = async () => (await api().contractImport(id)).prices.find((p) => p.id === three.id)!;
+    expect(await now()).toMatchObject({ blocking: true });
+    const row = await waitFor(() => {
+      const el = document.getElementById(`campo-${three.id}`);
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect(row).toHaveTextContent("3 doses juntas");
+    // Escolher outra vacina não transforma o total em preço de dose.
+    await user().click(within(row).getByRole("combobox", { name: /^Item de / }));
+    await user().click(await screen.findByRole("option", { name: /^Hepatite B/ }));
+    await waitFor(async () => expect((await now()).itemId).not.toBe(three.itemId));
+    expect(await now()).toMatchObject({ quantity: 3, price: "690.00", blocking: true });
+    await user().click(within(row).getByRole("button", { name: "É o preço de uma dose" }));
+    await waitFor(async () => expect(await now()).toMatchObject({ quantity: 1, blocking: false }));
+  });
+
+  it("espaço e linha nova ficam no texto longo enquanto a gravação acontece", async () => {
+    const id = await upload();
+    mount(id);
+    const notes = await field("Condições de elegibilidade");
+    fireEvent.change(notes, { target: { value: "Crachá e " } });
+    await waitFor(
+      async () =>
+        expect((await api().contractImport(id)).fields.find((f) => f.key === "eligibility")?.value).toMatch(
+          /^Crachá e/,
+        ),
+      { timeout: 4000 },
+    );
+    expect(notes).toHaveValue("Crachá e ");
+  });
+
+  it("o arquivo principal não se retira, e o anexo repetido avisa", async () => {
+    const id = await upload();
+    await upload("Outro anexo.pdf", { importId: id });
+    mount(id);
+    await field("Início");
+    await user().click(screen.getByRole("button", { name: /contrato\.pdf$/, expanded: false }));
+    expect(await screen.findByRole("menuitem", { name: /Retirar/ })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("já confirmada: aponta para a ficha em vez de abrir a conferência", async () => {

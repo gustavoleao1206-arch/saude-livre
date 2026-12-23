@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useId } from "react";
+import { useCallback, useEffect, useId, useRef } from "react";
 import { useController, useFormContext, useWatch } from "react-hook-form";
 import { Plus, Trash2 } from "lucide-react";
 import { z } from "zod";
@@ -279,6 +279,13 @@ function ServedUnits({ units }: { units: readonly { id: string; name: string }[]
   const { field } = useController({ name: "unitIds" });
   const main = useWatch({ name: "unitId" }) as string;
   const value = field.value as string[];
+  // Trocar a responsável leva a marca junto, quando era só ela: a anterior não fica atendida sem a pessoa escolher.
+  const previous = useRef(main);
+  const { onChange } = field;
+  useEffect(() => {
+    if (previous.current !== main && main && value.every((id) => id === previous.current)) onChange([main]);
+    previous.current = main;
+  }, [main, value, onChange]);
   return (
     <fieldset className="sm:col-span-2">
       <legend className="mb-2 text-sm font-medium">Unidades atendidas</legend>
@@ -366,7 +373,7 @@ function PriceLines({ items }: { items: readonly ContractItem[] }) {
                   </p>
                 )}
               </div>
-              {units.length > 1 && (
+              {(units.length > 1 || (line.unitId && !units.some((u) => u.id === line.unitId))) && (
                 <select
                   aria-label={`Unidade do item ${i + 1}`}
                   className={`${selectClass} h-10 bg-card`}
@@ -374,6 +381,9 @@ function PriceLines({ items }: { items: readonly ContractItem[] }) {
                   onChange={(e) => set(i, { unitId: e.target.value || null })}
                 >
                   <option value="">Todas as unidades</option>
+                  {line.unitId && !units.some((u) => u.id === line.unitId) && (
+                    <option value={line.unitId}>Unidade que o contrato não atende</option>
+                  )}
                   {units.map((u) => (
                     <option key={u.id} value={u.id}>
                       Só {u.name}

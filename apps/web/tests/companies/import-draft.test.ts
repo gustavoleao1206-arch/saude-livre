@@ -153,9 +153,57 @@ describe("gravação da conferência", () => {
     expect(api.updateImport).toHaveBeenCalledTimes(1);
     expect(api.rereadImport).toHaveBeenCalledWith(id, { version: 2 });
     draft.change("uf", "AL");
-    draft.close();
+    void draft.close();
     await vi.advanceTimersByTimeAsync(0);
     expect(api.updateImport).toHaveBeenLastCalledWith(id, { version: 3, fields: { uf: "AL" } });
+  });
+
+  it("uma linha de preço recusada mostra o motivo e não segura as outras", async () => {
+    const { api, draft } = setup();
+    const row = (key: string) => ({ id: key, price: "10.00" }) as unknown as C.ImportPriceRowInput;
+    api.updateImport.mockRejectedValueOnce(
+      problem("validation_failed", { errors: [{ path: "prices.1.unitId", message: "Selecione a unidade" }] }),
+    );
+    draft.changePrice(row("a"));
+    draft.changePrice(row("b"), true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.updateImport).toHaveBeenLastCalledWith(id, { version: 1, prices: [row("a")] });
+    expect(draft.snapshot()).toMatchObject({
+      state: "failed",
+      prices: { b: row("b") },
+      refusedPrices: { b: "Selecione a unidade" },
+    });
+    draft.changePrice(row("b"), true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(draft.snapshot()).toMatchObject({ state: "saved", prices: {}, refusedPrices: {} });
+  });
+
+  it("anexar segura a gravação até a versão nova chegar, sem culpar outra pessoa", async () => {
+    const { api, draft, bump } = setup();
+    let release!: () => void;
+    const sent = draft.attach(async () => {
+      await new Promise<void>((done) => (release = done));
+      bump();
+      return "ok";
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    draft.change("city", "Maceió", true);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(api.updateImport).not.toHaveBeenCalled();
+    release();
+    expect(await sent).toBe("ok");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.updateImport.mock.calls).toEqual([[id, { version: 2, fields: { city: "Maceió" } }]]);
+    expect(draft.snapshot()).toMatchObject({ state: "saved", changedElsewhere: false });
+  });
+
+  it("o envio que falha solta a gravação; ao fechar sem rede, a tela sabe que não gravou", async () => {
+    const { api, draft } = setup();
+    await expect(draft.attach(() => Promise.reject(new TypeError("Failed to fetch")))).rejects.toThrow();
+    draft.change("city", "Maceió");
+    api.updateImport.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    expect(await draft.close()).toBe(false);
+    expect(await draft.close()).toBe(true);
   });
 
   it("o andamento da leitura não atropela uma versão mais nova", async () => {

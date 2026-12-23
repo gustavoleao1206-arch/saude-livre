@@ -32,6 +32,7 @@ const SECTIONS: readonly (readonly [Section, string])[] = [
 export function PriceReview({
   rows,
   local,
+  refused,
   amendment,
   units,
   items,
@@ -42,6 +43,8 @@ export function PriceReview({
 }: {
   rows: readonly C.ImportPriceRow[];
   local: Readonly<Record<string, C.ImportPriceRowInput>>;
+  /** As linhas que o servidor recusou, com o motivo. */
+  refused: Readonly<Record<string, string>>;
   amendment: boolean;
   /** As unidades que o contrato atende. */
   units: readonly { id: string; name: string }[];
@@ -63,7 +66,9 @@ export function PriceReview({
     return (edit ? edit.itemId : row.itemId) ? "single" : "unknown";
   };
   const same = ({ row, edit }: (typeof list)[number]) => amendment && !edit && row.change === "same" && !row.review;
-  const visible = list.filter((l) => (pendingOnly ? l.row.review && !l.edit : all || !same(l)));
+  const visible = list.filter((l) =>
+    pendingOnly ? (l.row.review && !l.edit) || !!refused[l.row.id] : all || !same(l),
+  );
   const kept = list.filter(same).length;
   return (
     <div className="space-y-4">
@@ -78,6 +83,7 @@ export function PriceReview({
                   key={row.id}
                   row={row}
                   edit={edit}
+                  refused={refused[row.id]}
                   amendment={amendment}
                   units={units}
                   items={items}
@@ -149,6 +155,7 @@ const blankRow = (l: C.ImportPriceRowInput): C.ImportPriceRow => ({
 function PriceRow({
   row,
   edit,
+  refused,
   amendment,
   units,
   items,
@@ -158,6 +165,7 @@ function PriceRow({
 }: {
   row: C.ImportPriceRow;
   edit?: C.ImportPriceRowInput;
+  refused?: string;
   amendment: boolean;
   units: readonly { id: string; name: string }[];
   items: readonly ContractItem[];
@@ -174,6 +182,10 @@ function PriceRow({
   // No aditivo, a linha do contrato é do contrato: muda-se o preço dela ou se tira, não o item.
   const fixed = row.id.startsWith("current:");
   const source = row.source;
+  // O preço lido vale para as doses escritas no PDF. Outra quantidade só entra com a pessoa dizendo de quantas é o preço.
+  const doses = item?.doses ?? now.quantity;
+  const otherDoses = !!item && now.price !== null && now.quantity !== doses;
+  const elsewhere = !!now.unitId && !units.some((u) => u.id === now.unitId);
   if (now.removed)
     return (
       <li
@@ -232,7 +244,16 @@ function PriceRow({
               value={now.itemId && now.itemKind && name ? { itemKind: now.itemKind, itemId: now.itemId, name } : null}
               suggestions={row.candidates}
               invalid={review && !now.itemId}
-              onChange={(o) => set({ itemKind: o.itemKind, itemId: o.itemId, quantity: o.doses }, true)}
+              onChange={(o) =>
+                set(
+                  {
+                    itemKind: o.itemKind,
+                    itemId: o.itemId,
+                    quantity: now.price === null || now.quantity === 1 ? o.doses : now.quantity,
+                  },
+                  true,
+                )
+              }
             />
           )}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
@@ -247,14 +268,15 @@ function PriceRow({
             )}
             {now.discountPercent && <span>{now.discountPercent.replace(".", ",")}% de desconto</span>}
             {now.paymentMethod && <span>{now.paymentMethod}</span>}
-            {units.length > 1 && !fixed && (
+            {(units.length > 1 || elsewhere) && !fixed && (
               <select
                 aria-label={`Unidade de ${label}`}
-                className={cn(selectClass, "h-8 w-auto bg-card py-0 text-xs")}
+                className={cn(selectClass, "h-8 w-auto bg-card py-0 text-xs", elsewhere && "border-warning")}
                 value={now.unitId ?? ""}
                 onChange={(e) => set({ unitId: e.target.value || null }, true)}
               >
                 <option value="">Todas as unidades</option>
+                {elsewhere && <option value={now.unitId!}>Unidade que o contrato não atende</option>}
                 {units.map((u) => (
                   <option key={u.id} value={u.id}>
                     Só {u.name}
@@ -267,8 +289,8 @@ function PriceRow({
         <MoneyBox
           label={`Preço de ${label}`}
           value={now.price}
-          invalid={review && now.price === null}
-          onChange={(price) => set({ price })}
+          invalid={now.price === null && (review || !!refused)}
+          onChange={(price) => set({ price, ...(price !== null && { quantity: doses }) })}
         />
         <Button
           type="button"
@@ -293,6 +315,26 @@ function PriceRow({
         </dl>
       )}
       {review && row.issue && <p className="text-xs break-words text-warning">{row.issue}</p>}
+      {refused && (
+        <p role="alert" className="text-xs break-words text-danger">
+          {refused}
+        </p>
+      )}
+      {otherDoses && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-9 bg-card px-3"
+          onClick={() => set({ quantity: doses }, true)}
+        >
+          {now.itemKind === "package"
+            ? `É o preço do pacote de ${plural(doses, "dose", "doses")}`
+            : now.itemKind === "service"
+              ? "É o preço de um serviço"
+              : "É o preço de uma dose"}
+        </Button>
+      )}
       <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs font-medium text-link">
         <OriginText origin={edit ? "edited" : row.origin} />
         {source && (
@@ -317,7 +359,7 @@ function PriceRow({
             Está certo
           </button>
         )}
-        {!edit && row.origin === "edited" && !row.id.startsWith("new:") && (
+        {(refused || (!edit && row.origin === "edited")) && !row.id.startsWith("new:") && (
           <button
             type="button"
             className="inline-flex min-h-6 items-center gap-1 hover:underline"

@@ -85,15 +85,19 @@ function readingOf(
   return item.documents.map(({ document: doc }) => {
     if (doc.status !== "read" || doc.problem) return { doc, read: {} };
     if (doc.kind === "price_table" || doc.kind === "other") return { doc, read: {} };
-    if (item.kind === "amendment")
+    if (item.kind === "amendment") {
+      // O exemplo vale de hoje ou, no contrato que ainda não começou, do primeiro dia dele.
+      const contract = db.contracts.find((c) => c.id === item.contractId);
+      const effectiveOn = contract && contract.startsOn > day(s) ? contract.startsOn : day(s);
       return {
         doc,
         read: {
           amendmentNumber: { value: "1", page: 1, quote: "PRIMEIRO TERMO ADITIVO", y: 0.1 },
           signedOn: { value: day(s), page: 1, quote: "Assinado nesta data", y: 0.8 },
-          effectiveOn: { value: day(s), page: 1, quote: "passa a valer na data da assinatura", y: 0.4 },
+          effectiveOn: { value: effectiveOn, page: 1, quote: "passa a valer na data da assinatura", y: 0.4 },
         },
       };
+    }
     const known = /aurora/.test(names(doc)) ? db.companies[0] : undefined;
     const read: Reading = {
       cnpj: { value: known?.cnpj ?? EXAMPLE_CLIENT.cnpj, page: 1, quote: "CONTRATANTE, inscrita no CNPJ", y: 0.16 },
@@ -343,7 +347,14 @@ export function importView(db: CommerceStore, s: C.SessionContext, item: StoredI
   const value = (key: C.ImportFieldKey) => fields.find((f) => f.key === key)?.value ?? null;
 
   const current = contract ? (currentTable(contract, day(s, contract.unitId))?.items ?? []) : [];
-  const prices = priceRows(db, s, item, current);
+  const prices = priceRows(db, s, item, current, (value("unitIds") ?? "").split(","));
+  if (contract) {
+    const effectiveOn = value("effectiveOn");
+    const tableFrom = prices.some((p) => p.change !== "same") ? (value("tableValidFrom") ?? effectiveOn) : null;
+    const problem = effectiveOn && dateProblem(contract, effectiveOn, tableFrom);
+    const field = problem && fields.find((f) => f.key === problem.key);
+    if (field) Object.assign(field, { review: true, blocking: true, issue: problem.message });
+  }
   const missingAnnexes: C.ContractImport["missingAnnexes"] = read.flatMap(({ doc, read: r }) =>
     !amendment && Object.keys(r).length && !item.documents.some((d) => d.document.kind === "other")
       ? [
@@ -452,11 +463,36 @@ export function importView(db: CommerceStore, s: C.SessionContext, item: StoredI
   });
 }
 
+/** O aditivo não começa antes do contrato, do último aditivo nem da última tabela que já foram aprovados. */
+function dateProblem(r: C.CompanyContract, effectiveOn: string, tableFrom: string | null) {
+  const br = (value: string) => value.split("-").reverse().join("/");
+  const last = (days: string[]) => days.sort().at(-1);
+  if (effectiveOn < r.startsOn)
+    return {
+      key: "effectiveOn",
+      message: `O aditivo não pode valer antes do início do contrato (${br(r.startsOn)}).`,
+    } as const;
+  const amended = last(r.amendments.filter((a) => a.status === "approved").map((a) => a.effectiveOn));
+  if (amended && effectiveOn < amended)
+    return {
+      key: "effectiveOn",
+      message: `Já existe um aditivo aprovado que vale a partir de ${br(amended)}. Este só pode valer dessa data em diante.`,
+    } as const;
+  const table = last(r.priceTables.filter((t) => t.status === "approved").map((t) => t.validFrom));
+  if (tableFrom && table && tableFrom < table)
+    return {
+      key: "tableValidFrom",
+      message: `Já existe uma tabela de preços aprovada que vale a partir de ${br(table)}. A nova só pode valer dessa data em diante.`,
+    } as const;
+  return null;
+}
+
 function priceRows(
   db: CommerceStore,
   s: C.SessionContext,
   item: StoredImport,
   current: readonly C.ContractPriceItem[],
+  served: readonly string[],
 ): C.ImportPriceRow[] {
   const known = (kind: C.ContractPriceKind | null, itemId: string | null) => {
     if (!kind || !itemId) return null;
@@ -476,6 +512,8 @@ function priceRows(
     const itemName = known(kind, itemId);
     const price = fix ? fix.price : (line?.price ?? read?.row.price ?? null);
     const quantity = fix ? fix.quantity : (line?.quantity ?? read?.row.quantity ?? 1);
+    const unitId = fix ? fix.unitId : (line?.unitId ?? null);
+    const pack = kind === "package" ? db.packages.find((p) => p.id === itemId) : undefined;
     const removed = !!fix?.removed;
     const matched =
       line ?? (kind && itemId ? (current.find((c) => c.itemKind === kind && c.itemId === itemId) ?? null) : null);
@@ -486,9 +524,15 @@ function priceRows(
         ? read?.row.candidates.length
           ? `“${read.row.text}” pode ser mais de um item do catálogo. Escolha.`
           : "Escolha o item."
-        : price === null
-          ? "Informe o preço."
-          : null;
+        : pack && !line && quantity !== doses(pack)
+          ? `O pacote do cadastro tem ${doses(pack)} dose(s), e a tabela fala em ${quantity}.`
+          : kind !== "package" && quantity !== 1
+            ? `Este preço é de ${quantity} doses juntas. Escolha um pacote ou informe o preço de uma dose.`
+            : price === null
+              ? "Informe o preço."
+              : unitId && !line && !served.includes(unitId)
+                ? "O contrato não atende esta unidade."
+                : null;
     return {
       id: key,
       itemKind: kind,
@@ -496,7 +540,7 @@ function priceRows(
       itemName,
       candidates: fix ? [] : (read?.row.candidates ?? []),
       description: fix ? fix.description : (read?.row.text ?? line?.description ?? null),
-      unitId: fix ? fix.unitId : (line?.unitId ?? null),
+      unitId,
       quantity,
       price,
       listPrice: fix ? fix.listPrice : (line?.listPrice ?? null),

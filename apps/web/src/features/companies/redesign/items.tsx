@@ -141,16 +141,17 @@ export function ItemPicker({
 }
 
 const digits = (value: string) => value.replace(/[^\d,.]/g, "");
-/** "250" e "1.250,5" viram "250.00" e "1250.50"; nulo quando não é um valor. */
+/** "250", "1.250,5" e "250.50" viram "250.00", "1250.50" e "250.50"; nulo quando não é um valor. */
 export function toMoney(text: string): string | null {
-  const raw = text.trim();
+  // Ponto com um ou dois algarismos depois só pode ser dos centavos: milhar tem três.
+  const raw = text.trim().replace(/^(\d+)\.(\d{1,2})$/, "$1,$2");
   if (!/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(raw)) return null;
   const [whole, cents = ""] = raw.replace(/\./g, "").split(",");
   const value = `${BigInt(whole!).toString()}.${cents.padEnd(2, "0")}`;
   return C.MoneyValueSchema.safeParse(value).success ? value : null;
 }
 export const fromMoney = (value: string | null) => (value ? value.replace(".", ",") : "");
-/** Valor em reais. Digitado pela metade ou errado, o campo avisa e não manda nada. */
+/** Valor em reais. Errado ou pela metade, o campo avisa e fica sem valor: o começo do número nunca vira o preço. */
 export function MoneyBox({
   label,
   value,
@@ -189,9 +190,8 @@ export function MoneyBox({
             const next = digits(e.target.value);
             const parsed = toMoney(next);
             // Enquanto a pessoa digita, o texto fica como está; o valor segue só quando está completo.
-            setDraft({ from: next.trim() === "" ? null : (parsed ?? value), text: next });
-            if (next.trim() === "") onChange(null);
-            else if (parsed !== null) onChange(parsed);
+            setDraft({ from: parsed, text: next });
+            onChange(parsed);
           }}
           onBlur={() => setDraft((d) => (d && toMoney(d.text) !== null ? null : d))}
           className="h-full w-full min-w-0 bg-transparent text-right font-medium tabular-nums outline-none"

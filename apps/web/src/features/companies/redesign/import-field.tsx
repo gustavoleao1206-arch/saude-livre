@@ -341,8 +341,13 @@ function Control({
           rows={2}
           maxLength={2000}
           className={cn(box, "field-sizing-content max-h-52 min-h-16 py-2")}
-          value={value ?? ""}
-          onChange={(e) => tools.change(name, e.target.value === "" ? null : e.target.value)}
+          // O servidor tira os espaços das pontas: sem o rascunho, eles sumiriam no meio da digitação.
+          value={draft ?? value ?? ""}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            tools.change(name, e.target.value.trim() === "" ? null : e.target.value);
+          }}
+          onBlur={() => setDraft(null)}
         />
       );
     default: {

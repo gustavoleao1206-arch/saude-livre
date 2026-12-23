@@ -37,6 +37,18 @@ export function ImportGate({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** A tela ainda está aberta? */
+export function useLive() {
+  const live = useRef(false);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  return live;
+}
+
 const STEPS = ["Anexar e ler", "Conferir", "Salvar"] as const;
 export function ImportSteps({ at }: { at: 0 | 1 | 2 }) {
   return (
@@ -98,6 +110,12 @@ function Start() {
   const [sending, setSending] = useState<Sending | null>(null);
   const [error, setError] = useState<unknown>();
   const [known, setKnown] = useState<C.ContractImportUploadResult | null>(null);
+  const live = useLive();
+  /** Quem já foi para outra tela não é puxado de volta: o arquivo fica na lista de importações. */
+  const open = (id: string) => {
+    if (live.current) router.push(`/empresas/importar/${id}`);
+    else toast.success("O contrato foi recebido e está em Importações a revisar.");
+  };
 
   const send = async (files: readonly File[]) => {
     setError(undefined);
@@ -116,7 +134,7 @@ function Start() {
           setSending(null);
           if (result.status === "confirmed") return setKnown(result);
           toast.info("Este PDF já estava em uma importação aberta. Continue de onde parou.");
-          return router.push(`/empresas/importar/${result.importId}`);
+          return open(result.importId);
         }
         importId ??= result.importId;
       }
@@ -128,7 +146,7 @@ function Start() {
       // O contrato já entrou: o anexo que falhou se envia de novo na conferência.
       toast.warning("O contrato entrou, mas um dos anexos não. Anexe de novo na conferência.");
     }
-    if (importId) router.push(`/empresas/importar/${importId}`);
+    if (importId) open(importId);
   };
   return (
     <CompaniesFrame

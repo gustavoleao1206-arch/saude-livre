@@ -19,6 +19,8 @@ export interface DraftView {
   prices: Rows;
   /** Campo recusado, com o motivo; o texto digitado continua no campo. */
   refused: Partial<Record<C.ImportFieldKey, string>>;
+  /** Linha de preço recusada, com o motivo. */
+  refusedPrices: Readonly<Record<string, string>>;
   state: "saved" | "pending" | "saving" | "failed";
   error?: unknown;
   /** Outra pessoa mudou a mesma importação no meio do caminho. */
@@ -41,7 +43,15 @@ export class ImportDraft {
 
   constructor(api: Api, data: C.ContractImport) {
     this.api = api;
-    this.view = { data, fields: {}, prices: {}, refused: {}, state: "saved", changedElsewhere: false };
+    this.view = {
+      data,
+      fields: {},
+      prices: {},
+      refused: {},
+      refusedPrices: {},
+      state: "saved",
+      changedElsewhere: false,
+    };
   }
 
   readonly subscribe = (listener: () => void) => {
@@ -55,16 +65,19 @@ export class ImportDraft {
   }
 
   private get waiting() {
-    const { fields, prices, refused } = this.view;
+    const { fields, prices, refused, refusedPrices } = this.view;
     return (
       this.patches.length > 0 ||
-      Object.keys(prices).length > 0 ||
+      Object.keys(prices).some((id) => refusedPrices[id] === undefined) ||
       Object.keys(fields).some((k) => refused[k as C.ImportFieldKey] === undefined)
     );
   }
   /** Há algo digitado que o servidor ainda não guardou. */
   get dirty() {
-    return this.waiting || Object.keys(this.view.refused).length > 0;
+    return this.waiting || this.anyRefused;
+  }
+  private get anyRefused() {
+    return Object.keys(this.view.refused).length > 0 || Object.keys(this.view.refusedPrices).length > 0;
   }
 
   private schedule(wait: number) {
@@ -82,8 +95,11 @@ export class ImportDraft {
     delete refused[key];
     this.pending({ fields: { ...this.view.fields, [key]: value }, refused }, now ? 0 : LATER);
   };
-  readonly changePrice = (row: C.ImportPriceRowInput, now = false) =>
-    this.pending({ prices: { ...this.view.prices, [row.id]: row } }, now ? 0 : LATER);
+  readonly changePrice = (row: C.ImportPriceRowInput, now = false) => {
+    const refusedPrices = { ...this.view.refusedPrices };
+    delete refusedPrices[row.id];
+    this.pending({ prices: { ...this.view.prices, [row.id]: row }, refusedPrices }, now ? 0 : LATER);
+  };
   readonly apply = (patch: ImportPatch) => {
     this.patches.push(patch);
     // Voltar ao que foi lido desfaz também o que está digitado e ainda não foi gravado.
@@ -96,6 +112,7 @@ export class ImportDraft {
         fields: keep(this.view.fields, gone),
         refused: keep(this.view.refused, gone),
         prices: keep(this.view.prices, goneRows),
+        refusedPrices: keep(this.view.refusedPrices, goneRows),
       },
       0,
     );
@@ -126,18 +143,21 @@ export class ImportDraft {
   };
 
   private async save(retried = false): Promise<boolean> {
-    const { data, refused } = this.view;
+    const { data, refused, refusedPrices } = this.view;
     const fields = Object.fromEntries(
       Object.entries(this.view.fields).filter(([k]) => refused[k as C.ImportFieldKey] === undefined),
     ) as Fields;
-    const prices = this.view.prices;
+    const prices = Object.fromEntries(
+      Object.entries(this.view.prices).filter(([id]) => refusedPrices[id] === undefined),
+    ) as Rows;
+    const rows = Object.values(prices);
     const patch = this.patches[0];
     try {
       const saved = await this.api.updateImport(data.id, {
         version: data.version,
         ...patch,
         ...(Object.keys(fields).length && { fields }),
-        ...(Object.keys(prices).length && { prices: Object.values(prices) }),
+        ...(rows.length && { prices: rows }),
       });
       if (patch) this.patches.shift();
       // O que mudou durante o envio continua na fila.
@@ -161,8 +181,15 @@ export class ImportDraft {
         const key = path.replace(/^fields\./, "") as C.ImportFieldKey;
         return path.startsWith("fields.") && key in fields ? [[key, message] as const] : [];
       });
-      if (bad.length) {
-        this.set({ refused: { ...this.view.refused, ...Object.fromEntries(bad) } });
+      const badRows = problemFieldErrors(error).flatMap(({ path, message }) => {
+        const row = rows[Number(/^prices\.(\d+)(?:\.|$)/.exec(path)?.[1] ?? NaN)];
+        return row ? [[row.id, message] as const] : [];
+      });
+      if (bad.length || badRows.length) {
+        this.set({
+          refused: { ...this.view.refused, ...Object.fromEntries(bad) },
+          refusedPrices: { ...this.view.refusedPrices, ...Object.fromEntries(badRows) },
+        });
         return this.waiting ? this.save(retried) : true;
       }
       if (error instanceof ProblemError && error.code === "contract_import.closed") return this.finished(error);
@@ -178,7 +205,7 @@ export class ImportDraft {
     try {
       const fresh = await this.api.contractImport(this.view.data.id);
       this.patches = [];
-      this.set({ data: fresh, fields: {}, prices: {}, refused: {} });
+      this.set({ data: fresh, fields: {}, prices: {}, refused: {}, refusedPrices: {} });
       return true;
     } catch {
       this.set({ error });
@@ -192,17 +219,36 @@ export class ImportDraft {
     const fresh = await this.api.contractImport(this.view.data.id);
     if (!this.running && fresh.version >= this.view.data.version) this.set({ data: fresh });
   };
-  /** Ler de novo ou tirar um documento: grava antes o que está digitado. */
-  readonly run = async (operation: (api: Api, current: C.ContractImport) => Promise<C.ContractImport>) => {
+  /**
+   * Anexar, tirar ou ler de novo um documento: grava antes o que está digitado e segura a gravação até acabar. Sem isso,
+   * a versão mudaria no meio e a tela culparia outra pessoa.
+   */
+  private async alone<T>(operation: () => Promise<T>): Promise<T> {
     await this.flush();
-    this.set({ data: await operation(this.api, this.view.data) });
-  };
+    const work = operation();
+    this.running = work.then(
+      () => true,
+      () => false,
+    );
+    try {
+      return await work;
+    } finally {
+      this.running = undefined;
+      if (this.waiting) this.schedule(0);
+    }
+  }
+  readonly run = (operation: (api: Api, current: C.ContractImport) => Promise<C.ContractImport>) =>
+    this.alone(async () => this.set({ data: await operation(this.api, this.view.data) }));
+  readonly attach = <T>(send: () => Promise<T>) =>
+    this.alone(async () => {
+      const result = await send();
+      this.set({ data: await this.api.contractImport(this.view.data.id) });
+      return result;
+    });
   readonly replace = (data: C.ContractImport) => this.set({ data });
   readonly acknowledge = () => this.set({ changedElsewhere: false });
-  /** A tela saiu: o que faltava gravar vai agora. */
-  readonly close = () => {
-    if (this.waiting) void this.flush();
-  };
+  /** A tela saiu: o que faltava gravar vai agora. Falso quando não deu. */
+  readonly close = async () => !this.waiting || (await this.flush());
 }
 
 /** A linha como a tela a manda de volta. */

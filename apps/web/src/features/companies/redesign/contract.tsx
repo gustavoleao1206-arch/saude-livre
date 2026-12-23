@@ -195,8 +195,13 @@ function Conditions({ contract: c }: { contract: C.CompanyContract }) {
   const t = c.terms;
   const long = (
     [
-      ["Beneficiários", t.beneficiaries],
-      ["O que apresentar", t.eligibility],
+      // Muitos contratos dizem as duas coisas na mesma frase: ela aparece uma vez só.
+      ...(t.beneficiaries === t.eligibility
+        ? ([["Quem tem direito e o que apresentar", t.eligibility]] as const)
+        : ([
+            ["Beneficiários", t.beneficiaries],
+            ["O que apresentar", t.eligibility],
+          ] as const)),
       ["Descontos previstos", t.discountNotes],
       ["Objeto", t.object],
       ["Rescisão", t.terminationNotes],

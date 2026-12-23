@@ -268,6 +268,7 @@ function Page({
   const holder = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [near, setNear] = useState(number <= 2);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (!holder.current || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(([entry]) => setNear(!!entry?.isIntersecting), {
@@ -284,17 +285,21 @@ function Page({
     let live = true;
     void doc
       .getPage(number)
-      .then((page) => {
+      .then(async (page) => {
         if (!live) return;
+        setFailed(false);
         const scale = (width / page.getViewport({ scale: 1 }).width) * Math.min(window.devicePixelRatio || 1, 2);
         const viewport = page.getViewport({ scale });
         el.width = Math.floor(viewport.width);
         el.height = Math.floor(viewport.height);
         task = page.render({ canvas: el, viewport });
-        return task.promise;
+        // Desenhada ou cancelada, a página solta as imagens dela: contrato escaneado ocupa muita memória.
+        await task.promise.finally(() => page.cleanup());
       })
       // A página que saiu da vista cancela o desenho: não é uma falha.
-      .catch(() => undefined);
+      .catch(() => {
+        if (live) setFailed(true);
+      });
     return () => {
       live = false;
       task?.cancel();
@@ -311,6 +316,11 @@ function Page({
         className="block size-full"
         style={{ width, height }}
       />
+      {failed && (
+        <p role="alert" className="absolute inset-x-4 top-4 rounded-lg bg-warning-soft p-3 text-sm text-warning">
+          Não foi possível desenhar a página {number}. Baixe o PDF para conferir.
+        </p>
+      )}
       {boxes.map((b, i) => (
         <span
           key={i}

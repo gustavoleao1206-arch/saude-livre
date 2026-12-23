@@ -71,6 +71,18 @@ export function asCart(sale?: C.Sale): Cart {
   };
 }
 
+const peopleIn = ({ payer, rows }: Cart) =>
+  [payer, ...rows.map((r) => r.beneficiary)].flatMap((p) => (p ? [p.personId] : []));
+/** (ADR-0067) O direito ao convênio foi conferido para quem estava na venda: gente nova pede outra confirmação. */
+export function recheckAgreement(before: Cart, after: Cart, was: Person | null, now: Person | null): Cart {
+  if (!after.agreement?.confirmed || after.agreement !== before.agreement) return after;
+  // A pessoa escolhida para os próximos itens também conta: é dela que se confere o direito antes do primeiro item.
+  const known = new Set([...peopleIn(before), was?.personId]);
+  return [...peopleIn(after), ...(now ? [now.personId] : [])].every((id) => known.has(id))
+    ? after
+    : { ...after, agreement: { ...after.agreement, confirmed: false } };
+}
+
 export type Choice = Pick<C.SaleCurrentPrice, "itemId" | "itemKind" | "itemName">;
 export function newRow(item: Choice, key: string, person: Person | null): Row {
   const { itemId, itemName, itemKind } = item;

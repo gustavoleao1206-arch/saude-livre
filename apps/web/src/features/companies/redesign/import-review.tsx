@@ -9,6 +9,7 @@ import { RecordActions } from "@/components/ds/record-actions";
 import { Button } from "@/components/ui/button";
 import { Loading, plural, Problem, Segments } from "@/features/finance/workspace/ui";
 import { SupplyError, useCommerce, useLoad } from "@/features/sales/shared";
+import { useDraftGuard } from "@/features/sales/use-sale-draft";
 import { ProblemError } from "@/lib/api/problem";
 import { cn } from "cn";
 import { CompaniesFrame } from "./frame";
@@ -18,7 +19,7 @@ import { ImportDraft, READING_POLL, type DraftView } from "./import-draft";
 import { fieldId, ReviewField, type ReviewTools } from "./import-field";
 import { LinkReview } from "./import-link";
 import { PriceReview } from "./import-prices";
-import { DiscardDialog, ImportGate, ImportSteps, readingProgress } from "./import-start";
+import { DiscardDialog, ImportGate, ImportSteps, readingProgress, useLive } from "./import-start";
 import { useContractItems } from "./items";
 import { PdfViewer, type PdfTarget } from "./pdf-viewer";
 
@@ -75,9 +76,18 @@ function Review({ draft }: { draft: ImportDraft }) {
     window.addEventListener("beforeunload", warn);
     return () => {
       window.removeEventListener("beforeunload", warn);
-      draft.close();
+      void draft.close().then((saved) => {
+        if (!saved) toast.error("As últimas correções da importação não foram gravadas. Abra e confira de novo.");
+      });
     };
   }, [draft]);
+  // O que está na fila é gravado ao sair. O recusado, ou que não gravou, se perde: aí a tela pergunta.
+  useDraftGuard(
+    view.state === "failed" && draft.dirty,
+    false,
+    "Há correções que não foram gravadas. Sair e perder essas correções?",
+  );
+  const live = useLive();
 
   const names = useMemo(
     () =>
@@ -157,7 +167,7 @@ function Review({ draft }: { draft: ImportDraft }) {
       toast.success(
         done.kind === "amendment" ? "Aditivo lançado, esperando aprovação." : "Contrato criado como rascunho.",
       );
-      router.replace(`/empresas/contratos/${done.result!.contractId}`);
+      if (live.current) router.replace(`/empresas/contratos/${done.result!.contractId}`);
     } catch (error) {
       // O que mudou no servidor desde a última gravação aparece na própria janela.
       if (
@@ -184,7 +194,9 @@ function Review({ draft }: { draft: ImportDraft }) {
   );
   const linkPending = d.blockers.some((b) => b.target === "link");
   const served = (view.fields.unitIds ?? d.fields.find((f) => f.key === "unitIds")?.value ?? "")?.split(",") ?? [];
-  const pricePending = d.prices.filter((p) => p.review && !p.removed && !view.prices[p.id]).length;
+  const pricePending = d.prices.filter(
+    (p) => (p.review && !p.removed && !view.prices[p.id]) || !!view.refusedPrices[p.id],
+  ).length;
   const count = (key: C.ImportFieldGroup) => group(key).filter(waiting).length + (key === "prices" ? pricePending : 0);
   const sections: { key: GroupKey; title: string; pending: number; body: ReactNode }[] = [
     {
@@ -195,7 +207,7 @@ function Review({ draft }: { draft: ImportDraft }) {
         <ImportDocuments
           data={d}
           onKind={(id, kind) => draft.apply({ documentKinds: { [id]: kind } })}
-          onChanged={draft.refresh}
+          onAttach={draft.attach}
           onReread={() => draft.run((api, now) => api.rereadImport(now.id, { version: now.version }))}
           onRemove={(id) => draft.run((api, now) => api.removeImportDocument(now.id, id, { version: now.version }))}
         />
@@ -226,6 +238,7 @@ function Review({ draft }: { draft: ImportDraft }) {
           <PriceReview
             rows={d.prices}
             local={view.prices}
+            refused={view.refusedPrices}
             amendment={d.kind === "amendment"}
             units={session.units.filter((u) => served.includes(u.id))}
             items={items.data ?? []}

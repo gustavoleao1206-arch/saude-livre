@@ -7,7 +7,7 @@ import { Chip, Problem, Segments } from "@/features/finance/workspace/ui";
 import { allPages, selectClass, useCommerce, useLoad } from "@/features/sales/shared";
 import { cn } from "cn";
 import type { ImportPatch } from "./import-draft";
-import { fieldId, type ReviewTools } from "./import-field";
+import type { ReviewTools } from "./import-field";
 import { period } from "./view";
 
 /** Com quem é o contrato, e se ele é novo ou muda um que já existe. */
@@ -155,7 +155,7 @@ function AmendedContract({ data: d, onApply }: { data: C.ContractImport; onApply
   );
   const chosen = d.contract;
   return (
-    <div className="space-y-3 text-sm" id={fieldId("link")} tabIndex={-1}>
+    <div className="space-y-3 text-sm">
       <Problem state={options} />
       <div className="space-y-1.5">
         <label htmlFor={id} className="font-medium">

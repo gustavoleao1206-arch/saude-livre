@@ -33,7 +33,9 @@ export function useDraftGuard(
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !(e.target instanceof Element))
         return;
       const link = e.target.closest("a");
-      if (link?.href && !link.target && link.href !== window.location.href && !guard(e)) e.stopPropagation();
+      // Baixar um arquivo não sai da tela.
+      if (link?.href && !link.target && !link.download && link.href !== window.location.href && !guard(e))
+        e.stopPropagation();
     };
     // Precisa da API de navegação. Sem ela, vale só o aviso ao fechar a página.
     const traverse = (e: NavigateEvent) => {
