@@ -1,5 +1,30 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.93.0 — 2026-12-23 (recebimento de vacinas: identificação explicada, conferência e recusa por item)
+
+ADR-0070, T-0107. Migração `20261225090000_estoque_recebimento_por_item`, só de acréscimo (colunas vazias em `vaccine_products`,
+`stock_supplier_codes` e `stock_receipt_refusals`). Tudo é opcional: um cliente da 0.92.0 continua funcionando igual.
+
+### Novo
+- `receipt-match.ts`: a regra que identifica o item da nota, numa função pura usada pela API e pela API fictícia (`matchReceiptItem`,
+  `suggestReceiptProducts`, `readReceiptGtin`, `volumesInText`).
+- `acceptedCostParts` (`money.ts`): o custo do que foi aceito, parcela por parcela, fechando no centavo.
+- `VaccineProduct.volumeMl` (e na criação e na alteração): volume do frasco ou da seringa. Só ajuda a reconhecer a caixa.
+
+### Alterado (compatível)
+- `POST /stock/receipts`: cada item aceita `refusal: { doses, reason, note }`, com a quantidade e o custo da linha inteira; `lots` vazio só
+  quando o item foi recusado por inteiro; `rememberSupplierCode` (padrão `true`, como já era), `invoiceDescription` e `invoiceUnit`. O corpo
+  aceita `draft: { id, version }`: conferência alterada por outra tela responde 409 `resource.version_conflict`.
+- `StockReceipt.refusals[]`: `doses` e `invoiceItemNumber`, nulos nas recusas sem item.
+- `POST /stock/receipts/match`: os itens aceitam `commercialUnitText` e `taxableGtin`; a resposta traz `gtinStatus`, `review` (o que mudou desde
+  a última confirmação), `inactive` (desativadas com o mesmo código), `linkConfirmedAt` e, em cada sugestão, `reasons` e `cautions`.
+- `NfeDraftItem`: `invalidGtin` e `taxable`. `gtin` passa a ser só o da embalagem comercial; o da unidade tributável só vale quando ela é a mesma.
+- `StockReceiptDraftForm`: campos opcionais da conferência por item (`identifiedBy`, `conferredSignature`, recusa, `rememberSupplierCode` e
+  `boxReading`); nos insumos, só `conferredSignature`.
+
+### Atenção
+- A sugestão pelo texto mudou para as duas telas: antes, exigia metade das palavras do nome da vacina e quase nunca aparecia.
+
 ## 0.92.0 — 2026-12-23 (central de avisos: título vencendo e sugestão de compra da semana)
 
 ADR-0025, item 4 (M14c). Migração `20261224110000`: só amplia três CHECKs.

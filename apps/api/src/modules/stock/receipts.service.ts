@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
+  acceptedCostParts,
   acquisitionCostCents,
   type ActiveStatus,
   centsToMoney,
@@ -114,6 +115,8 @@ const RECEIPT_SELECT = {
       productId: true,
       commercialUnit: true,
       quantity: true,
+      doses: true,
+      invoiceItemNumber: true,
       reason: true,
       note: true,
       product: { select: { tradeName: true } },
@@ -326,6 +329,22 @@ export class ReceiptsService {
   }
 
   /**
+   * (ADR-0070 §2.7) A entrada é a da conferência que a pessoa viu. A trava faz a gravação da outra tela esperar; se ela
+   * gravou antes, ou se a conferência foi descartada, nada entra e a tela oferece abrir a versão atual.
+   */
+  private async assertSameConference(
+    tx: TenantTransactionClient,
+    unitId: string,
+    input: StockReceiptCreateRequestParsed,
+  ): Promise<void> {
+    if (!input.draft) return;
+    const [row] = await tx.$queryRaw<{ version: number; unit_id: string }[]>`
+      SELECT version, unit_id::text AS unit_id FROM stock_receipt_drafts WHERE id = ${input.draft.id}::uuid FOR UPDATE`;
+    if (!row || row.unit_id !== unitId || row.version !== input.draft.version)
+      throw new ProblemException('resource.version_conflict');
+  }
+
+  /**
    * ADR-0054: com o XML guardado, a entrada é a da nota: a mesma data, o mesmo total e, em cada item ligado a ela, o mesmo
    * custo. Com recusa, ou com entrada sem o número do item (parte de um item dividido), o custo é no máximo o da nota. O
    * insumo traz sempre o valor da linha inteira, mesmo com parte recusada. Sem o XML, nada a conferir aqui.
@@ -416,6 +435,7 @@ export class ReceiptsService {
       const branchPurchase = (await this.headOfficeUnitOf(tx, unit)) !== null;
       if (branchPurchase && input.branchReason === null)
         throw new ProblemException('stock.receipt_branch_reason_required');
+      await this.assertSameConference(tx, unit.id, input);
       await this.checkStoredNote(tx, input);
 
       // ---- apresentações e equipamento
@@ -500,14 +520,27 @@ export class ReceiptsService {
       const planned = input.items.map((item, i) => {
         const p = productOf.get(item.productId)!;
         const dosesPerUnit = dosesPerCommercialUnit(item.commercialUnit, p);
-        const doses = item.quantity * dosesPerUnit;
+        const lineDoses = item.quantity * dosesPerUnit;
+        const refused = item.refusal?.doses ?? 0;
+        if (refused > lineDoses) {
+          throw new ProblemException('stock.conversion_invalid', {
+            errors: [
+              {
+                path: `items.${String(i)}.refusal.doses`,
+                message: `A nota traz ${String(lineDoses)} doses deste item: a recusa não pode passar disso.`,
+              },
+            ],
+          });
+        }
+        // (ADR-0070 §2.6) Os lotes somam só o que foi aceito; o recusado por inteiro não tem lote.
+        const doses = lineDoses - refused;
         const lotDoses = item.lots.reduce((s, l) => s + l.doses, 0);
         if (lotDoses !== doses) {
           throw new ProblemException('stock.conversion_invalid', {
             errors: [
               {
                 path: `items.${String(i)}.lots.0.doses`,
-                message: `Os lotes somam ${String(lotDoses)} doses; o item tem ${String(doses)} (${String(item.quantity)} × ${String(dosesPerUnit)}).`,
+                message: `Os lotes somam ${String(lotDoses)} doses; o item tem ${String(doses)} (${String(item.quantity)} × ${String(dosesPerUnit)}${refused > 0 ? ` − ${String(refused)} recusadas` : ''}).`,
               },
             ],
           });
@@ -571,14 +604,28 @@ export class ReceiptsService {
             'O desconto passa do valor do item',
           );
         }
-        const costCents = item.isBonus ? 0n : invoiceCents;
-        const perDose = costPerDoseTicks(costCents, doses);
-        if (approvedPackPrice !== null && !item.isBonus) {
+        const costs = acceptedCostParts(item.costs, doses, lineDoses);
+        const costCents = item.isBonus ? 0n : acquisitionCostCents(costs);
+        const perDose = doses > 0 ? costPerDoseTicks(costCents, doses) : 0n;
+        if (approvedPackPrice !== null && !item.isBonus && doses > 0) {
           const dosesPerPack = orderItemOf.get(item.orderItemId!)!.dosesPerPack;
           variance = priceVariancePercent(perDose * BigInt(dosesPerPack), unitPriceToTicks(approvedPackPrice));
         }
-        return { item, p, dosesPerUnit, doses, invoiceCents, costCents, perDose, approvedPackPrice, variance };
+        return {
+          item,
+          p,
+          dosesPerUnit,
+          doses,
+          refused,
+          costs,
+          invoiceCents,
+          costCents,
+          perDose,
+          approvedPackPrice,
+          variance,
+        };
       });
+      const entering = planned.filter((x) => x.doses > 0);
       // ---- (ADR-0054 §11) os insumos da mesma nota
       const consumables = await planReceiptConsumables(tx, input.consumables);
       // Sem recusas, a soma dos itens bate com o total da nota (tolerância de R$ 0,05). Com recusas
@@ -600,8 +647,8 @@ export class ReceiptsService {
       const outOfRange = (p: { storageMinC: Prisma.Decimal; storageMaxC: Prisma.Decimal }) =>
         arrival !== null && (arrival < Number(p.storageMinC) || arrival > Number(p.storageMaxC));
       const arrivalOutOfRange = planned.some((x) => outOfRange(x.p));
-      const bonus = input.items.some((i) => i.isBonus) || input.consumables.some((c) => c.isBonus);
-      const withoutOrder = planned.some((x) => !x.item.isBonus && x.item.orderItemId === null);
+      const bonus = entering.some((x) => x.item.isBonus) || input.consumables.some((c) => c.isBonus);
+      const withoutOrder = entering.some((x) => !x.item.isBonus && x.item.orderItemId === null);
       const lotNumbers = [...new Set(planned.flatMap((x) => x.item.lots.map((l) => l.lotNumber)))].sort();
       for (const n of lotNumbers) await lockLotNumber(tx, tenantId, n);
       const activeRecalls = await tx.stockRecall.findMany({
@@ -652,24 +699,27 @@ export class ReceiptsService {
         holdReason: string | null;
       }[] = [];
       for (const [i, x] of planned.entries()) {
+        if (x.doses === 0) continue;
+        // O aceito que não fecha em embalagens inteiras fica em doses: o livro nunca guarda meia caixa.
+        const whole = x.doses % x.dosesPerUnit === 0;
         const created = await tx.stockReceiptItem.create({
           data: {
             tenantId,
             receiptId: receipt.id,
             productId: x.item.productId,
             orderItemId: x.item.orderItemId,
-            commercialUnit: x.item.commercialUnit,
-            quantity: x.item.quantity,
-            dosesPerUnit: x.dosesPerUnit,
+            commercialUnit: whole ? x.item.commercialUnit : 'dose',
+            quantity: whole ? x.doses / x.dosesPerUnit : x.doses,
+            dosesPerUnit: whole ? x.dosesPerUnit : 1,
             doses: x.doses,
             isBonus: x.item.isBonus,
-            productValue: x.item.costs.product,
-            discount: x.item.costs.discount,
-            freight: x.item.costs.freight,
-            insurance: x.item.costs.insurance,
-            otherExpenses: x.item.costs.other,
-            ipi: x.item.costs.ipi,
-            icmsSt: x.item.costs.icmsSt,
+            productValue: x.costs.product,
+            discount: x.costs.discount,
+            freight: x.costs.freight,
+            insurance: x.costs.insurance,
+            otherExpenses: x.costs.other,
+            ipi: x.costs.ipi,
+            icmsSt: x.costs.icmsSt,
             acquisitionCost: centsToMoney(x.costCents),
             unitCostPerDose: ticksToUnitPrice(x.perDose),
             approvedPackPrice: x.approvedPackPrice,
@@ -711,19 +761,35 @@ export class ReceiptsService {
           });
         }
       }
-      if (input.refusals.length > 0) {
-        await tx.stockReceiptRefusal.createMany({
-          data: input.refusals.map((r) => ({
-            tenantId,
-            receiptId: receipt.id,
-            productId: r.productId,
-            commercialUnit: r.commercialUnit,
-            quantity: r.quantity,
-            reason: r.reason,
-            note: r.note,
-          })),
-        });
-      }
+      const refusals = [
+        ...planned.flatMap(({ item, refused, dosesPerUnit }) => {
+          if (!item.refusal) return [];
+          const whole = refused % dosesPerUnit === 0;
+          return [
+            {
+              tenantId,
+              receiptId: receipt.id,
+              productId: item.productId,
+              commercialUnit: whole ? item.commercialUnit : 'dose',
+              quantity: whole ? refused / dosesPerUnit : refused,
+              doses: refused,
+              invoiceItemNumber: item.invoiceItemNumber,
+              reason: item.refusal.reason,
+              note: item.refusal.note,
+            },
+          ];
+        }),
+        ...input.refusals.map((r) => ({
+          tenantId,
+          receiptId: receipt.id,
+          productId: r.productId,
+          commercialUnit: r.commercialUnit,
+          quantity: r.quantity,
+          reason: r.reason,
+          note: r.note,
+        })),
+      ];
+      if (refusals.length > 0) await tx.stockReceiptRefusal.createMany({ data: refusals });
 
       // ---- entradas no razão (ordem global: lote, unidade)
       for (const e of [...entries].sort(byLotThenUnit)) {
@@ -764,7 +830,7 @@ export class ReceiptsService {
       }
 
       // ---- (ADR-0045 etapa 2) o código do produto no fornecedor → apresentação, vinculado por quem recebeu
-      await this.learnSupplierCodes(tx, auth, client, unit, supplier.id, receipt.id, planned);
+      await this.learnSupplierCodes(tx, auth, client, unit, supplier.id, receipt.id, entering);
 
       // ---- (ADR-0054 §11) os insumos: linhas da nota, entrada no saldo e o código do fornecedor
       await recordReceiptConsumables(tx, {
@@ -781,7 +847,7 @@ export class ReceiptsService {
       await this.refreshOrders(tx, orderIds);
 
       // ---- (4b) contas a pagar da nota, "a conferir" pelo Financeiro (a resposta não as traz; S20)
-      const paid = planned.filter((x) => !x.item.isBonus);
+      const paid = entering.filter((x) => !x.item.isBonus);
       // O insumo não tem pedido de compra: a nota com insumo pago passa pela aprovação do Financeiro.
       const paidConsumables = consumables.some((x) => x.costCents > 0n);
       const approvedCents =
@@ -808,7 +874,7 @@ export class ReceiptsService {
         acceptedCents: [...paid, ...consumables].reduce((sum, x) => sum + x.costCents, 0n),
         approvedCents: paid.length ? approvedCents : null,
         flags: [
-          ...(input.refusals.length || input.consumables.some((c) => c.refusedQuantity > 0)
+          ...(refusals.length || input.consumables.some((c) => c.refusedQuantity > 0)
             ? (['door_refusal'] as const)
             : []),
           ...(entries.some((e) => e.origin !== null) ? (['quarantine'] as const) : []),
@@ -833,7 +899,8 @@ export class ReceiptsService {
             invoiceNumber: input.invoice.number,
             supplierId: supplier.id,
             doses: planned.reduce((s, x) => s + x.doses, 0),
-            itemCount: planned.length,
+            itemCount: entering.length,
+            refusedDoses: planned.reduce((s, x) => s + x.refused, 0),
             consumableCount: consumables.length,
             withoutOrder,
             branchPurchase,
@@ -954,6 +1021,8 @@ export class ReceiptsService {
         quantity: f.quantity,
         reason: f.reason as StockRefusalReason,
         note: f.note,
+        invoiceItemNumber: f.invoiceItemNumber,
+        doses: f.doses,
       })),
       consumables: r.consumables.map(receiptConsumableView),
       received: stampOf(names, r.receivedAt, r.receivedBy)!,
@@ -977,13 +1046,31 @@ export class ReceiptsService {
     unit: { id: string; name: string },
     supplierId: string,
     receiptId: string,
-    planned: readonly { item: { supplierCode: string | null; productId: string; commercialUnit: string } }[],
+    planned: readonly { item: StockReceiptCreateRequestParsed['items'][number] }[],
   ): Promise<void> {
-    const byCode = new Map<string, { productId: string; commercialUnit: string } | null>();
+    const byCode = new Map<
+      string,
+      {
+        productId: string;
+        commercialUnit: string;
+        /** (ADR-0070 §2.5) Como a nota veio agora; o que ela não traz não apaga o que já se sabia. */
+        note: { invoiceDescription?: string; invoiceGtin?: string; invoiceUnit?: string };
+      } | null
+    >();
     for (const { item } of planned) {
-      if (!item.supplierCode) continue;
+      // Correção só desta entrada: o vínculo guardado fica como está.
+      if (!item.supplierCode || !item.rememberSupplierCode) continue;
       const seen = byCode.get(item.supplierCode);
-      const next = { productId: item.productId, commercialUnit: item.commercialUnit };
+      const gtin = gtin14(item.gtin);
+      const next = {
+        productId: item.productId,
+        commercialUnit: item.commercialUnit,
+        note: {
+          ...(item.invoiceDescription ? { invoiceDescription: item.invoiceDescription } : {}),
+          ...(gtin ? { invoiceGtin: gtin } : {}),
+          ...(item.invoiceUnit ? { invoiceUnit: item.invoiceUnit } : {}),
+        },
+      };
       if (seen === undefined) byCode.set(item.supplierCode, next);
       else if (seen && (seen.productId !== next.productId || seen.commercialUnit !== next.commercialUnit))
         byCode.set(item.supplierCode, null);
@@ -998,7 +1085,7 @@ export class ReceiptsService {
       if (existing && existing.productId === link.productId && existing.commercialUnit === link.commercialUnit) {
         await tx.stockSupplierCode.update({
           where: { id: existing.id },
-          data: { lastReceiptId: receiptId, lastUsedAt: now },
+          data: { lastReceiptId: receiptId, lastUsedAt: now, ...link.note },
         });
         continue;
       }
@@ -1012,6 +1099,11 @@ export class ReceiptsService {
               confirmedAt: now,
               lastReceiptId: receiptId,
               lastUsedAt: now,
+              // Outra apresentação: o que a nota não traz agora não pode ficar do produto anterior.
+              invoiceDescription: null,
+              invoiceGtin: null,
+              invoiceUnit: null,
+              ...link.note,
             },
             select: { id: true },
           })
@@ -1026,6 +1118,7 @@ export class ReceiptsService {
               confirmedAt: now,
               lastReceiptId: receiptId,
               lastUsedAt: now,
+              ...link.note,
             },
             select: { id: true },
           });

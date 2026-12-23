@@ -7,6 +7,7 @@ import {
   cleanMultilineText,
   cleanText,
   CursorQuerySchema,
+  draftText,
   hasNoDuplicates,
   IsoDateTimeSchema,
   listOf,
@@ -403,6 +404,16 @@ export const SupplierProductCodeSchema = z
 /** Lotes em um item da entrada. */
 export const MAX_RECEIPT_LOTS = 20;
 
+/**
+ * (0.93.0, ADR-0070 §2.6) O que foi recusado na porta de um item, em doses. A quantidade e o custo do item continuam sendo
+ * os da linha inteira da nota: a API separa o aceito.
+ */
+export const StockReceiptItemRefusalSchema = z.object({
+  doses: z.number({ error: 'Informe as doses recusadas' }).int('Use um número inteiro').min(1).max(1_000_000),
+  reason: StockRefusalReasonSchema,
+  note: nullableFormField(cleanMultilineText(3, 500)).default(null),
+});
+
 export const StockReceiptItemRequestSchema = z.object({
   productId: z.uuid({ error: 'Selecione a apresentação' }),
   /** (0.68.0, ADR-0054) O item da nota (`nItem`), para ligar a entrada aos impostos dele. Nulo sem o XML. */
@@ -422,14 +433,26 @@ export const StockReceiptItemRequestSchema = z.object({
   /** Bonificação ou doação (decisão 10): custo zero, sem pedido. */
   isBonus: z.boolean().default(false),
   costs: AcquisitionCostPartsSchema,
-  /** A soma das doses dos lotes = quantidade × doses por unidade comercial. */
+  /**
+   * A soma das doses dos lotes = quantidade × doses por unidade comercial − doses recusadas. Vazio só quando o item inteiro
+   * foi recusado.
+   */
   lots: z
     .array(StockReceiptLotRequestSchema)
-    .min(1, 'Informe ao menos um lote')
     .max(MAX_RECEIPT_LOTS)
     .refine((lots) => hasNoDuplicates(lots.map((l) => l.lotNumber)), 'Cada lote aparece uma vez no item'),
+  /** (0.93.0) Recusado na porta. Nulo: tudo foi aceito. */
+  refusal: StockReceiptItemRefusalSchema.nullable().default(null),
   /** Confirma lote com validade abaixo de 30 dias (decisão 11). */
   confirmShortExpiry: z.boolean().default(false),
+  /**
+   * (0.93.0, ADR-0070 §2.5) Guardar o vínculo do código do fornecedor com esta apresentação para as próximas notas. Falso:
+   * a escolha vale só para esta entrada, e o vínculo anterior fica como está.
+   */
+  rememberSupplierCode: z.boolean().default(true),
+  /** (0.93.0) A descrição e a unidade como vieram na nota: servem para notar, na próxima, que o produto mudou. */
+  invoiceDescription: nullableFormField(draftText(500)).default(null),
+  invoiceUnit: nullableFormField(draftText(20)).default(null),
 });
 
 export const StockReceiptRefusalRequestSchema = z.object({
@@ -534,6 +557,14 @@ export const StockReceiptCreateRequestSchema = z
       .max(MAX_RECEIPT_INSTALLMENTS)
       .refine((list) => hasNoDuplicates(list.map((d) => d.number)), 'Cada duplicata aparece uma vez')
       .default([]),
+    /**
+     * (0.93.0, ADR-0070 §2.7) A conferência guardada que a pessoa viu. Se ela mudou depois disso, 409
+     * `resource.version_conflict` e nada entra.
+     */
+    draft: z
+      .object({ id: UuidSchema, version: z.number().int().min(1) })
+      .nullable()
+      .default(null),
   })
   .superRefine((v, ctx) => {
     const mismatch = nfeKeyMismatch(v.invoice.accessKey, v.invoice);
@@ -552,10 +583,14 @@ export const StockReceiptCreateRequestSchema = z
       if (item.isBonus && item.orderItemId !== null) {
         ctx.addIssue({ code: 'custom', path: ['items', i, 'orderItemId'], message: 'Bonificação não usa pedido' });
       }
+      if (item.lots.length === 0 && item.refusal === null)
+        ctx.addIssue({ code: 'custom', path: ['items', i, 'lots'], message: 'Informe ao menos um lote' });
     });
-    const withoutOrder = v.items.some((item) => !item.isBonus && item.orderItemId === null);
+    // O item recusado por inteiro não entra: não precisa de pedido nem de justificativa.
+    const entering = v.items.filter((item) => item.lots.length > 0);
+    const withoutOrder = entering.some((item) => !item.isBonus && item.orderItemId === null);
     // Decisão 16 (13/11/2026): bonificação ou doação também exige a justificativa.
-    const bonus = [...v.items, ...v.consumables].some((item) => item.isBonus);
+    const bonus = [...entering, ...v.consumables].some((item) => item.isBonus);
     if ((withoutOrder || bonus) && v.withoutOrderReason === null) {
       ctx.addIssue({
         code: 'custom',
@@ -693,6 +728,9 @@ export const StockReceiptSchema = z
         quantity: z.number().int(),
         reason: StockRefusalReasonSchema,
         note: z.string().nullable(),
+        /** (0.93.0) O item da nota e as doses recusadas; nulos nas recusas sem ligação com um item. */
+        invoiceItemNumber: z.number().int().nullable().optional(),
+        doses: z.number().int().nullable().optional(),
       }),
     ),
     /** (0.70.0, ADR-0054 §11) Os insumos da nota. */

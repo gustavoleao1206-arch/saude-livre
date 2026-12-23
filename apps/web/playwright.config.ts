@@ -42,6 +42,8 @@ const TERM_REAL_SPEC = /cadastro-termo-real\.spec\.ts$/;
 const COMPANIES_REDESIGN_REAL_SPEC = /empresas-real\.spec\.ts$/;
 // ADR-0068 (T-0105): a Central de Vacinação, da venda à reação, com a API real. No job das telas novas, num passo próprio.
 const CENTER_REAL_SPEC = /central-vacinacao-real\.spec\.ts$/;
+// ADR-0070 (T-0107): o recebimento de vacinas novo, da nota ao estoque, com a API real. No job das telas novas.
+const RECEIVING_REAL_SPEC = /recebimento-real\.spec\.ts$/;
 // O seed de evidências usa o mesmo nome sintético nas verificações de primeiro acesso.
 if (FULLSTACK && process.env.SALES_DESK_UNITS === "*" && process.env.CCA_EVIDENCE)
   process.env.E2E_ADMIN_NAME = "Marina Exemplo";
@@ -73,6 +75,8 @@ const PASSWORD_RESET_REAL_SPEC = /password-reset-real\.spec\.ts$/;
 const FIREFOX_SPECS = [/auth\.spec\.ts$/, /sessao\.spec\.ts$/, /credenciais\.spec\.ts$/, /smoke\.spec\.ts$/];
 if (process.env.STOCK_CENTRAL_UNITS === "*") FIREFOX_SPECS.push(/stock-workspace\.spec\.ts$/);
 if (process.env.STOCK_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/stock-redesign\.spec\.ts$/);
+if (process.env.STOCK_REDESIGN_UNITS === "*" && process.env.RECEIVING_REDESIGN_UNITS === "*")
+  FIREFOX_SPECS.push(/recebimento\.spec\.ts$/);
 if (process.env.CATALOG_WORKSPACE_UNITS === "*") FIREFOX_SPECS.push(/catalog-workspace\.spec\.ts$/);
 if (process.env.PRICES_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/precos\.spec\.ts$/);
 if (process.env.SALES_PDV_UNITS === "*") FIREFOX_SPECS.push(/pdv\.spec\.ts$/);
@@ -246,6 +250,17 @@ export default defineConfig({
               },
             ]
           : []),
+        ...(process.env.STOCK_REDESIGN_UNITS === "*" && process.env.RECEIVING_REDESIGN_UNITS === "*"
+          ? [
+              {
+                name: "fullstack-receiving",
+                testMatch: RECEIVING_REAL_SPEC,
+                dependencies: ["fullstack-admin"],
+                retries: 0,
+                use: { ...devices["Desktop Chrome"] },
+              },
+            ]
+          : []),
         {
           name: "fullstack-finance",
           testMatch: FINANCE_REAL_SPEC,
@@ -363,6 +378,7 @@ export default defineConfig({
             DATASUS_REAL_SPEC,
             COMPANIES_REDESIGN_REAL_SPEC,
             CENTER_REAL_SPEC,
+            RECEIVING_REAL_SPEC,
             FINANCE_REAL_SPEC,
             FINANCE_REDESIGN_REAL_SPEC,
             APPLICATIONS_REAL_SPEC,

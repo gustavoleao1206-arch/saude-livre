@@ -4,11 +4,21 @@ import * as C from "@sl/contracts";
 import { costsSchema } from "../receipt-review";
 import type { ConsumableLine } from "../receipt-consumables";
 import { brazilianMoneySchema, formatMoney } from "@/features/purchases/money";
-import { dosesOf, factorOf, type ItemValue, type LotValue, type ReceiptValues, type SourceItem } from "./form";
+import {
+  dosesOf,
+  factorOf,
+  type ItemValue,
+  type LotValue,
+  type ReceiptValues,
+  type SourceItem,
+  type SupplyValue,
+} from "./form";
 
 export const PENDENCIES = {
+  box: "A caixa lida difere da nota",
   product: "Sem apresentação",
   conflict: "Código em duas apresentações",
+  review: "Vínculo a confirmar",
   unit: "Sem unidade definida",
   quantity: "Quantidade a conferir",
   lot: "Lote a conferir",
@@ -49,6 +59,11 @@ export interface Line extends LineRef {
   doses: number | null;
   presentation: string | null;
   pendencies: Pendency[];
+  /**
+   * A conferência do item terminou. Na tela anterior, é não ter pendência; na nova (`byItem`), uma pessoa precisa ter
+   * concluído o item, e nada nele pode ter mudado depois (ADR-0070 §2.2).
+   */
+  conferred: boolean;
 }
 export interface Context {
   source: C.NfeDraft | null;
@@ -57,6 +72,8 @@ export interface Context {
   orders: C.StockReceiptOrderItemOption[];
   /** Hoje, no fuso da unidade (AAAA-MM-DD). */
   today: string;
+  /** A tela nova: recusa por item, caixa lida, vínculo a confirmar e a marca de conferido (ADR-0070). */
+  byItem?: boolean;
 }
 
 /** Os limites dos textos livres da entrada, os mesmos da API. */
@@ -111,6 +128,76 @@ export function noteLotsDiffer(source: SourceItem | undefined): { lots: string; 
   return { lots: noteNumber(text), item: noteNumber(source.quantity) };
 }
 
+/** Doses recusadas na porta; nulo enquanto a pessoa não disser quantas. A tela anterior não conhece a recusa por item. */
+export const refusedOf = (item: ItemValue, ctx: Pick<Context, "byItem">) =>
+  ctx.byItem && item.refused ? (item.refusedDoses ?? null) : 0;
+/** O que entra do item: o total menos o recusado. Nulo sem a conversão definida. */
+export function acceptedOf(item: ItemValue, product: C.VaccineProduct | undefined, ctx: Pick<Context, "byItem">) {
+  const total = dosesOf(item, product);
+  return total === null ? null : total - (refusedOf(item, ctx) ?? 0);
+}
+/** O item inteiro voltou na porta: não há lote, custo nem pedido a conferir. */
+export const allRefused = (item: ItemValue, product: C.VaccineProduct | undefined, ctx: Pick<Context, "byItem">) =>
+  !!refusedOf(item, ctx) && acceptedOf(item, product, ctx) === 0;
+
+/** Uma marca curta do conteúdo, só para notar mudança: não é segurança. */
+function fingerprint(value: unknown): string {
+  let [a, b] = [0xdeadbeef, 0x41c6ce57];
+  for (const char of JSON.stringify(value)) {
+    const code = char.codePointAt(0)!;
+    a = Math.imul(a ^ code, 2654435761);
+    b = Math.imul(b ^ code, 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+}
+const blank = (v: string | null | undefined) => v?.trim() || null;
+/** Na ordem do nome: o banco devolve os campos em outra ordem. */
+const amounts = (costs: object) => Object.entries(costs).sort(([a], [b]) => (a < b ? -1 : 1));
+/** Tudo o que a pessoa conferiu no item, com o fator do catálogo: mudou qualquer um, a conferência é refeita. */
+export const itemSignature = (item: ItemValue, product: C.VaccineProduct | undefined) =>
+  fingerprint([
+    item.productId,
+    product?.dosesPerVial,
+    product?.vialsPerPack,
+    item.commercialUnit,
+    item.quantity,
+    item.isBonus,
+    item.orderItemId || null,
+    amounts(item.costs),
+    item.confirmShortExpiry,
+    item.lots.map((l) => [
+      l.lotNumber,
+      isoExpiry(l.expiresOn) ?? l.expiresOn,
+      blank(l.manufacturedOn),
+      l.doses,
+      l.held ? blank(l.holdReason) : false,
+    ]),
+    item.refused ? [item.refusedDoses, item.refusalReason, blank(item.refusalNote)] : null,
+  ]);
+export const supplySignature = (line: SupplyValue) =>
+  fingerprint([
+    line.consumableId,
+    line.quantity,
+    line.unitsPerPackage,
+    line.isBonus,
+    amounts(line.costs),
+    line.refused ? [line.refusedQuantity, line.refusalReason, blank(line.refusalNote)] : null,
+    blank(line.lotNumber),
+    blank(line.expiresOn),
+  ]);
+
+/** Por que o item ainda não tem apresentação, e o que fazer (tela nova). */
+function unidentified(item: ItemValue): { code: PendencyCode; message: string } {
+  const match = item._match;
+  if (match?.conflict)
+    return { code: "conflict", message: "Os códigos da nota apontam vacinas diferentes. Escolha a que chegou." };
+  if (match?.productId && match.review?.length && !item.identifiedBy)
+    return { code: "review", message: `Confirme o vínculo. ${match.review[0]!.message}` };
+  return { code: "product", message: "Falta identificar a embalagem no catálogo." };
+}
+
 export function itemPendencies(item: ItemValue, index: number, ctx: Context, items: ItemValue[] = [item]): Pendency[] {
   const at = `items.${String(index)}`;
   const out: Pendency[] = [];
@@ -118,7 +205,14 @@ export function itemPendencies(item: ItemValue, index: number, ctx: Context, ite
     out.push({ code, field: `${at}.${field}`, message });
   const product = ctx.products.find((p) => p.id === item.productId);
   const source = sourceOf(ctx.source, item._sourceNumber);
-  if (!product) {
+  if (ctx.byItem && item.boxReading?.decision === "pending")
+    add("box", "boxReading", "A caixa lida difere da nota. Diga qual das duas vale.");
+  if (!product && ctx.byItem) {
+    const { code, message } = item.productId
+      ? { code: "product" as const, message: "A apresentação escolhida não está mais ativa no catálogo." }
+      : unidentified(item);
+    add(code, "productId", message);
+  } else if (!product) {
     if (item._match?.conflict)
       add(
         "conflict",
@@ -137,6 +231,37 @@ export function itemPendencies(item: ItemValue, index: number, ctx: Context, ite
     );
   if (item.quantity === null || !Number.isSafeInteger(item.quantity) || item.quantity < 1)
     add("quantity", "quantity", "Informe a quantidade em número inteiro.");
+  const total = dosesOf(item, product);
+  if (!ctx.byItem && item.refused)
+    // A recusa por item veio da outra tela: aqui ela não vale, e não pode sumir calada.
+    add("refusal", "refused", "Há doses recusadas marcadas neste item. Retire a marca e use “Recusado na porta”.");
+  if (ctx.byItem && item.refused) {
+    const refused = item.refusedDoses ?? null;
+    if (refused === null || !Number.isSafeInteger(refused) || refused < 1 || (total !== null && refused > total))
+      add(
+        "refusal",
+        "refusedDoses",
+        total === null
+          ? "Informe quantas doses foram recusadas."
+          : `Informe as doses recusadas, de 1 a ${String(total)}.`,
+      );
+    if (!item.refusalReason) add("refusal", "refusalReason", "Escolha o motivo da recusa.");
+    const note = item.refusalNote?.trim().length ?? 0;
+    if ((note > 0 && note < 3) || note > MAX_REASON)
+      add("refusal", "refusalNote", `Descreva a recusa com 3 a ${String(MAX_REASON)} letras, ou deixe em branco.`);
+  }
+  const checkCost = () => {
+    const cents = costCents(item.costs);
+    if (cents === null || cents < 0n)
+      add(
+        "cost",
+        cents === null ? "costs.product" : "costs.discount",
+        cents === null ? "Confira os valores do item." : "O desconto passa do valor do item.",
+      );
+    return out;
+  };
+  // O item que voltou inteiro não tem lote nem pedido a conferir; o valor ainda fecha com a nota.
+  if (allRefused(item, product, ctx)) return checkCost();
   // ---- lotes
   if (!item.lots.length) add("lot", "lots", "Inclua ao menos um lote.");
   if (item.lots.length > C.MAX_RECEIPT_LOTS)
@@ -170,7 +295,7 @@ export function itemPendencies(item: ItemValue, index: number, ctx: Context, ite
       );
   });
   // ---- doses: a soma dos lotes contra o total do item
-  const expected = dosesOf(item, product);
+  const expected = acceptedOf(item, product, ctx);
   if (expected !== null) {
     const empty = item.lots.findIndex((l) => l.doses === null || !Number.isSafeInteger(l.doses) || l.doses < 1);
     const sum = item.lots.reduce((n, l) => n + (l.doses ?? 0), 0);
@@ -178,7 +303,9 @@ export function itemPendencies(item: ItemValue, index: number, ctx: Context, ite
       add(
         "doses",
         `lots.${String(Math.max(empty, 0))}.doses`,
-        `Os lotes somam ${doseText(sum)} e o item tem ${doseText(expected)}.`,
+        total !== expected
+          ? `Os lotes somam ${doseText(sum)}, e foram aceitas ${doseText(expected)}.`
+          : `Os lotes somam ${doseText(sum)} e o item tem ${doseText(expected)}.`,
       );
   } else {
     const differ = noteLotsDiffer(source);
@@ -198,32 +325,26 @@ export function itemPendencies(item: ItemValue, index: number, ctx: Context, ite
   // ---- pedido e valores
   const order = ctx.orders.find((o) => o.itemId === item.orderItemId);
   if (order && expected !== null) {
-    const total = items
+    const linked = items
       .filter((i) => i.orderItemId === order.itemId)
       .reduce(
         (n, i) =>
           n +
-          (dosesOf(
+          (acceptedOf(
             i,
             ctx.products.find((p) => p.id === i.productId),
+            ctx,
           ) ?? 0),
         0,
       );
-    if (total > order.pendingDoses)
+    if (linked > order.pendingDoses)
       add(
         "order",
         "orderItemId",
         `O pedido ${String(order.orderNumber)} só espera mais ${doseText(order.pendingDoses)}.`,
       );
   }
-  const cents = costCents(item.costs);
-  if (cents === null || cents < 0n)
-    add(
-      "cost",
-      cents === null ? "costs.product" : "costs.discount",
-      cents === null ? "Confira os valores do item." : "O desconto passa do valor do item.",
-    );
-  return out;
+  return checkCost();
 }
 
 export function consumablePendencies(line: ConsumableLine, index: number, ctx: Context): Pendency[] {
@@ -261,6 +382,7 @@ export function linesOf(values: ReceiptValues, ctx: Context): Line[] {
       .map((l) => isoExpiry(l.expiresOn))
       .filter((v): v is string => v !== null)
       .sort();
+    const pendencies = itemPendencies(item, index, ctx, values.items);
     return {
       kind: "items",
       index,
@@ -277,12 +399,14 @@ export function linesOf(values: ReceiptValues, ctx: Context): Line[] {
       nextExpiry: expiries[0] ?? null,
       doses: dosesOf(item, product),
       presentation: product ? `${product.tradeName} · ${product.manufacturer}` : null,
-      pendencies: itemPendencies(item, index, ctx, values.items),
+      pendencies,
+      conferred: !pendencies.length && (!ctx.byItem || item.conferredSignature === itemSignature(item, product)),
     };
   });
   const supplies = values.consumables.map((line, index): Line => {
     const source = sourceOf(ctx.source, line._sourceNumber);
     const consumable = ctx.consumables.find((c) => c.id === line.consumableId);
+    const pendencies = consumablePendencies(line, index, ctx);
     return {
       kind: "consumables",
       index,
@@ -297,7 +421,8 @@ export function linesOf(values: ReceiptValues, ctx: Context): Line[] {
       nextExpiry: isoExpiry(line.expiresOn),
       doses: null,
       presentation: consumable ? consumable.name : null,
-      pendencies: consumablePendencies(line, index, ctx),
+      pendencies,
+      conferred: !pendencies.length && (!ctx.byItem || line.conferredSignature === supplySignature(line)),
     };
   });
   return [...vaccines, ...supplies].sort((a, b) => a.number - b.number);
@@ -305,8 +430,8 @@ export function linesOf(values: ReceiptValues, ctx: Context): Line[] {
 
 export const progressOf = (lines: Line[]) => ({
   total: lines.length,
-  ready: lines.filter((l) => l.pendencies.length === 0).length,
-  pending: lines.filter((l) => l.pendencies.length > 0).length,
+  ready: lines.filter((l) => l.conferred).length,
+  pending: lines.filter((l) => !l.conferred).length,
 });
 
 /** Os avisos iguais de itens diferentes, juntos, com os itens de cada um. A ordem é a de resolver. */
@@ -319,10 +444,10 @@ export function groupPendencies(lines: Line[]): { code: PendencyCode; label: str
     }))
     .filter((g) => g.lines.length > 0);
 }
-/** O próximo item com pendência depois deste, voltando ao começo no fim da lista. */
+/** O próximo item por conferir depois deste, voltando ao começo no fim da lista. */
 export function nextPending(lines: Line[], after?: LineRef | null): Line | undefined {
   const start = after ? lines.findIndex((l) => l.kind === after.kind && l.index === after.index) : -1;
-  return [...lines.slice(start + 1), ...lines.slice(0, start + 1)].find((l) => l.pendencies.length > 0);
+  return [...lines.slice(start + 1), ...lines.slice(0, start + 1)].find((l) => !l.conferred);
 }
 
 // ---------------------------------------------------------------- impedimentos da entrada
@@ -404,7 +529,7 @@ export function noteImpediments(values: ReceiptValues, doc: DocumentContext): Im
 }
 
 export interface Totals {
-  /** Doses com a conversão definida; as dos itens pendentes não entram na conta. */
+  /** Doses que entram, com a conversão definida e sem as recusadas; as dos itens pendentes não entram na conta. */
   doses: number;
   /** Itens de vacina ainda sem a conversão. */
   unknown: number;
@@ -412,6 +537,8 @@ export interface Totals {
   /** Doses que entram bloqueadas porque a temperatura de chegada saiu da faixa. */
   outOfRange: number;
   refusals: number;
+  /** Doses recusadas por item (tela nova); as recusas soltas têm outra unidade e só entram na contagem. */
+  refused: number;
   items: string | null;
   invoice: string | null;
   mismatch: boolean;
@@ -420,9 +547,11 @@ export function totalsOf(values: ReceiptValues, ctx: Context): Totals {
   const rows = values.items.map((item) => {
     const product = ctx.products.find((p) => p.id === item.productId);
     const t = values.arrivalTemperatureC;
+    const back = allRefused(item, product, ctx);
     return {
-      doses: dosesOf(item, product),
-      held: factorOf(item, product) ? item.lots.reduce((n, l) => n + (l.held ? (l.doses ?? 0) : 0), 0) : 0,
+      doses: acceptedOf(item, product, ctx),
+      refused: refusedOf(item, ctx) ?? 0,
+      held: factorOf(item, product) && !back ? item.lots.reduce((n, l) => n + (l.held ? (l.doses ?? 0) : 0), 0) : 0,
       out: !!product && t !== null && (t < product.storageMinC || t > product.storageMaxC),
     };
   });
@@ -436,16 +565,30 @@ export function totalsOf(values: ReceiptValues, ctx: Context): Totals {
     unknown: rows.filter((r) => r.doses === null).length,
     held: rows.reduce((n, r) => n + (r.out ? 0 : r.held), 0),
     outOfRange: rows.reduce((n, r) => n + (r.out ? (r.doses ?? 0) : 0), 0),
-    refusals: values.refusals.length + values.consumables.filter((c) => c.refused).length,
+    refusals:
+      values.refusals.length +
+      values.consumables.filter((c) => c.refused).length +
+      rows.filter((r) => r.refused > 0).length,
+    refused: rows.reduce((n, r) => n + r.refused, 0),
     items: sum === null ? null : C.centsToMoney(sum),
     invoice: invoice.success ? invoice.data : null,
     mismatch: diff !== null && (diff > tolerance || (!values.refusals.length && diff < -tolerance)),
   };
 }
 /** Sem pedido, ou com bonificação: a entrada pede a justificativa (decisões 10 e 16). */
-export function reasonNeeded(values: ReceiptValues): "order" | "bonus" | null {
-  if (values.items.some((i) => !i.isBonus && !i.orderItemId)) return "order";
-  return [...values.items, ...values.consumables].some((i) => i.isBonus) ? "bonus" : null;
+export function reasonNeeded(values: ReceiptValues, ctx?: Context): "order" | "bonus" | null {
+  // O item que voltou inteiro não entra: não precisa de pedido nem de justificativa.
+  const entering = values.items.filter(
+    (i) =>
+      !ctx ||
+      !allRefused(
+        i,
+        ctx.products.find((p) => p.id === i.productId),
+        ctx,
+      ),
+  );
+  if (entering.some((i) => !i.isBonus && !i.orderItemId)) return "order";
+  return [...entering, ...values.consumables].some((i) => i.isBonus) ? "bonus" : null;
 }
 
 /** Tudo o que impede a entrada, na ordem das etapas; cada um leva ao campo que resolve. */
@@ -471,7 +614,12 @@ export function impedimentsOf(values: ReceiptValues, lines: Line[], ctx: Context
         message: `Item ${String(line.number)}: ${first!.message}${rest.length ? ` (e mais ${String(rest.length)})` : ""}`,
         target: targetOf(first!.field),
       });
-    }
+    } else if (!line.conferred)
+      out.push({
+        key: line.key,
+        message: `Item ${String(line.number)}: identificado, falta conferir com a caixa.`,
+        target: { step: "itens", line: { kind: line.kind, index: line.index }, field: "" },
+      });
   values.refusals.forEach((r, i) => {
     const missing = !r.productId
       ? "productId"
@@ -489,7 +637,7 @@ export function impedimentsOf(values: ReceiptValues, lines: Line[], ctx: Context
     add("invoice.total", `Os itens somam ${formatMoney(totals.items!)} e a nota, ${formatMoney(totals.invoice!)}.`);
   if (values.items.length && !C.TemperatureSchema.safeParse(values.arrivalTemperatureC).success)
     add("arrivalTemperatureC", "Informe a temperatura de chegada.");
-  const reason = reasonNeeded(values);
+  const reason = reasonNeeded(values, ctx);
   const written = values.withoutOrderReason.trim().length;
   if (reason && written < 3)
     add(

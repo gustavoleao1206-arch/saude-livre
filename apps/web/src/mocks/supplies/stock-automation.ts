@@ -1,8 +1,7 @@
 // API fictícia da AUTOMAÇÃO DO ESTOQUE (ADR-0045, etapa 2; 0.51.0), em memória, com as mesmas regras da API real
 // (`apps/api/src/modules/stock/stock-automation.service.ts`):
 // - leitura do código pelo mesmo `parseGs1` do contrato; o lote pelo número normalizado; avisos só do lote lido;
-// - casamento da nota: código memorizado do fornecedor, GTIN e registro ANVISA votam; dois votos diferentes não
-//   escolhem (`conflict`); o nome só sugere;
+// - casamento da nota: a mesma função do contrato que a API usa (`matchReceiptItem`, ADR-0070);
 // - códigos do fornecedor aprendidos no recebimento fictício (`stock-receipts.ts`), desfeitos por quem gere o catálogo;
 // - central de reservas das reservas sintéticas da semente (cada uma com o seu `reserve` no razão) e o reservado sem dono;
 // - saídas do razão fictício por tipo, com o custo médio dos recebimentos não estornados (o saldo inicial fica sem
@@ -35,16 +34,6 @@ const SCAN_MESSAGES: Record<C.StockScanWarningCode, string> = {
   lot_blocked: "O lote tem doses bloqueadas nesta unidade; veja o motivo no bloqueio.",
   expiry_mismatch: "A validade do código é diferente da cadastrada no lote; confira antes de usar.",
 };
-
-/** Texto comparável: sem acento, minúsculo, palavras de 2 letras ou mais. */
-function words(text: string): string[] {
-  return text
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((w) => w.length >= 2);
-}
 
 const matchProduct = (p: C.VaccineProduct) => ({
   id: p.id,
@@ -174,30 +163,50 @@ export function createStockAutomationMock(
         data.supplierId === null
           ? null
           : (supplies.suppliers.find((v) => v.id === data.supplierId) ?? fail("validation_failed", "supplierId"));
-      const products = supplies.products.filter((p) => p.status === "active");
-      const byId = new Map(products.map((p) => [p.id, p]));
-      const named = products.map((p) => ({ product: p, words: new Set(words(`${p.tradeName} ${p.vaccineName}`)) }));
+      const byId = new Map(supplies.products.map((p) => [p.id, p]));
+      const candidates = supplies.products.map((p): C.ReceiptMatchCandidate => {
+        const vaccine = supplies.vaccines.find((v) => v.id === p.vaccineId);
+        return {
+          id: p.id,
+          tradeName: p.tradeName,
+          manufacturer: p.manufacturer,
+          vaccineName: p.vaccineName,
+          vaccineAliases: [
+            ...(vaccine?.abbreviation ? [vaccine.abbreviation] : []),
+            ...(supplies.catalog?.aliases[p.vaccineId] ?? []).map((a) => a.alias),
+          ],
+          gtin: p.gtin,
+          anvisaRegistration: p.anvisaRegistration,
+          dosesPerVial: p.dosesPerVial,
+          volumeMl: p.volumeMl ?? null,
+          active: p.status === "active" && vaccine?.status === "active",
+        };
+      });
       const items = data.items.map((item) => {
         const link = item.supplierCode
           ? db.supplierCodes.find((c) => c.supplierId === supplier?.id && c.code === item.supplierCode)
           : undefined;
-        const byCode = link && byId.has(link.productId) ? link.productId : null;
-        const gtin = C.gtin14(item.gtin);
-        const byGtin = gtin ? products.filter((p) => C.gtin14(p.gtin) === gtin) : [];
-        const anvisa = (item.anvisaCode ?? "").replace(/\D/g, "");
-        const byAnvisa = anvisa ? products.filter((p) => p.anvisaRegistration === anvisa) : [];
-        const votes: [C.StockMatchMethod, string][] = [];
-        if (byCode) votes.push(["supplier_code", byCode]);
-        if (byGtin.length === 1) votes.push(["gtin", byGtin[0]!.id]);
-        if (byAnvisa.length === 1) votes.push(["anvisa", byAnvisa[0]!.id]);
-        const distinct = [...new Set(votes.map(([, id]) => id))];
+        const out = C.matchReceiptItem(
+          { ...item, unitText: item.commercialUnitText },
+          candidates,
+          link
+            ? {
+                productId: link.productId,
+                commercialUnit: link.commercialUnit,
+                description: link.invoiceDescription ?? null,
+                gtin: link.invoiceGtin ?? null,
+                unitText: link.invoiceUnit ?? null,
+              }
+            : null,
+        );
+        const linked = !!link && out.inactive.every((i) => i.matchedBy !== "supplier_code");
         const consumable = matchConsumable(
           db,
           supplies,
           supplier?.id ?? null,
           item,
-          byCode ? link!.lastUsedAt : null,
-          distinct.length > 0,
+          linked ? link.lastUsedAt : null,
+          out.known,
         );
         if (consumable)
           return {
@@ -206,50 +215,25 @@ export function createStockAutomationMock(
             commercialUnit: null,
             conflict: false,
             suggestions: [],
+            gtinStatus: out.gtinStatus,
             consumable,
           };
-        if (distinct.length === 1) {
-          const method = votes[0]![0];
-          return {
-            productId: distinct[0]!,
-            matchedBy: method,
-            commercialUnit: method === "supplier_code" ? link!.commercialUnit : null,
-            conflict: false,
-            suggestions: [],
-          };
-        }
-        if (distinct.length > 1)
-          return {
-            productId: null,
-            matchedBy: null,
-            commercialUnit: null,
-            conflict: true,
-            suggestions: distinct.map((id) => matchProduct(byId.get(id)!)),
-          };
-        const ambiguous = [...byGtin, ...byAnvisa];
-        if (ambiguous.length)
-          return {
-            productId: null,
-            matchedBy: null,
-            commercialUnit: null,
-            conflict: false,
-            suggestions: [...new Map(ambiguous.map((p) => [p.id, matchProduct(p)])).values()],
-          };
-        const description = new Set(words(item.description));
-        const scored = named
-          .map(({ product, words: w }) => ({
-            product,
-            score: w.size ? [...w].filter((x) => description.has(x)).length / w.size : 0,
-          }))
-          .filter((s) => s.score >= 0.5)
-          .sort((a, b) => b.score - a.score || a.product.tradeName.localeCompare(b.product.tradeName, "pt-BR"))
-          .slice(0, 5);
         return {
-          productId: null,
-          matchedBy: null,
-          commercialUnit: null,
-          conflict: false,
-          suggestions: scored.map((s) => matchProduct(s.product)),
+          productId: out.productId,
+          matchedBy: out.matchedBy,
+          commercialUnit: out.commercialUnit,
+          conflict: out.conflict,
+          suggestions: out.suggestions.map(({ productId, ...why }) => ({
+            ...matchProduct(byId.get(productId)!),
+            ...why,
+          })),
+          gtinStatus: out.gtinStatus,
+          review: out.review,
+          inactive: out.inactive.map(({ productId, matchedBy }) => ({
+            ...matchProduct(byId.get(productId)!),
+            matchedBy,
+          })),
+          linkConfirmedAt: out.matchedBy === "supplier_code" ? link!.confirmed.at : null,
         };
       });
       const existing =

@@ -121,7 +121,7 @@ export function ItemsStep({ warnings }: { warnings: string[] }) {
 }
 
 /** O que a leitura da nota avisou, à vista: o primeiro aviso inteiro e os outros a um toque. */
-function Warnings({ warnings }: { warnings: string[] }) {
+export function Warnings({ warnings }: { warnings: string[] }) {
   const [first, ...rest] = warnings;
   if (!first) return null;
   const box = "rounded-xl border border-warning/40 bg-warning-soft px-4 py-2.5 text-sm text-warning";
@@ -218,7 +218,7 @@ function ItemLine({ line, matching, open }: { line: Line; matching: boolean; ope
 }
 
 /** O que voltou na porta. Fica recolhido: a maior parte das notas não tem recusa. */
-function Refusals() {
+export function Refusals({ title = "Alguma vacina foi recusada na porta?" }: { title?: string }) {
   const { control } = useFormContext<ReceiptValues>();
   const { registry } = useDesk();
   const { fields, append, remove } = useFieldArray({ control, name: "refusals" });
@@ -226,7 +226,7 @@ function Refusals() {
   return (
     <details className="rounded-xl border bg-card">
       <summary className={`cursor-pointer rounded-xl px-4 py-2.5 text-sm font-semibold ${focusClass}`}>
-        {fields.length ? `Recusas na porta (${String(fields.length)})` : "Alguma vacina foi recusada na porta?"}
+        {fields.length ? `Recusas na porta (${String(fields.length)})` : title}
       </summary>
       <div className="space-y-4 border-t p-4">
         {fields.map((f, i) => (

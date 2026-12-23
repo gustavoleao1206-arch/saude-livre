@@ -34,7 +34,27 @@ export interface ItemValue {
   costs: Costs;
   confirmShortExpiry: boolean;
   lots: LotValue[];
+  // ---- conferência por item (ADR-0070); a tela anterior não usa e devolve como recebeu
+  identifiedBy?: C.ReceiptIdentifiedBy | null;
+  /** O que estava no item quando a pessoa concluiu a conferência dele (`itemSignature`, em `model.ts`). */
+  conferredSignature?: string | null;
+  refused?: boolean;
+  /** Em doses. A quantidade e os valores do item continuam sendo os da linha inteira da nota. */
+  refusedDoses?: number | null;
+  refusalReason?: C.StockRefusalReason | "";
+  refusalNote?: string | null;
+  rememberSupplierCode?: boolean;
+  boxReading?: BoxReading | null;
 }
+/** A leitura da caixa que não confere com a nota, e o que a pessoa decidiu sobre ela. */
+export interface BoxReading {
+  gtin: string | null;
+  lotNumber: string | null;
+  expiresOn: string | null;
+  decision: "pending" | "ignored" | "box";
+}
+/** O insumo com a marca de conferido, pelo mesmo motivo do item de vacina. */
+export type SupplyValue = ConsumableLine & { conferredSignature?: string | null };
 export interface RefusalValue {
   productId: string;
   commercialUnit: C.CommercialUnit | "";
@@ -61,7 +81,7 @@ export interface ReceiptValues {
   withoutOrderReason: string;
   branchReason: string;
   items: ItemValue[];
-  consumables: ConsumableLine[];
+  consumables: SupplyValue[];
   refusals: RefusalValue[];
   installments: { number: string; dueOn: string; amount: string }[];
   confirmation: boolean;
@@ -247,10 +267,17 @@ export function automaticDoses(
   product: C.VaccineProduct | undefined,
 ): (number | null)[] {
   const factor = factorOf(item, product);
+  // Com um lote só, o recusado na porta sai dele; com vários, a pessoa diz de qual saiu.
+  if (item.refused && item.refusedDoses && item.lots.length === 1) {
+    const total = dosesOf(item, product);
+    return [total !== null && total > item.refusedDoses ? total - item.refusedDoses : null];
+  }
   if (!source?.lots.length) return item.lots.map(() => (item.lots.length === 1 ? dosesOf(item, product) : null));
   return item.lots.map((lot, i) => {
     const noted = source.lots[i];
-    return noted && C.normalizeLotNumber(noted.lotNumber) === C.normalizeLotNumber(lot.lotNumber)
+    // Um lote só na nota e no item: corrigir o número não muda quanto chegou.
+    const single = item.lots.length === 1 && source.lots.length === 1;
+    return noted && (single || C.normalizeLotNumber(noted.lotNumber) === C.normalizeLotNumber(lot.lotNumber))
       ? lotDoses(noted.quantity, factor)
       : null;
   });
@@ -271,6 +298,24 @@ const fromNote = (
   ncm: line.ncm,
   cfop: line.cfop,
 });
+
+/** Os campos que só existem depois de usados: a conferência de antes volta exatamente como foi guardada. */
+const BY_ITEM = [
+  "identifiedBy",
+  "conferredSignature",
+  "refused",
+  "refusedDoses",
+  "refusalReason",
+  "refusalNote",
+  "rememberSupplierCode",
+  "boxReading",
+] as const satisfies readonly (keyof ItemValue)[];
+const present = (item: ItemValue) =>
+  Object.fromEntries(
+    BY_ITEM.flatMap((key) =>
+      item[key] === undefined ? [] : [[key, key === "refusedDoses" ? amount(item[key]) : item[key]]],
+    ),
+  ) as Pick<ItemValue, (typeof BY_ITEM)[number]>;
 
 /** O que fica guardado na API. O preenchimento pela metade é aceito: a entrada confere tudo de novo. */
 export function draftForm(v: ReceiptValues): C.StockReceiptDraftForm {
@@ -308,6 +353,7 @@ export function draftForm(v: ReceiptValues): C.StockReceiptDraftForm {
         holdReason: orNull(lot.holdReason),
         checkedSignature: lot.checkedSignature ?? null,
       })),
+      ...present(item),
     })),
     consumables: v.consumables.map((line) => ({
       ...fromNote(line as ItemValue & ConsumableLine),
@@ -322,6 +368,7 @@ export function draftForm(v: ReceiptValues): C.StockReceiptDraftForm {
       refusalNote: orNull(line.refusalNote),
       lotNumber: orNull(line.lotNumber),
       expiresOn: orNull(line.expiresOn),
+      ...(line.conferredSignature === undefined ? {} : { conferredSignature: line.conferredSignature }),
     })),
     refusals: v.refusals.map((r) => ({
       productId: orNull(r.productId),

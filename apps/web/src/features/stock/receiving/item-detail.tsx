@@ -10,7 +10,7 @@ import { costLabels, costsSchema } from "../receipt-review";
 import { dateLabel, formatMoney, optionsFor, SupplyBadge, useStock } from "../shared";
 import { count, focusClass, number } from "../center/common";
 import { byVaccine, useDesk } from "./desk";
-import { CheckField, Choices, ExpiryField, focusField, MoneyField, RemoteSelect, TextField } from "./fields";
+import { CheckField, Choices, ExpiryField, fieldId, focusField, MoneyField, RemoteSelect, TextField } from "./fields";
 import {
   automaticDoses,
   blankLot,
@@ -200,9 +200,20 @@ function Block({
     </section>
   );
 }
-function Fold({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+export function Fold({
+  title,
+  hint,
+  open,
+  children,
+}: {
+  title: string;
+  hint?: string;
+  /** Já aberto quando há algo a resolver aqui dentro. */
+  open?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <details className="rounded-lg border">
+    <details className="rounded-lg border" open={open || undefined}>
       <summary className={`cursor-pointer rounded-lg px-3 py-2.5 text-sm font-semibold ${focusClass}`}>
         {title}
         {hint && <span className="ml-2 font-normal text-muted-foreground">{hint}</span>}
@@ -211,7 +222,13 @@ function Fold({ title, hint, children }: { title: string; hint?: string; childre
     </details>
   );
 }
-function CostFields({ name, source }: { name: `items.${number}` | `consumables.${number}`; source?: SourceItem }) {
+export function CostFields({
+  name,
+  source,
+}: {
+  name: `items.${number}` | `consumables.${number}`;
+  source?: SourceItem;
+}) {
   return (
     <>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -276,6 +293,29 @@ function VaccineFields({ index }: { index: number }) {
   return (
     <>
       {source && <FromNote source={source} />}
+      {item.refused && (
+        // Marcada na tela nova: aqui a recusa é registrada em "Recusado na porta", e a marca precisa sair antes.
+        <div {...fieldId(`${name}.refused`)} tabIndex={-1} className="space-y-2 rounded-lg border p-3 text-sm">
+          <p>
+            Este item tem{" "}
+            {item.refusedDoses
+              ? `${doses(item.refusedDoses)} ${item.refusedDoses === 1 ? "recusada" : "recusadas"}`
+              : "uma recusa marcada"}
+            . Retire a marca e registre a recusa no fim da lista de itens.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setValue(`${name}.refused`, false, { shouldDirty: true });
+              convert({ refused: true });
+            }}
+          >
+            Tirar a marca de recusa
+          </Button>
+        </div>
+      )}
       <Block title="Apresentação" plain>
         {matching && !product && registry.products.status === "ready" && (
           <p role="status" className="text-sm text-muted-foreground">
@@ -709,9 +749,16 @@ function Lots({
     </Block>
   );
 }
-const signature = (lot: { lotNumber: string; expiresOn: string }) => `${lot.lotNumber}:${lot.expiresOn}`;
+export const signature = (lot: { lotNumber: string; expiresOn: string }) => `${lot.lotNumber}:${lot.expiresOn}`;
 
-function SupplyFields({ index }: { index: number }) {
+export function SupplyFields({
+  index,
+  inline = false,
+}: {
+  index: number;
+  /** O cadastro do insumo abre no próprio painel, e não numa janela por cima (tela nova). */
+  inline?: boolean;
+}) {
   const { control, setValue } = useFormContext<ReceiptValues>();
   const { registry, ctx, toVaccine, removeLine, lines } = useDesk();
   const { session, can } = useStock();
@@ -834,6 +881,7 @@ function SupplyFields({ index }: { index: number }) {
       </div>
       {creating && (
         <RegisterConsumable
+          inline={inline}
           source={source}
           onClose={() => setCreating(false)}
           onSaved={(saved) => {
@@ -848,7 +896,11 @@ function SupplyFields({ index }: { index: number }) {
 }
 
 const reasons = Object.entries(C.STOCK_REFUSAL_REASON_LABELS).map(([id, label]) => ({ id, label }));
-export function ReasonSelect({ name }: { name: `consumables.${number}.refusalReason` | `refusals.${number}.reason` }) {
+export function ReasonSelect({
+  name,
+}: {
+  name: `consumables.${number}.refusalReason` | `refusals.${number}.reason` | `items.${number}.refusalReason`;
+}) {
   return (
     <RemoteSelect
       name={name}
