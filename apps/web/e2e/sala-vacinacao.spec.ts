@@ -210,9 +210,9 @@ test("[02] em 1073 × 817, com o menu aberto, cabem quatro atendimentos completo
     await expect(row).toBeInViewport({ ratio: 1 });
     await expect(row.getByRole("button", { name: /^Conferir: / })).toBeInViewport({ ratio: 1 });
     const { height } = (await row.boundingBox())!;
-    // 60 a 72 px, com a tolerância da linha que separa uma da outra; o nome de duas linhas é o caso maior.
+    // 60 a 72 px, já com a linha que separa uma da outra; o nome de duas linhas é o caso maior.
     expect(height).toBeGreaterThanOrEqual(60);
-    expect(height).toBeLessThanOrEqual(74);
+    expect(height).toBeLessThanOrEqual(72);
   }
   const type = await list
     .first()

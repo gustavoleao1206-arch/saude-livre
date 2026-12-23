@@ -132,7 +132,7 @@
 }
 .queue tbody tr {
   min-height: 4rem;
-  padding-block: 0.5rem;
+  padding-block: 0.4375rem;
 }
 .queue tbody tr:last-child {
   border-bottom: 0;
