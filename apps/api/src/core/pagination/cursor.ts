@@ -55,6 +55,11 @@ export type NameCursorList =
   | 'sale_requests'
   | 'sale_refunds'
   | 'dose_entitlements'
+  // (ADR-0068) Central de Vacinação: a fila, o histórico, os retornos e as reações.
+  | 'vaccination_doses'
+  | 'vaccination_applications'
+  | 'vaccination_returns'
+  | 'adverse_events'
   | 'client_companies'
   | 'company_contracts'
   // (ADR-0067)

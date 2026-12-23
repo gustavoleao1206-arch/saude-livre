@@ -20,6 +20,9 @@ import type {
   VaccineRoute,
 } from '@sl/contracts';
 import {
+  APPLICATION_BACKDATE_MAX_DAYS,
+  APPLICATION_TIME_TOLERANCE_MINUTES,
+  isBackdated,
   OFFICIAL_RECORD_REVIEW_CODES,
   RNDS_LEPROSY_CONTACT_CODE,
   type ScheduleDose,
@@ -50,6 +53,8 @@ import { expiredVialDoses, lotUnderRecall } from '../stock/lot-eligibility.js';
 import { returnDoseToVial, useOpenVial } from '../stock/open-vials.js';
 import { postDoseRepasse, reverseDoseRepasse } from '../finance/intercompany-ledger.js';
 import { requireUnit } from '../stock/stock-reads.service.js';
+import { sql } from '../../core/tenancy/sql.js';
+import { reopenForecasts } from './center/forecasts-sql.js';
 import { DEFAULT_SCREENING_QUESTIONS } from './default-screening.js';
 import { externalScheduleDose, ExternalDosesService } from './external-doses.service.js';
 
@@ -114,6 +119,30 @@ type ApplicationRow = {
 
 const isoDate = (d: Date) => d.toISOString().slice(0, 10);
 
+const DAY_MS = 86_400_000;
+const FUTURE_TOLERANCE_MS = 5 * 60_000;
+
+/**
+ * (ADR-0068) A hora de uma aplicação: não é futura (nem posterior a `latest`), não é anterior à venda da dose (no mesmo
+ * minuto vale) nem ao nascimento.
+ */
+export async function assertPossibleTime(
+  tx: TenantTransactionClient,
+  input: { at: Date; latest: Date; saleId: string; birthDate: Date | null; timezone: string },
+): Promise<void> {
+  if (input.at.getTime() > input.latest.getTime() + FUTURE_TOLERANCE_MS) {
+    throw field('appliedAt', 'A hora da aplicação não pode ser depois do registro');
+  }
+  const sale = await tx.sale.findUniqueOrThrow({ where: { id: input.saleId }, select: { confirmedAt: true } });
+  if (sale.confirmedAt && input.at.getTime() < Math.floor(sale.confirmedAt.getTime() / 60_000) * 60_000) {
+    throw field('appliedAt', 'A hora da aplicação não pode ser anterior à venda da dose');
+  }
+  const birth = isoDateOf(input.birthDate);
+  if (birth && todayIn(input.timezone, input.at) < birth) {
+    throw field('appliedAt', 'A hora da aplicação não pode ser anterior ao nascimento');
+  }
+}
+
 /** Id fixo da pergunta inicial `position` da rede (formato UUID, a partir de um hash). */
 function defaultQuestionId(tenantId: string, position: number): string {
   const h = createHash('sha256').update(`sl:screening:${tenantId}:1:${position}`).digest('hex');
@@ -124,7 +153,7 @@ function defaultQuestionId(tenantId: string, position: number): string {
  * ADR-0055: trava a venda da dose antes do estoque e do direito, na mesma ordem do cancelamento. A receita da dose é
  * lançada no fim desta transação, sobre a venda já travada.
  */
-async function lockSaleOfDose(tx: TenantTransactionClient, entitlementId: string): Promise<void> {
+export async function lockSaleOfDose(tx: TenantTransactionClient, entitlementId: string): Promise<void> {
   await tx.$queryRaw`
     SELECT s.id FROM sales s JOIN dose_entitlements e ON e.tenant_id = s.tenant_id AND e.sale_id = s.id
      WHERE e.id = ${entitlementId}::uuid FOR UPDATE OF s`;
@@ -229,13 +258,9 @@ export class ApplicationsService {
         select: { dose: true, appliedAt: true },
       });
       const isMinor = this.isMinor(patient.birthDate, unit.timezone);
-      const lots = await this.lots(
-        tx,
-        unit.id,
-        unit.timezone,
-        vaccine.id,
-        await reservationOfEntitlement(tx, entitlement.id),
-      );
+      const reservation = await reservationOfEntitlement(tx, entitlement.id);
+      const lots = await this.lots(tx, unit.id, unit.timezone, vaccine.id, reservation);
+      const lateLots = await this.lateLots(tx, unit, vaccine.id, reservation, { since: this.lateSince(auth, unit.id) });
       return {
         entitlementId: entitlement.id,
         rndsMissing: preflight?.missing ?? [],
@@ -254,6 +279,7 @@ export class ApplicationsService {
         },
         vaccine: { id: vaccine.id, name: vaccine.name, route: vaccine.route as VaccineRoute },
         lots,
+        ...(lateLots.length ? { lateLots } : {}),
         ...(lots.length
           ? {}
           : { lotUnavailability: await this.unavailableLots(tx, unit.id, unit.timezone, vaccine.id) }),
@@ -308,11 +334,22 @@ export class ApplicationsService {
         }
       }
 
+      const now = this.clock.now();
+      const moment = await this.effectiveTime(tx, auth, unit, entitlement.saleId, patient.birthDate, input, now);
+
       // Lote: disponível na unidade, desta vacina; o reservado pelo agendamento vem primeiro (ADR-0018); fora do
       // primeiro (o reservado ou o do FEFO), com motivo.
       const reservation = await reservationOfEntitlement(tx, entitlement.id);
       const lots = await this.lots(tx, unit.id, unit.timezone, entitlement.vaccineId, reservation);
-      const lot = lots.find((l) => l.lotId === input.lotId);
+      const listed = lots.find((l) => l.lotId === input.lotId);
+      // ADR-0068: a dose aplicada antes de o frasco vencer pode ser a última que restava boa no lote.
+      const lot =
+        listed ??
+        (moment
+          ? (await this.lateLots(tx, unit, entitlement.vaccineId, reservation, { at: moment.at })).find(
+              (l) => l.lotId === input.lotId,
+            )
+          : undefined);
       if (
         !lot ||
         (input.verifiedLot &&
@@ -320,11 +357,10 @@ export class ApplicationsService {
       ) {
         throw new ProblemException('application.lot_unavailable');
       }
-      if (lots[0]!.lotId !== lot.lotId) {
+      if (listed && lots[0] !== listed) {
         if (!input.lotReason) throw field('lotReason', 'Informe o motivo de não usar o lote que vence primeiro');
         alerts.push('lot_outside_fefo');
       }
-      const now = this.clock.now();
       const fromReservation = reservation !== null && reservation.lotId === lot.lotId && reservation.unitId === unit.id;
       // Aplicar em outro lote devolve a dose reservada ao livre antes do consumo.
       if (reservation && !fromReservation) {
@@ -354,6 +390,7 @@ export class ApplicationsService {
         productId: lot.productId,
         userId: auth.user.id,
         now,
+        ...(moment ? { at: moment.at } : {}),
       });
 
       const owner = { tenantId, patientId: personId };
@@ -386,6 +423,13 @@ export class ApplicationsService {
             : null,
           stockMovementId: movementId,
           openVialId,
+          // ADR-0068: a hora em que a dose foi aplicada; a da gravação fica em `created_at`.
+          ...(moment ? { appliedAt: moment.at } : {}),
+          backdateReason: moment?.backdated
+            ? this.pii.sealNote(owner, 'application_note', input.backdateReason!)
+            : null,
+          notes: input.notes ? this.pii.sealNote(owner, 'application_note', input.notes) : null,
+          guidance: input.guidance ? this.pii.sealNote(owner, 'application_note', input.guidance) : null,
         },
         select: { id: true },
       });
@@ -441,12 +485,43 @@ export class ApplicationsService {
             site: input.site,
             alerts,
             screeningVersion: screening.version,
+            ...(moment?.backdated ? { backdated: true } : {}),
           },
         },
         tx,
       );
       return view;
     });
+  }
+
+  /**
+   * (ADR-0068) A hora informada por quem aplica, distinta da hora da venda e da gravação. Até 15 minutos de diferença é
+   * ajuste normal; mais que isso pede motivo e `applications.reverse`, até 7 dias. Nulo: vale a hora do servidor.
+   */
+  private async effectiveTime(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    unit: { id: string; timezone: string },
+    saleId: string,
+    birthDate: Date | null,
+    input: ApplicationCreateInput,
+    now: Date,
+  ): Promise<{ at: Date; backdated: boolean } | null> {
+    if (!input.appliedAt) return null;
+    const at = new Date(input.appliedAt);
+    await assertPossibleTime(tx, { at, latest: now, saleId, birthDate, timezone: unit.timezone });
+    if (!isBackdated(at, now)) return { at, backdated: false };
+    if (!hasAt(auth.grants, unit.id, 'applications.reverse')) {
+      throw new ProblemException('application.backdate_not_allowed');
+    }
+    if (now.getTime() - at.getTime() > APPLICATION_BACKDATE_MAX_DAYS * DAY_MS) {
+      throw field(
+        'appliedAt',
+        `O registro pode ser feito até ${APPLICATION_BACKDATE_MAX_DAYS} dias depois da aplicação`,
+      );
+    }
+    if (!input.backdateReason) throw field('backdateReason', 'Informe por que o registro está sendo feito depois');
+    return { at, backdated: true };
   }
 
   // ================================================================ estorno
@@ -513,6 +588,7 @@ export class ApplicationsService {
             recordedBy: auth.user.id,
           })
         : null;
+      const doseOutcome = input.doseOutcome ?? (input.lossReason ? 'discarded' : 'returned');
       // ADR-0045 (erro 2): sem descarte, num lote em recolhimento a dose devolvida fica no bloqueio do recolhimento
       // (nunca volta ao disponível nem ao frasco aberto), como a perda rejeitada e a sobra do inventário.
       const recall = input.lossReason ? null : await activeRecallOf(tx, row.lot_id);
@@ -526,8 +602,13 @@ export class ApplicationsService {
           recordedBy: auth.user.id,
         });
       }
+      // ADR-0068: usada em outra pessoa ou em dúvida, a dose não volta ao disponível. Fica em quarentena, e só a avaliação
+      // do Estoque decide o destino dela.
+      if (doseOutcome === 'quarantine' && !recall) {
+        await this.quarantineDose(tx, { tenantId, unitId: row.unit_id, lotId: row.lot_id, by: auth.user.id });
+      }
       // ADR-0038: sem descarte, a dose volta ao frasco aberto (se ainda aberto e não vencido).
-      if (row.open_vial_id && !input.lossReason && !recall) {
+      if (row.open_vial_id && doseOutcome === 'returned' && !recall) {
         await returnDoseToVial(tx, row.open_vial_id, this.clock.now());
       }
       await tx.vaccineApplication.update({
@@ -548,6 +629,8 @@ export class ApplicationsService {
         where: { id: row.entitlement_id },
         data: { status: 'pending', applicationUnitId: null },
       });
+      // ADR-0068: a previsão que esta aplicação tinha cumprido volta para revisão.
+      const reopenedForecasts = await reopenForecasts(tx, { applicationId: row.id, userId: auth.user.id });
       // M10c (ADR-0030): o repasse da dose aplicada em outro CNPJ volta pela linha contrária, no mês do estorno.
       await reverseDoseRepasse(tx, {
         tenantId,
@@ -580,13 +663,52 @@ export class ApplicationsService {
           entityType: 'vaccine_application',
           entityId: row.id,
           entityLabel: view.vaccine.name,
-          changes: input.lossReason
-            ? { productDiscarded: true, lossReason: input.lossReason, lossMovementId: reversalLossMovementId }
-            : { productDiscarded: false, ...(recall ? { recallId: recall.id } : {}) },
+          changes: {
+            ...(input.lossReason
+              ? { productDiscarded: true, lossReason: input.lossReason, lossMovementId: reversalLossMovementId }
+              : {
+                  productDiscarded: false,
+                  ...(recall ? { recallId: recall.id } : {}),
+                  ...(input.doseOutcome ? { doseOutcome } : {}),
+                }),
+            ...(reopenedForecasts ? { reopenedForecasts } : {}),
+          },
         },
         tx,
       );
       return view;
+    });
+  }
+
+  /** (ADR-0068) A dose devolvida pelo estorno fica bloqueada em quarentena, para a avaliação técnica (ADR-0045). */
+  private async quarantineDose(
+    tx: TenantTransactionClient,
+    input: { tenantId: string; unitId: string; lotId: string; by: string },
+  ): Promise<void> {
+    const reason = 'Estorno de aplicação: dose usada em outra pessoa ou em dúvida';
+    const block = await tx.stockBlock.create({
+      data: {
+        tenantId: input.tenantId,
+        scope: 'unit',
+        unitId: input.unitId,
+        lotId: input.lotId,
+        origin: 'quarantine',
+        reason,
+        dosesInitial: 1,
+        quarantineReason: 'suspected_compromise',
+        createdBy: input.by,
+      },
+      select: { id: true },
+    });
+    await postStock(tx, {
+      unitId: input.unitId,
+      lotId: input.lotId,
+      kind: 'block',
+      blocked: 1,
+      blockId: block.id,
+      reason: 'quarantine',
+      note: reason,
+      recordedBy: input.by,
     });
   }
 
@@ -819,7 +941,7 @@ export class ApplicationsService {
   }
 
   /** Só consultado sem lote apto. A pessoa autorizada a aplicar vê as causas, sem dados das reservas. */
-  private async unavailableLots(tx: TenantTransactionClient, unitId: string, timezone: string, vaccineId: string) {
+  async unavailableLots(tx: TenantTransactionClient, unitId: string, timezone: string, vaccineId: string) {
     const now = this.clock.now();
     const [status] = await tx.$queryRaw<
       {
@@ -854,7 +976,7 @@ export class ApplicationsService {
    * multidose aberto e não vencido vem primeiro (ADR-0038: é o que vence antes). Com a reserva do agendamento
    * (ADR-0018), o lote reservado vem em seguida e conta a dose reservada para esta pessoa.
    */
-  private async lots(
+  async lots(
     tx: TenantTransactionClient,
     unitId: string,
     timezone: string,
@@ -919,10 +1041,82 @@ export class ApplicationsService {
   }
 
   /**
+   * (ADR-0068) Os lotes que `lots` não oferece porque o que resta deles está num frasco aberto já vencido. Agora não servem;
+   * a dose aplicada antes do vencimento, porém, saiu de lá, e o registro dela não pode ser recusado. `at`: a hora da
+   * aplicação, com as mesmas condições de `useOpenVial`. `since`: os que venceram depois desse instante, para a tela oferecer.
+   */
+  async lateLots(
+    tx: TenantTransactionClient,
+    unit: { id: string; timezone: string },
+    vaccineId: string,
+    reservation: { lotId: string; unitId: string } | null,
+    when: { at: Date } | { since: Date },
+  ): Promise<ApplicationLotOption[]> {
+    const now = this.clock.now();
+    const reservedLot = reservation && reservation.unitId === unit.id ? reservation.lotId : null;
+    const mine = sql`(CASE WHEN b.lot_id = ${reservedLot}::uuid AND b.reserved > 0 THEN 1 ELSE 0 END)`;
+    const open =
+      'at' in when
+        ? sql`o.expires_at > ${when.at} AND o.opened_at < ${when.at}::timestamptz + make_interval(hours => o.open_vial_hours)`
+        : sql`o.expires_at > ${when.since}`;
+    const rows = await tx.$queryRaw<
+      {
+        lot_id: string;
+        lot_number: string;
+        expires_on: Date;
+        product_id: string;
+        trade_name: string;
+        manufacturer: string;
+        reserved: boolean;
+        left: number;
+        vial_expires_at: Date;
+      }[]
+    >`SELECT l.id AS lot_id, l.lot_number, l.expires_on, p.id AS product_id, p.trade_name, p.manufacturer,
+             ${mine} = 1 AS reserved, least(v.vial_left, b.on_hand - b.blocked - b.reserved + ${mine})::int AS left,
+             v.vial_expires_at
+        FROM stock_balances b
+        JOIN stock_lots l ON l.tenant_id = b.tenant_id AND l.id = b.lot_id
+        JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
+        ${expiredVialDoses(now)}
+        JOIN LATERAL (
+          SELECT (o.doses_per_vial - o.doses_used)::int AS vial_left, o.expires_at AS vial_expires_at
+            FROM stock_open_vials o
+           WHERE o.tenant_id = b.tenant_id AND o.unit_id = b.unit_id AND o.lot_id = b.lot_id AND o.status = 'open'
+             AND o.expires_at <= ${now} AND ${open}
+           ORDER BY o.expires_at DESC, o.id
+           LIMIT 1) v ON true
+       WHERE b.unit_id = ${unit.id}::uuid AND p.vaccine_id = ${vaccineId}::uuid
+         AND NOT ${lotUnderRecall}
+         AND b.on_hand - b.blocked - b.reserved + ${mine} > 0
+         AND b.on_hand - b.blocked - b.reserved + ${mine} <= vencido.doses
+         AND l.expires_on >= ${todayIn(unit.timezone, now)}::date
+       ORDER BY v.vial_expires_at DESC, l.lot_number, l.id`;
+    return rows.map((r) => ({
+      lotId: r.lot_id,
+      lotNumber: r.lot_number,
+      expiresOn: isoDate(r.expires_on),
+      productId: r.product_id,
+      tradeName: r.trade_name,
+      manufacturer: r.manufacturer,
+      availableDoses: r.left,
+      reserved: r.reserved,
+      openVial: { remainingDoses: r.left, expiresAt: r.vial_expires_at.toISOString() },
+    }));
+  }
+
+  /** Até quando a pessoa pode registrar uma dose já aplicada nesta unidade (a regra de `effectiveTime`). */
+  lateSince(auth: RequestAuth, unitId: string): Date {
+    const back = hasAt(auth.grants, unitId, 'applications.reverse')
+      ? APPLICATION_BACKDATE_MAX_DAYS * DAY_MS
+      : APPLICATION_TIME_TOLERANCE_MINUTES * 60_000;
+    return new Date(this.clock.now().getTime() - back);
+  }
+
+  /**
    * (0.37.0) Os responsáveis que podem acompanhar a pessoa na aplicação: o vínculo ativo e a pessoa responsável ativa,
    * na ordem do cadastro. Só o id e o nome de exibição (LGPD: quem aplica não lê a ficha).
    */
-  private async activeGuardians(tx: TenantTransactionClient, personId: string): Promise<ApplicationGuardianOption[]> {
+  async activeGuardians(tx: TenantTransactionClient, personId: string): Promise<ApplicationGuardianOption[]> {
     const links = await tx.patientGuardian.findMany({
       where: { patientId: personId, endedAt: null, guardian: { status: 'active' } },
       select: { guardian: { select: { id: true, fullName: true, socialName: true } } },
@@ -942,7 +1136,7 @@ export class ApplicationsService {
     return birthDate.getTime() > Date.UTC(y - years, m - 1, d);
   }
 
-  private async view(tx: TenantTransactionClient, tenantId: string, id: string): Promise<VaccineApplication> {
+  async view(tx: TenantTransactionClient, tenantId: string, id: string): Promise<VaccineApplication> {
     const [r] = await tx.$queryRaw<ApplicationRow[]>`
       SELECT a.id, a.unit_id, u.name AS unit_name, a.patient_person_id,
              coalesce(pt.social_name, pt.full_name) AS patient_name, a.guardian_person_id,

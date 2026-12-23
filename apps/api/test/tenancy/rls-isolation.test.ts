@@ -214,6 +214,12 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'application_screening_answers',
       // ADR-0014: a dose de outro local só ganha as colunas da anulação.
       'external_doses',
+      // ADR-0068: as regras aprovadas e as reações são só de inclusão; a previsão só muda as colunas da validação e do
+      // encerramento (privilégio por coluna).
+      'dose_forecasts',
+      'vaccination_schedule_approvals',
+      'adverse_events',
+      'adverse_event_entries',
       // M13 (ADR-0015): a nota só muda as colunas da situação (privilégio por coluna).
       'fiscal_documents',
       // M13 (ADR-0020): o certificado só muda as colunas do encerramento (privilégio por coluna).
@@ -607,6 +613,10 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         sale_revenue_entries: 1,
         application_screening_answers: 1,
         external_doses: 1,
+        dose_forecasts: 1,
+        vaccination_schedule_approvals: 1,
+        adverse_events: 1,
+        adverse_event_entries: 1,
         fiscal_settings: 1,
         // a nota cancelada do M13 e a nota com o retrato (ADR-0049), também cancelada
         fiscal_documents: 2,
@@ -2214,6 +2224,42 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.patientId,
         t.unitId,
+        t.userId,
+      ],
+      // ADR-0068: a previsão da dose contratada livre do fixture (a sem contrato já existe: uma por pessoa e vacina).
+      dose_forecasts: (t) => [
+        `INSERT INTO dose_forecasts (tenant_id, unit_id, patient_person_id, vaccine_id, entitlement_id, basis, created_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, 'package', $6::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.patientId,
+        t.vaccineId,
+        t.spareEntitlementId,
+        t.userId,
+      ],
+      vaccination_schedule_approvals: (t) => [
+        `INSERT INTO vaccination_schedule_approvals (tenant_id, version, decision, note, decided_by, council, number, uf)
+         VALUES ($1::uuid, 'Regras de teste v1', 'revoked', 'Revisão anual', $2::uuid, 'COREN', '123456', 'AL')`,
+        t.tenantId,
+        t.userId,
+      ],
+      adverse_events: (t) => [
+        `INSERT INTO adverse_events (tenant_id, unit_id, application_id, patient_person_id, created_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.applicationId,
+        t.patientId,
+        t.userId,
+      ],
+      adverse_event_entries: (t) => [
+        `INSERT INTO adverse_event_entries (tenant_id, event_id, patient_person_id, seq, kind, onset_at, severity, status,
+           notification, description, recorded_by, council, number, uf)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 2, 'follow_up', now(), 'not_serious', 'open', 'pending', '\\x01', $4::uuid,
+           'COREN', '123456', 'AL')`,
+        t.tenantId,
+        t.adverseEventId,
+        t.patientId,
         t.userId,
       ],
     };

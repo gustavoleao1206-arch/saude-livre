@@ -24,6 +24,7 @@ import { addStockManagementRows, type StockManagementFixture } from './stock-man
 import { addStockPendingRows, type StockPendingFixture } from './stock-pending.js';
 import { addTenantExportRows, type TenantExportFixture } from './tenant-exports.js';
 import { addTransferRows, type TransferFixture } from './transfers.js';
+import { addVaccinationCenterRows, type VaccinationCenterFixture } from './vaccination-center.js';
 
 /**
  * A rede de teste com linha em TODA tabela de tenant: a base (M01 a M07) e as linhas do M08 (ADR-0013), do M10a
@@ -53,7 +54,8 @@ export type FullTenantFixture = BaseFixture &
   BankStatementFixture &
   AssessmentFixture &
   PackageContractFixture &
-  CompanyContractFixture;
+  CompanyContractFixture &
+  VaccinationCenterFixture;
 
 export async function createFullTenantFixture(
   client: PrismaClient,
@@ -104,5 +106,7 @@ export async function createFullTenantFixture(
     ...(await addPackageContractRows(client, { ...base, ...applications })),
     // ADR-0067: um contrato ativo com condições, unidade, importação, documento, aditivo e tabelas de preço.
     ...(await addCompanyContractRows(client, base)),
+    // ADR-0068: as regras aprovadas, uma previsão e uma reação.
+    ...(await addVaccinationCenterRows(client, { ...base, ...applications })),
   };
 }

@@ -20,7 +20,8 @@ const sameSession = (a: SessionContext, b: SessionContext) => a === b || JSON.st
 
 type ActiveUnitState = {
   activeUnit: SessionUnit;
-  setActiveUnit: (id: string) => Promise<void>;
+  /** Verdadeiro quando a unidade pedida ficou ativa: o que depende dela só continua assim. */
+  setActiveUnit: (id: string) => Promise<boolean>;
   /** Troca de unidade em andamento. */
   pending: boolean;
 };
@@ -49,8 +50,8 @@ export function SessionProvider({ session, children }: { session: SessionContext
 
   async function setActiveUnit(nextId: string) {
     const unit = current.units.find((item) => item.id === nextId);
-    if (!unit || unit.id === activeUnit.id || changing) return;
-    if (!window.dispatchEvent(new Event("unit-will-change", { cancelable: true }))) return;
+    if (!unit || unit.id === activeUnit.id || changing) return unit?.id === activeUnit.id;
+    if (!window.dispatchEvent(new Event("unit-will-change", { cancelable: true }))) return false;
     setChanging(true);
     try {
       const context = await changeActiveUnit(unit.id);
@@ -58,8 +59,10 @@ export function SessionProvider({ session, children }: { session: SessionContext
       setOverride({ base, context });
       toast.success(`Unidade alterada para ${unit.name}`);
       startRefresh(() => router.refresh());
+      return true;
     } catch (error) {
       toast.error(problemMessage(error));
+      return false;
     } finally {
       setChanging(false);
     }

@@ -89,6 +89,11 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['company_contract_units'],
   ['crm_contacts'],
   ['external_doses'],
+  // ADR-0068: a anotação aponta a reação; a reação e a previsão, a aplicação (e a previsão, também o direito).
+  ['adverse_event_entries'],
+  ['adverse_events'],
+  ['dose_forecasts'],
+  ['vaccination_schedule_approvals'],
   ['finance_balances'],
   ['finance_movements'],
   ['finance_unit_settings'],

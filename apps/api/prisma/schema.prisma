@@ -3511,15 +3511,129 @@ model VaccineApplication {
   /// ADR-0038: o frasco multidose aberto de onde saiu a dose (nulo na dose única). FK composta na migração.
   openVialId              String?   @map("open_vial_id") @db.Uuid
   createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// ADR-0068: por que a hora informada é anterior; observações e orientações da aplicação (cifradas).
+  backdateReason          Bytes?    @map("backdate_reason")
+  notes                   Bytes?
+  guidance                Bytes?
+  /// ADR-0068: o registro original que esta aplicação corrige (estornado na mesma transação).
+  rectifiesId             String?   @map("rectifies_id") @db.Uuid
 
   @@unique([tenantId, id])
   @@unique([tenantId, stockMovementId], map: "vaccine_applications_movement_key")
   @@unique([tenantId, reversalMovementId], map: "vaccine_applications_reversal_movement_key")
   @@unique([tenantId, reversalLossMovementId], map: "vaccine_applications_reversal_loss_key")
+  @@unique([tenantId, rectifiesId], map: "vaccine_applications_rectifies_key")
   @@index([tenantId, patientPersonId, appliedAt(sort: Desc)], map: "vaccine_applications_patient_idx")
   @@index([tenantId, unitId, appliedAt(sort: Desc)], map: "vaccine_applications_unit_idx")
   @@index([tenantId, openVialId, lotId, unitId], map: "vaccine_applications_open_vial_idx")
   @@map("vaccine_applications")
+}
+
+/// ADR-0068: a previsão de uma dose. Mudar a data cria outra e encerra a anterior. FKs, guarda e RLS na migração.
+model DoseForecast {
+  tenantId         String    @map("tenant_id") @db.Uuid
+  id               String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId           String    @map("unit_id") @db.Uuid
+  patientPersonId  String    @map("patient_person_id") @db.Uuid
+  vaccineId        String    @map("vaccine_id") @db.Uuid
+  entitlementId    String?   @map("entitlement_id") @db.Uuid
+  /// D1 | D2 | D3 | D4 | D5 | REF | REF2 | DU | DA
+  dose             String?
+  dueOn            DateTime? @map("due_on") @db.Date
+  /// manual | package | schedule
+  basis            String
+  ruleVersion      String?   @map("rule_version")
+  /// review | confirmed | done | superseded | cancelled
+  status           String    @default("review")
+  note             Bytes?
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy        String    @map("created_by") @db.Uuid
+  confirmedAt      DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  confirmedBy      String?   @map("confirmed_by") @db.Uuid
+  confirmerCouncil String?   @map("confirmer_council")
+  confirmerNumber  String?   @map("confirmer_number")
+  confirmerUf      String?   @map("confirmer_uf")
+  endedAt          DateTime? @map("ended_at") @db.Timestamptz(6)
+  endedBy          String?   @map("ended_by") @db.Uuid
+  endNote          Bytes?    @map("end_note")
+  applicationId    String?   @map("application_id") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@index([tenantId, patientPersonId, createdAt(sort: Desc)], map: "dose_forecasts_patient_idx")
+  @@index([tenantId, entitlementId], map: "dose_forecasts_entitlement_purge_idx")
+  @@index([tenantId, applicationId], map: "dose_forecasts_application_purge_idx")
+  @@index([tenantId, vaccineId], map: "dose_forecasts_vaccine_purge_idx")
+  @@map("dose_forecasts")
+}
+
+/// ADR-0068: a versão das regras do calendário que o responsável técnico aprovou ou retirou (só inclusão).
+model VaccinationScheduleApproval {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  version   String
+  /// approved | revoked
+  decision  String
+  note      String?
+  decidedAt DateTime @default(now()) @map("decided_at") @db.Timestamptz(6)
+  decidedBy String   @map("decided_by") @db.Uuid
+  council   String
+  number    String
+  uf        String
+
+  @@unique([tenantId, id])
+  @@index([tenantId, version, decidedAt(sort: Desc), id(sort: Desc)], map: "vaccination_schedule_approvals_version_idx")
+  @@index([tenantId, decidedBy], map: "vaccination_schedule_approvals_decided_by_purge_idx")
+  @@map("vaccination_schedule_approvals")
+}
+
+/// ADR-0068: o caso de reação ou intercorrência de uma aplicação (só inclusão). A situação está na última anotação.
+model AdverseEvent {
+  tenantId        String   @map("tenant_id") @db.Uuid
+  id              String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId          String   @map("unit_id") @db.Uuid
+  applicationId   String   @map("application_id") @db.Uuid
+  patientPersonId String   @map("patient_person_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy       String   @map("created_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@index([tenantId, unitId, createdAt(sort: Desc)], map: "adverse_events_unit_idx")
+  @@index([tenantId, applicationId], map: "adverse_events_application_idx")
+  @@index([tenantId, patientPersonId], map: "adverse_events_patient_idx")
+  @@map("adverse_events")
+}
+
+/// ADR-0068: cada anotação do caso, com a situação inteira daquele momento (só inclusão; textos cifrados).
+model AdverseEventEntry {
+  tenantId             String    @map("tenant_id") @db.Uuid
+  id                   String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  eventId              String    @map("event_id") @db.Uuid
+  patientPersonId      String    @map("patient_person_id") @db.Uuid
+  seq                  Int
+  /// report | follow_up | correction | closing | reopening
+  kind                 String
+  onsetAt              DateTime  @map("onset_at") @db.Timestamptz(6)
+  /// unclassified | not_serious | serious
+  severity             String
+  /// open | closed
+  status               String
+  followUpOn           DateTime? @map("follow_up_on") @db.Date
+  /// pending | notified | not_applicable
+  notification         String
+  notifiedOn           DateTime? @map("notified_on") @db.Date
+  notificationProtocol String?   @map("notification_protocol")
+  description          Bytes
+  conduct              Bytes?
+  recordedAt           DateTime  @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  recordedBy           String    @map("recorded_by") @db.Uuid
+  council              String
+  number               String
+  uf                   String
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, eventId, seq], map: "adverse_event_entries_seq_key")
+  @@index([tenantId, patientPersonId], map: "adverse_event_entries_patient_purge_idx")
+  @@map("adverse_event_entries")
 }
 
 /// Resposta da triagem de uma aplicação (só inclusão).

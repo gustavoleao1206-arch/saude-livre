@@ -6,6 +6,7 @@ import {
   gtin14,
   isNetworkOnlyPermission,
   parsePaymentCode,
+  patientCode,
   nfeAccessKeyCheckDigit,
   type MembershipInput,
   PERMISSION_CATALOG,
@@ -34,6 +35,7 @@ import { withNetworkAdminLockHeld } from '../support/locks.js';
 import { chave, cpfValido, type Familia, nascidoHa } from '../support/patients.js';
 import { dateColumn, nameColumns } from '../../src/modules/patients/patient-rules.js';
 import { type Comercial, idsComerciais } from '../support/commerce.js';
+import { postStock } from '../support/stock.js';
 import type { Suprimentos } from '../support/supplies.js';
 import { idsSanitarios, PDF_SINTETICO, type Sanitario } from '../support/sanitary-api.js';
 import { boletoBarcode, syntheticPdf } from '../support/documents.js';
@@ -319,6 +321,105 @@ export async function acertoDe(m: Mundo, lado: Lado): Promise<string> {
       select: { id: true },
     });
     return criado.id;
+  });
+}
+interface CentralSemeada {
+  readonly aplicacaoId: string;
+  readonly previsaoId: string;
+  readonly reacaoId: string;
+}
+/**
+ * (ADR-0068) Uma dose aplicada, uma previsão de retorno e uma reação em cada rede, gravadas pelo dono antes das
+ * fotografias; nas provas, a chamada só lê. A dose sai do lote da semente e usa um direito a mais da venda semeada.
+ */
+export async function centralDe(m: Mundo, lado: Lado): Promise<CentralSemeada> {
+  const { tenantId, adminId: userId, unitId } = lado;
+  return runInTenantTransaction(m.owner, { tenantId, userId }, async (tx) => {
+    const atual = await tx.adverseEvent.findFirst({ select: { id: true, applicationId: true } });
+    if (atual) {
+      const previsao = await tx.doseForecast.findFirstOrThrow({ select: { id: true } });
+      return { aplicacaoId: atual.applicationId, previsaoId: previsao.id, reacaoId: atual.id };
+    }
+    const registro = { council: 'COREN', number: '123456', uf: 'AL' };
+    const pessoa = { tenantId, patientPersonId: lado.familia.filhoId };
+    const lote = await tx.stockLot.findUniqueOrThrow({ where: { id: lado.suprimentos.loteId } });
+    const direito = await tx.doseEntitlement.create({
+      data: {
+        tenantId,
+        saleId: lado.comercial.vendaId,
+        saleItemId: lado.comercial.itemId,
+        vaccineId: lado.suprimentos.vacinaId,
+        beneficiaryPersonId: lado.familia.filhoId,
+        doseIndex: 3,
+        intent: 'immediate',
+        soldUnitId: unitId,
+      },
+    });
+    // A versão da triagem que a aplicação cita: a API só a grava na primeira aplicação.
+    await tx.screeningQuestionnaire.create({ data: { tenantId, version: 1, createdBy: userId } });
+    await tx.screeningQuestion.create({
+      data: { tenantId, version: 1, position: 1, text: 'Está com febre hoje?', riskAnswer: 'yes', blocking: false },
+    });
+    const aplicacao = await tx.vaccineApplication.create({
+      data: {
+        ...pessoa,
+        unitId,
+        entitlementId: direito.id,
+        vaccineId: direito.vaccineId,
+        productId: lote.productId,
+        lotId: lote.id,
+        dose: 'D1',
+        route: 'intramuscular',
+        site: 'left_deltoid',
+        appliedBy: userId,
+        vaccinatorCouncil: registro.council,
+        vaccinatorNumber: registro.number,
+        vaccinatorUf: registro.uf,
+        screeningVersion: 1,
+        stockMovementId: await postStock(tx, {
+          unitId,
+          lotId: lote.id,
+          kind: 'consume',
+          onHand: -1,
+          recordedBy: userId,
+        }),
+      },
+    });
+    await tx.doseEntitlement.update({
+      where: { id: direito.id },
+      data: { status: 'applied', applicationUnitId: unitId },
+    });
+    const previsao = await tx.doseForecast.create({
+      data: {
+        ...pessoa,
+        unitId,
+        vaccineId: direito.vaccineId,
+        dueOn: new Date('2099-01-10'),
+        basis: 'manual',
+        status: 'review',
+        createdBy: userId,
+      },
+    });
+    const reacao = await tx.adverseEvent.create({
+      data: { ...pessoa, unitId, applicationId: aplicacao.id, createdBy: userId },
+    });
+    await tx.adverseEventEntry.create({
+      data: {
+        ...pessoa,
+        eventId: reacao.id,
+        seq: 1,
+        kind: 'report',
+        onsetAt: new Date(),
+        severity: 'not_serious',
+        status: 'open',
+        notification: 'pending',
+        // Cifrado fictício: nenhuma prova abre o texto.
+        description: new Uint8Array([1]),
+        recordedBy: userId,
+        ...registro,
+      },
+    });
+    return { aplicacaoId: aplicacao.id, previsaoId: previsao.id, reacaoId: reacao.id };
   });
 }
 /**
@@ -695,6 +796,9 @@ const VENDAS_ESCREVER = permissao('sales.write');
 const APLIC_LER = permissao('applications.read');
 const APLIC_ESCREVER = permissao('applications.write');
 const APLIC_ESTORNAR = permissao('applications.reverse');
+// ADR-0068: a fila e os retornos também são da recepção, que vende e agenda; o serviço confere cada unidade.
+const CENTRAL_FILA = permissao(['applications.read', 'applications.write', 'appointments.manage']);
+const CENTRAL_CLINICA = permissao(['applications.read', 'applications.write']);
 // M13 (ADR-0015)
 const FISCAL_LER = permissao('fiscal.read');
 // ADR-0050: as notas do CNPJ, buscadas no Ambiente Nacional, só num vínculo de rede.
@@ -942,14 +1046,19 @@ async function cursorAlheio(
     catalog_vaccines: `/catalog/vaccines?unitId=${atk.unitId}`,
     catalog_products: `/catalog/products?unitId=${atk.unitId}`,
     company_contract_imports: '/company-contract-imports',
+    // ADR-0068: as consultas da Central vão no corpo do pedido.
+    vaccination_doses: '/vaccination-center/doses/query',
+    vaccination_applications: '/vaccination-center/applications/query',
+    vaccination_returns: '/vaccination-center/returns/query',
+    adverse_events: '/vaccination-center/reactions/query',
   }[lista];
   const alvo = await comoInexistente(
     v,
     contexto,
     (id) => {
       const cursor = cursorDe(m, vic, lista, id);
-      return rota.endsWith('/search')
-        ? atk.admin.post(rota, { cursor })
+      return /\/(search|query)$/.test(rota)
+        ? atk.admin.post(rota, { cursor, ...(rota.startsWith('/vaccination-center') ? { unitId: null } : {}) })
         : atk.admin.get(`${rota}${rota.includes('?') ? '&' : '?'}cursor=${cursor}`);
     },
     idDaVitima,
@@ -1037,6 +1146,85 @@ function listaDaUnidade(rota: string, caminho: (unitId: string) => string): Prov
     await unidadeAlheia(v, `${rota} com a unidade de outro tenant`, (unitId) => atk.admin.get(caminho(unitId)), vic);
   };
 }
+
+/**
+ * (ADR-0068) Consulta da Central: a da própria rede não traz ids da outra, os filtros com ids e o CPF da outra não acham
+ * nada, e a unidade e o cursor dela são recusados como inexistentes.
+ */
+function consultaDaCentral(
+  caminho: string,
+  lista: NameCursorList,
+  proprios: (atk: CentralSemeada & { direitoId: string }) => string,
+  filtros: (vic: Lado) => object[],
+): ProvaTenant {
+  return async (m, v, atk, vic) => {
+    const propria = await atk.admin.post(caminho, { unitId: null, limit: 100, period: 'all' });
+    semIdsDe(v, caminho, propria, vic);
+    const { aplicacaoId, reacaoId } = await centralDe(m, vic);
+    const texto = JSON.stringify(propria.body);
+    for (const alheio of [aplicacaoId, reacaoId, vic.comercial.direitoId, vic.familia.filhoId])
+      v.igual(`${caminho}: nada da outra rede`, texto.includes(alheio), false);
+    const seu = proprios({ ...(await centralDe(m, atk)), direitoId: atk.comercial.direitoId });
+    v.verdade(
+      caminho,
+      texto.includes(seu),
+      'a consulta não trouxe o registro da própria rede: a prova não exercitou nada',
+    );
+    for (const filtro of filtros(vic)) {
+      const res = await atk.admin.post(caminho, { unitId: null, period: 'all', ...filtro });
+      if (v.status(`${caminho} com filtro da outra rede`, res, 200))
+        v.igual(`${caminho} com filtro da outra rede`, (res.body as { items: unknown[] }).items, []);
+    }
+    await unidadeAlheia(
+      v,
+      `${caminho} com a unidade de outro tenant`,
+      (unitId) => atk.admin.post(caminho, { unitId }),
+      vic,
+    );
+    await cursorAlheio(m, v, `cursor de ${caminho} emitido em outro tenant`, atk, vic, lista, rnd());
+  };
+}
+
+/** (ADR-0068) A data do retorno com a unidade, a pessoa, a vacina ou a dose contratada da outra rede. */
+async function previsaoAlheia(
+  v: Verificador,
+  atk: Lado,
+  vic: Lado,
+  enviar: (corpo: Record<string, unknown>) => Promise<Resposta>,
+): Promise<void> {
+  const corpo = {
+    unitId: atk.unitId,
+    personId: atk.familia.filhoId,
+    vaccineId: atk.suprimentos.vacinaId,
+    entitlementId: null,
+  };
+  await unidadeAlheia(v, 'retorno na unidade de outro tenant', (unitId) => enviar({ ...corpo, unitId }), vic);
+  await comoInexistente(
+    v,
+    'retorno da pessoa de outro tenant',
+    (personId) => enviar({ ...corpo, personId }),
+    vic.familia.filhoId,
+  );
+  await comoInexistente(
+    v,
+    'retorno da vacina de outro tenant',
+    (vaccineId) => enviar({ ...corpo, vaccineId }),
+    vic.suprimentos.vacinaId,
+  );
+  await comoInexistente(
+    v,
+    'retorno da dose contratada em outro tenant',
+    (entitlementId) => enviar({ ...corpo, entitlementId }),
+    vic.comercial.direitoId,
+  );
+}
+
+const relatoDeReacao = () => ({
+  onsetAt: new Date(Date.now() - 60_000).toISOString(),
+  severity: 'not_serious',
+  notification: 'pending',
+  description: 'Relato fictício do teste de isolamento',
+});
 
 /** (C-13) Ação sobre um registro da outra rede pelo id: idêntica à de um id inexistente. */
 function porId(
@@ -6772,6 +6960,298 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         vic.unitId,
       );
     },
+    contencao: na(SEM_ALVO),
+  },
+  // Central de Vacinação (ADR-0068). A fila, os números, o histórico, os retornos e as reações: só das unidades da rede.
+  'POST /vaccination-center/summary': {
+    acesso: CENTRAL_FILA,
+    inocua: () => ({ caminho: '/vaccination-center/summary', corpo: { unitId: rnd() }, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      unidadeAlheia(
+        v,
+        'números da Central com a unidade de outro tenant',
+        (unitId) => atk.admin.post('/vaccination-center/summary', { unitId }),
+        vic,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /vaccination-center/doses/query': {
+    acesso: CENTRAL_FILA,
+    inocua: () => ({ caminho: '/vaccination-center/doses/query', corpo: { unitId: rnd() }, status: [400] }),
+    tenant: consultaDaCentral(
+      '/vaccination-center/doses/query',
+      'vaccination_doses',
+      (atk) => atk.direitoId,
+      (vic) => [
+        { personId: vic.familia.filhoId },
+        { entitlementId: vic.comercial.direitoId },
+        { vaccineId: vic.suprimentos.vacinaId },
+        { search: vic.familia.maeCpf },
+      ],
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /vaccination-center/doses/{id}': {
+    acesso: APLIC_ESCREVER,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/vaccination-center/doses/${rnd()}?unitId=${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'conferência da dose de outro tenant',
+        (id) => atk.admin.get(`/vaccination-center/doses/${id}?unitId=${atk.unitId}`, { csrf: true }),
+        vic.comercial.direitoId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /vaccination-center/applications/query': {
+    acesso: APLIC_LER,
+    inocua: () => ({ caminho: '/vaccination-center/applications/query', corpo: { unitId: rnd() }, status: [400] }),
+    tenant: consultaDaCentral(
+      '/vaccination-center/applications/query',
+      'vaccination_applications',
+      (atk) => atk.aplicacaoId,
+      (vic) => [
+        { personId: vic.familia.filhoId },
+        { vaccineId: vic.suprimentos.vacinaId },
+        { search: vic.familia.maeCpf },
+      ],
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /vaccination-center/applications/{id}': {
+    acesso: CENTRAL_CLINICA,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/vaccination-center/applications/${rnd()}`, status: [404] }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'registro de aplicação de outro tenant',
+        atk.admin,
+        'get',
+        (id) => `/vaccination-center/applications/${id}`,
+        (await centralDe(m, vic)).aplicacaoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /vaccination-center/applications/{id}/document': {
+    acesso: CENTRAL_CLINICA,
+    inocua: () => ({ caminho: `/vaccination-center/applications/${rnd()}/document`, corpo: {}, status: [400] }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'comprovante de aplicação de outro tenant',
+        atk.admin,
+        'post',
+        (id) => `/vaccination-center/applications/${id}/document`,
+        (await centralDe(m, vic)).aplicacaoId,
+        { kind: 'receipt' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /applications/{id}/rectification': {
+    acesso: APLIC_ESTORNAR,
+    inocua: () => ({ caminho: `/applications/${rnd()}/rectification`, status: [404] }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'opções da correção de uma aplicação de outro tenant',
+        atk.admin,
+        'get',
+        (id) => `/applications/${id}/rectification`,
+        (await centralDe(m, vic)).aplicacaoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /applications/{id}/rectification': {
+    acesso: APLIC_ESTORNAR,
+    inocua: () => ({ caminho: `/applications/${rnd()}/rectification`, corpo: {}, status: [400], idempotente: true }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'correção de uma aplicação de outro tenant',
+        atk.admin,
+        'post',
+        (id) => `/applications/${id}/rectification`,
+        (await centralDe(m, vic)).aplicacaoId,
+        {
+          lotId: atk.suprimentos.loteId,
+          dose: 'D1',
+          site: 'left_deltoid',
+          appliedAt: new Date(Date.now() - 60_000).toISOString(),
+          reason: 'Tentativa de outro tenant',
+        },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /vaccination-center/returns/query': {
+    acesso: CENTRAL_FILA,
+    inocua: () => ({ caminho: '/vaccination-center/returns/query', corpo: { unitId: rnd() }, status: [400] }),
+    tenant: async (m, v, atk, vic) => {
+      const caminho = '/vaccination-center/returns/query';
+      await unidadeAlheia(
+        v,
+        'retornos da unidade de outro tenant',
+        (unitId) => atk.admin.post(caminho, { unitId }),
+        vic,
+      );
+      const res = await atk.admin.post(caminho, { unitId: null, view: 'all' });
+      if (v.status('retornos da rede', res, 200)) {
+        const texto = JSON.stringify(res.body);
+        for (const alheio of [vic.familia.filhoId, vic.familia.maeId, vic.unitId, vic.suprimentos.vacinaId])
+          v.igual('retornos: nada da outra rede', texto.includes(alheio), false);
+      }
+      await cursorAlheio(m, v, 'cursor de retornos de outro tenant', atk, vic, 'vaccination_returns', rnd());
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /vaccination-center/forecasts/suggestion': {
+    acesso: APLIC_ESCREVER,
+    inocua: () => ({ caminho: '/vaccination-center/forecasts/suggestion', corpo: {}, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      previsaoAlheia(v, atk, vic, (corpo) => atk.admin.post('/vaccination-center/forecasts/suggestion', corpo)),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /vaccination-center/forecasts': {
+    acesso: APLIC_ESCREVER,
+    inocua: () => ({ caminho: '/vaccination-center/forecasts', corpo: {}, status: [400], idempotente: true }),
+    tenant: (_m, v, atk, vic) =>
+      previsaoAlheia(v, atk, vic, (corpo) =>
+        atk.admin.post(
+          '/vaccination-center/forecasts',
+          { ...corpo, dose: null, dueOn: null, basis: 'manual', confirm: false, note: null, replacesId: null },
+          chave(),
+        ),
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /vaccination-center/forecasts/{id}/cancellation': {
+    acesso: APLIC_ESCREVER,
+    inocua: () => ({
+      caminho: `/vaccination-center/forecasts/${rnd()}/cancellation`,
+      corpo: {},
+      status: [400],
+      idempotente: true,
+    }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'cancelamento da previsão de outro tenant',
+        atk.admin,
+        'post',
+        (id) => `/vaccination-center/forecasts/${id}/cancellation`,
+        (await centralDe(m, vic)).previsaoId,
+        { reason: 'Tentativa de outro tenant' },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /vaccination-center/schedule-rules': {
+    acesso: CENTRAL_CLINICA,
+    inocua: () => ({ caminho: '/vaccination-center/schedule-rules', status: [200] }),
+    tenant: na('a versão das regras é do sistema e a decisão é a da própria rede: sem id, filtro nem referência'),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /vaccination-center/schedule-rules/decision': {
+    acesso: CLINICA_PUBLICAR,
+    inocua: () => ({ caminho: '/vaccination-center/schedule-rules/decision', corpo: {}, status: [400] }),
+    tenant: na('grava a decisão da própria rede sobre a versão do sistema: não recebe id nem referência'),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /vaccination-center/reactions/query': {
+    acesso: APLIC_LER,
+    inocua: () => ({ caminho: '/vaccination-center/reactions/query', corpo: { unitId: rnd() }, status: [400] }),
+    tenant: consultaDaCentral(
+      '/vaccination-center/reactions/query',
+      'adverse_events',
+      (atk) => atk.reacaoId,
+      (vic) => [{ search: vic.familia.maeCpf }, { search: patientCode(vic.familia.filhoId) }],
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /vaccination-center/reactions/{id}': {
+    acesso: CENTRAL_CLINICA,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/vaccination-center/reactions/${rnd()}`, status: [404] }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'reação de outro tenant',
+        atk.admin,
+        'get',
+        (id) => `/vaccination-center/reactions/${id}`,
+        (await centralDe(m, vic)).reacaoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /vaccination-center/reactions': {
+    acesso: APLIC_ESCREVER,
+    inocua: () => ({ caminho: '/vaccination-center/reactions', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'reação à aplicação de outro tenant',
+        (applicationId) =>
+          atk.admin.post('/vaccination-center/reactions', { applicationId, ...relatoDeReacao() }, chave()),
+        (await centralDe(m, vic)).aplicacaoId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /vaccination-center/reactions/{id}/entries': {
+    acesso: APLIC_ESCREVER,
+    inocua: () => ({
+      caminho: `/vaccination-center/reactions/${rnd()}/entries`,
+      corpo: {},
+      status: [400],
+      idempotente: true,
+    }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'anotação na reação de outro tenant',
+        atk.admin,
+        'post',
+        (id) => `/vaccination-center/reactions/${id}/entries`,
+        (await centralDe(m, vic)).reacaoId,
+        { lastSeq: 1, kind: 'follow_up', ...relatoDeReacao() },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /vaccination-center/people/query': {
+    acesso: CENTRAL_CLINICA,
+    inocua: () => ({ caminho: '/vaccination-center/people/query', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      for (const search of [vic.familia.maeCpf, patientCode(vic.familia.maeId)]) {
+        const res = await atk.admin.post('/vaccination-center/people/query', { unitId: null, search });
+        if (v.status('busca de pessoas pelo CPF e pelo código da outra rede', res, 200))
+          v.igual('busca de pessoas: ninguém da outra rede', (res.body as { items: unknown[] }).items, []);
+      }
+      await unidadeAlheia(
+        v,
+        'busca de pessoas na unidade de outro tenant',
+        (unitId) => atk.admin.post('/vaccination-center/people/query', { unitId, search: 'Pessoa' }),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /vaccination-center/people/{id}': {
+    acesso: CENTRAL_CLINICA,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/vaccination-center/people/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'linha do tempo da pessoa de outro tenant',
+        atk.admin,
+        'get',
+        (id) => `/vaccination-center/people/${id}`,
+        vic.familia.filhoId,
+      ),
     contencao: na(SEM_ALVO),
   },
   // M09 (C-27b): reprocessar o envio oficial com erro.

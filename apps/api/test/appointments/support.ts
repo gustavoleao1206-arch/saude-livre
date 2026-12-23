@@ -100,11 +100,12 @@ export async function receberLote(
   nav: TestBrowser,
   sup: Suprimentos,
   unitId: string,
-  input: { lote: string; validade: string; doses: number; hoje: string },
+  input: { lote: string; validade: string; doses: number; hoje: string; apresentacaoId?: string; valor?: string },
 ): Promise<string> {
   nota += 1;
   const me = (await nav.get('/me')).body as { units: { id: string; legalEntityCnpj: string }[] };
   const recipient = me.units.find((u) => u.id === unitId)!.legalEntityCnpj;
+  const valor = input.valor ?? `${String(input.doses)}.00`;
   const first43 = `272611${sup.fornecedorCnpj}55001${String(nota).padStart(9, '0')}112345678`;
   const res = await nav.post(
     '/stock/receipts',
@@ -118,16 +119,16 @@ export async function receberLote(
         issuedOn: addDays(input.hoje, -1),
         issuerCnpj: sup.fornecedorCnpj,
         recipientCnpj: recipient,
-        total: `${String(input.doses)}.00`,
+        total: valor,
       },
       arrivalTemperatureC: 5,
       withoutOrderReason: 'Lote da agenda',
       items: [
         {
-          productId: sup.apresentacaoId,
+          productId: input.apresentacaoId ?? sup.apresentacaoId,
           commercialUnit: 'dose',
           quantity: input.doses,
-          costs: { product: `${String(input.doses)}.00` },
+          costs: { product: valor },
           lots: [{ lotNumber: input.lote, expiresOn: input.validade, doses: input.doses }],
         },
       ],

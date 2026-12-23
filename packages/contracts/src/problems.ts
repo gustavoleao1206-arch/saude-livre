@@ -366,6 +366,45 @@ export const PROBLEM_CODES = [
     status: 409,
     message: 'Esta aplicação já foi estornada.',
   },
+  /** (0.90.0, ADR-0068) Central de Vacinação: hora anterior, correção do registro, previsão e reação. */
+  {
+    code: 'application.backdate_not_allowed',
+    status: 403,
+    message: 'Registrar uma dose com hora anterior é da gerência. Peça a quem pode corrigir registros.',
+    field: 'appliedAt',
+  },
+  {
+    code: 'application.nothing_to_rectify',
+    status: 422,
+    message: 'Nada mudou. Corrija ao menos um dado do registro.',
+  },
+  {
+    code: 'application.rectification_lot_unavailable',
+    status: 422,
+    message:
+      'Este lote não pode ser o da correção: sem saldo, bloqueado, em recolhimento ou vencido no dia da aplicação.',
+    field: 'lotId',
+  },
+  {
+    code: 'forecast.changed',
+    status: 409,
+    message: 'Outra pessoa já mudou o retorno desta dose. Confira a data atual antes de gravar.',
+  },
+  {
+    code: 'forecast.other_unit',
+    status: 403,
+    message: 'Este retorno foi marcado por outra unidade. Só quem aplica vacinas nela pode trocar a data.',
+  },
+  {
+    code: 'forecast.rules_not_approved',
+    status: 422,
+    message: 'As regras do calendário ainda não foram aprovadas pelo responsável técnico. Deixe para revisão.',
+  },
+  {
+    code: 'reaction.changed',
+    status: 409,
+    message: 'Outra pessoa já anotou neste caso. Leia a anotação nova antes de gravar.',
+  },
   /** (0.10.0, ADR-0014) Dose de outro local já anulada. */
   {
     code: 'external_dose.already_voided',

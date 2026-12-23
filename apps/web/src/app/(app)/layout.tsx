@@ -9,6 +9,7 @@ import { patientRedesignUnits } from "@/features/patients/redesign/units";
 import { DeskProvider } from "@/features/sales/rollout";
 import { pdvUnits } from "@/features/sales/pdv/units";
 import { financeRedesignUnits } from "@/features/finance/workspace/units";
+import { vaccinationCenterUnits } from "@/features/applications/center/units";
 import { OfficialRecordsProvider } from "@/features/official-records/rollout";
 import { officialRecordUnits } from "@/features/official-records/units";
 import { getSessionContext } from "@/lib/session/server";
@@ -31,6 +32,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       catalogUnits={catalogUnits(session)}
       pdvUnits={pdvUnits(session)}
       financeUnits={financeRedesignUnits(session)}
+      centerUnits={vaccinationCenterUnits(session)}
     >
       <DeskProvider units={enabled}>
         <PackageProvider units={packageUnits}>

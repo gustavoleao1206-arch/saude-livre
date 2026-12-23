@@ -65,6 +65,8 @@ export * from './vaccination-card.js';
 export * from './vaccination-card-adult.js';
 export * from './external-doses.js';
 export * from './vaccination-schedule.js';
+// (0.90.0, ADR-0068) A Central de Vacinação.
+export * from './vaccination-center.js';
 export * from './fiscal.js';
 export * from './fiscal-description.js';
 export * from './fiscal-config.js';

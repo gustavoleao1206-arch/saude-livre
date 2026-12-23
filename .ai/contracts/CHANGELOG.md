@@ -1,5 +1,40 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.90.0 — 2026-12-24 (Central de Vacinação)
+
+ADR-0068, T-0105. Migração `20261224100000_m08_central_de_vacinacao`, só de acréscimo: `dose_forecasts`, `vaccination_schedule_approvals`,
+`adverse_events`, `adverse_event_entries` e quatro colunas vazias em `vaccine_applications`.
+
+### Novo
+- `POST /vaccination-center/summary` e `POST /vaccination-center/doses/query` (`applications.read`, `applications.write` ou
+  `sales.read` com `appointments.manage`): os indicadores e a fila. Cada dose contratada aparece uma vez; cada número usa o filtro da lista
+  que ele abre. A busca (nome com ou sem acento, código da pessoa, venda e CPF completo com `patients.read`) vai no corpo. O pagamento só
+  vem com `sales.read` na unidade. `elsewhereLimited`: quem procura chegou ao limite de buscas por hora, e as outras unidades não foram
+  procuradas; a fila da unidade continua respondendo.
+- `GET /vaccination-center/doses/:id?unitId=` (`applications.write`): o contexto do painel, com o que impede a aplicação e como resolver.
+  `siblings[].sameItem` diz se a outra dose é do mesmo item da compra, para a próxima dose não ser a de outra venda.
+- `POST /vaccination-center/applications/query`, `GET /vaccination-center/applications/:id` e
+  `POST /vaccination-center/applications/:id/document`: histórico por lote, unidade, pessoa e período, um registro por inteiro e o comprovante
+  ou a etiqueta. Nenhum deles mexe no estoque.
+- `POST /vaccination-center/returns/query`, `POST /vaccination-center/forecasts`, `…/forecasts/suggestion` e
+  `…/forecasts/:id/cancellation`: os aprazamentos. Data do calendário só é validada com a versão das regras aprovada
+  (`GET /vaccination-center/schedule-rules` e `POST …/schedule-rules/decision`, `stock.clinical.publish` com registro profissional).
+- `POST /vaccination-center/reactions/query`, `GET /vaccination-center/reactions/:id`, `POST /vaccination-center/reactions` e
+  `…/reactions/:id/entries`: reações, só por inclusão. O relato só abre para quem aplica ou corrige na unidade.
+- `POST /vaccination-center/people/query` e `GET /vaccination-center/people/:id`: a pessoa para abrir a carteira, com as doses contratadas, as
+  previsões e a linha do tempo.
+- `GET /applications/:id/rectification` e `POST /applications/:id/rectification` (`applications.reverse`, `Idempotency-Key`): corrige
+  o registro de uma dose que foi mesmo aplicada. O original fica guardado, e a dose usada não volta ao saldo.
+
+### Alterado (compatível)
+- `ApplicationCreateRequest`: `appliedAt`, `backdateReason`, `notes` e `guidance`, opcionais.
+- `ApplicationReversalRequest`: `doseOutcome` opcional. Ausente, vale a regra de antes (`lossReason` descarta; sem ele, a dose volta).
+- `ApplicationOptions.lateLots`, opcional: lotes cujo resto está num frasco aberto que já venceu. Só valem com `appliedAt` anterior a
+  `openVial.expiresAt`, para registrar com atraso, e ficam fora da ordem de validade (FEFO). A tela anterior ignora o campo.
+- `STOCK_OPEN_VIAL_CLOSE_REASONS` ganha `not_opened`: o frasco que só existia pelo registro errado, corrigido para outro lote.
+- Erros novos: `application.backdate_not_allowed`, `application.nothing_to_rectify`, `application.rectification_lot_unavailable`,
+  `forecast.changed`, `forecast.rules_not_approved`, `forecast.other_unit` e `reaction.changed`.
+
 ## 0.89.0 — 2026-12-23 (Empresas e contratos: importação do PDF, preço por vigência e convênio na venda)
 
 ADR-0067, T-0104. Migração `20261223090000_m05_contratos_importacao_e_aditivos`, só de acréscimo: `company_contract_units`, `company_contract_terms`,

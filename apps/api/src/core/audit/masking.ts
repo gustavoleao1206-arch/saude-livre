@@ -171,12 +171,33 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   // M08 (ADR-0013): o conselho e a UF; o número é dado público do conselho, mas não precisa estar aqui.
   'user.professional_registry_updated': ['council', 'uf', 'cnsChanged', 'removed'],
   // Sem o nome da pessoa, o texto dos motivos ou as respostas da triagem.
-  'application.created': ['dose', 'route', 'site', 'alerts', 'screeningVersion'],
+  'application.created': ['dose', 'route', 'site', 'alerts', 'screeningVersion', 'backdated'],
   // M09 (C-26): o estorno diz se o produto foi descartado (perda no lote), sem o motivo do estorno.
-  'application.reversed': ['productDiscarded', 'lossReason', 'lossMovementId', 'recallId'],
+  // ADR-0068: e quantas previsões de retorno voltaram para revisão.
+  'application.reversed': [
+    'productDiscarded',
+    'lossReason',
+    'lossMovementId',
+    'recallId',
+    'doseOutcome',
+    'reopenedForecasts',
+  ],
   'application.history_viewed': ['results', 'externalDoses'],
   'external_dose.recorded': ['dose', 'place', 'source'],
   'external_dose.voided': [],
+  // (ADR-0068) Só códigos e datas; motivos, relatos e observações são texto livre e ficam de fora.
+  'application.rectified': ['rectifiesId', 'changed', 'sameLot', 'movementId', 'closedForecasts', 'reopenedForecasts'],
+  'application.document_printed': ['kind'],
+  'vaccination_center.dose_viewed': ['blocks'],
+  'vaccination_center.history_viewed': ['results', 'byPerson', 'byLot'],
+  'vaccination_center.record_viewed': [],
+  'vaccination_center.person_viewed': [],
+  'dose_forecast.created': ['basis', 'dueOn', 'confirmed', 'ruleVersion', 'replacesId'],
+  'dose_forecast.cancelled': [],
+  'vaccination_schedule.decided': ['version', 'decision'],
+  'adverse_event.created': ['severity', 'notification'],
+  'adverse_event.entry_added': ['kind', 'seq', 'severity', 'status', 'notification'],
+  'adverse_event.viewed': [],
   // M13 (ADR-0015): configuração do CNPJ e a vida da nota (sem o tomador nem o motivo do cancelamento).
   // M14c (ADR-0025): só as rotinas, os ligados e os prazos.
   'notifications.settings_updated': ['items'],

@@ -11,6 +11,7 @@ import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { expiredVialDoses, lotUnderRecall } from '../stock/lot-eligibility.js';
 import { postStock } from '../stock/stock-ledger.js';
+import { cancelQueuedMessages } from './outbound.js';
 
 /*
  * Reserva de estoque do agendamento (AG3, ADR-0018) e as transições do direito de dose que andam com ela (regra 5).
@@ -349,6 +350,8 @@ export async function detachEntitlements(
         version: { increment: 1 },
       },
     });
+    // (ADR-0068) O lembrete do horário que deixou de existir não sai mais.
+    await cancelQueuedMessages(tx, { tenantId: a.tenantId, appointmentId, code: 'sale_cancelled', now });
     emptied.push(appointmentId);
   }
   return { appointmentIds: emptied };
@@ -402,6 +405,8 @@ export async function closeItemByApplication(
       where: { id: a.id },
       data: { status: 'completed', completedAt: now, updatedAt: now, version: { increment: 1 } },
     });
+    // (ADR-0068) A dose já foi aplicada: o lembrete do horário não sai mais.
+    await cancelQueuedMessages(tx, { tenantId: a.tenantId, appointmentId: a.id, code: 'applied', now });
   }
 }
 

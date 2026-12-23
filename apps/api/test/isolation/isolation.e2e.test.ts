@@ -24,6 +24,7 @@ import {
   apuracaoDe,
   bemDe,
   catalogoDe,
+  centralDe,
   contabilDe,
   cotacaoDe,
   pendenteDe,
@@ -146,6 +147,9 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
     // ADR-0060: a foto, a bula e a ficha clínica de cada rede.
     await catalogoDe(m, m.A);
     await catalogoDe(m, m.B);
+    // ADR-0068: uma dose aplicada, uma previsão e uma reação de cada rede.
+    await centralDe(m, m.A);
+    await centralDe(m, m.B);
   }, 180_000);
 
   afterAll(async () => {

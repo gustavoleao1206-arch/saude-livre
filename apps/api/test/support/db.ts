@@ -146,6 +146,11 @@ export const TENANT_TABLES = [
   'application_screening_answers',
   // ADR-0014
   'external_doses',
+  // ADR-0068: as previsões, as regras aprovadas e as reações.
+  'dose_forecasts',
+  'vaccination_schedule_approvals',
+  'adverse_events',
+  'adverse_event_entries',
   // M13 (ADR-0015)
   'fiscal_settings',
   'fiscal_documents',

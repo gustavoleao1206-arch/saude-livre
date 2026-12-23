@@ -38,7 +38,10 @@ describe("páginas da área logada", () => {
   });
 
   // Título da aba do navegador ("Usuários · SAÚDE LIVRE CRM"): sem ele, todas as abas ficam iguais.
+  // O nome que muda com a unidade ativa (ADR-0068) vem de `generateMetadata`, que também precisa devolver um título.
   it.each(found)("%s define o título da aba (metadata.title)", (_path, source) => {
-    expect(source).toMatch(/export\s+const\s+metadata\s*=\s*\{\s*title:\s*"[^"]+"/);
+    expect(source).toMatch(
+      /export\s+const\s+metadata\s*=\s*\{\s*title:\s*"[^"]+"|export\s+async\s+function\s+generateMetadata\(\)[^}]*\breturn\s*\{\s*title:[^}]*"[^"]+"/,
+    );
   });
 });
