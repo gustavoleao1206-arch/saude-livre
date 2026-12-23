@@ -29,7 +29,7 @@ import { PatientsService } from '../../patients/patients.service.js';
 import { hasAt } from '../../purchases/purchase-rules.js';
 import { clinicalUnits, fieldError, idsOf, readsText, scopeOf, zoneOf } from './center-access.js';
 import { registryOf, requireRegistry } from './clinical-registry.js';
-import { containsText, parseSearch, searchFilter } from './person-search.js';
+import { containsText, lookupIsolation, parseSearch, searchFilter } from './person-search.js';
 import { unwrapLookup, VaccinationQueueService } from './queue.service.js';
 import { type ReactionSqlRow, reactionRows, toReaction } from './reactions-sql.js';
 
@@ -65,7 +65,7 @@ export class ReactionsService {
     const search = parseSearch(input.search, this.queue.cpfIndexFor(auth, tenantId));
     const outcome = await this.db.run(
       async (tx): Promise<{ ok: ReactionPage } | { limited: number }> => {
-        if (search.byCpf && !after) {
+        if (search.byCpf) {
           const refused = await this.patients.guardLookup(tx, auth, client, true);
           if (refused) return refused;
         }
@@ -100,13 +100,13 @@ export class ReactionsService {
                    count(*) FILTER (WHERE r.status = 'open' AND r.severity = 'serious')::int AS serious
               FROM reactions r WHERE ${common}`;
           counts = row ?? { open: 0, closed: 0, followUpDue: 0, serious: 0 };
-          if (search.byCpf) {
-            await this.patients.recordLookup(tx, auth, client, {
-              byIdentifier: true,
-              results: page.items.length,
-              truncated: page.nextCursor !== null,
-            });
-          }
+        }
+        if (search.byCpf) {
+          await this.patients.recordLookup(tx, auth, client, {
+            byIdentifier: true,
+            results: page.items.length,
+            truncated: page.nextCursor !== null,
+          });
         }
         return {
           ok: {
@@ -117,7 +117,7 @@ export class ReactionsService {
           },
         };
       },
-      { isolationLevel: 'RepeatableRead' },
+      { isolationLevel: lookupIsolation(search) },
     );
     return unwrapLookup(outcome);
   }

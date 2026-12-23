@@ -75,7 +75,16 @@ describe('Central de Vacinação: conferência, bloqueios, concorrência e hora 
       permissions: { backdate: true, forecast: true },
     });
     // A 2ª dose da mesma pessoa vem para conferir em sequência.
-    expect(ctx.siblings.map((s) => s.entitlementId)).toEqual([direitos[1]]);
+    expect(ctx.siblings).toMatchObject([{ entitlementId: direitos[1], sameItem: true }]);
+    // A da outra compra da mesma vacina aparece, mas não é a sequência desta.
+    const { direitos: deOutra } = await c.venderPacote({ pessoaId: pessoa, doses: 1, intervalo: null });
+    const comOutra = (await c.conferir(c.gerente, direitos[0]!)).siblings;
+    expect(comOutra.map((s) => [s.entitlementId, s.sameItem]).sort()).toEqual(
+      [
+        [direitos[1], true],
+        [deOutra[0], false],
+      ].sort(),
+    );
     // Para a aplicadora, sem o nome de quem comprou nem o pagamento.
     const dela = await c.conferir(c.aplicadora, direitos[0]!);
     expect(dela.sale).toMatchObject({ showsPeople: false, buyer: null, financialResponsible: null });
@@ -83,7 +92,7 @@ describe('Central de Vacinação: conferência, bloqueios, concorrência e hora 
     expect(dela.permissions.backdate).toBe(false);
     expect(await c.estoque(c.sup.loteId)).toEqual(antes);
     expect(await c.db((tx) => tx.vaccineApplication.count())).toBe(0);
-    expect(await contar('vaccination_center.dose_viewed')).toBe(2);
+    expect(await contar('vaccination_center.dose_viewed')).toBe(3);
 
     // Depois da 1ª, a conferência da 2ª mostra o histórico e avisa que a mesma vacina é recente.
     await c.aplicar(c.gerente, direitos[0]!);

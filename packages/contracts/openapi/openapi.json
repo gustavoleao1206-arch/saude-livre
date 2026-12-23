@@ -54020,7 +54020,7 @@
             }
           },
           "403": {
-            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`, `forecast.other_unit`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -80873,6 +80873,7 @@
               "application.nothing_to_rectify",
               "application.rectification_lot_unavailable",
               "forecast.changed",
+              "forecast.other_unit",
               "forecast.rules_not_approved",
               "reaction.changed",
               "external_dose.already_voided",
@@ -127771,6 +127772,9 @@
               ],
               "additionalProperties": false
             }
+          },
+          "elsewhereLimited": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -127778,7 +127782,8 @@
           "items",
           "nextCursor",
           "counts",
-          "elsewhere"
+          "elsewhere",
+          "elsewhereLimited"
         ],
         "additionalProperties": false
       },
@@ -128382,6 +128387,9 @@
                 },
                 "waiting": {
                   "type": "boolean"
+                },
+                "sameItem": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -128390,7 +128398,8 @@
                 "number",
                 "count",
                 "day",
-                "waiting"
+                "waiting",
+                "sameItem"
               ],
               "additionalProperties": false
             }

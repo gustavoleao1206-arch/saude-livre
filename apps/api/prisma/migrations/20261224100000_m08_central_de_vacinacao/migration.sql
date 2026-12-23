@@ -303,9 +303,122 @@ $$;
 ALTER FUNCTION "stock_post"(uuid, uuid, text, integer, integer, integer, uuid, text, text, uuid, uuid, uuid, uuid, uuid,
   uuid, numeric, uuid) OWNER TO sl_owner;
 
+-- O custo dela: a mesma função de 20261218190000, com o ramo da correção.
+CREATE OR REPLACE FUNCTION "stock_cost_apply"(
+  p_tenant uuid, p_entity uuid, p_product uuid, p_lot_id uuid, p_kind text, p_delta integer,
+  p_on_hand integer, p_uncosted integer, p_receipt_item_lot_id uuid, p_reverses_id uuid, p_unit_cost numeric,
+  p_source_id uuid,
+  OUT o_unit_cost numeric, OUT o_total_cost numeric, OUT o_uncosted integer, OUT o_seq bigint
+)
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+  SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  v_pos public.stock_cost_positions%ROWTYPE;
+  v_source public.stock_movements%ROWTYPE;
+  v_n integer := abs(p_delta);
+  v_costed integer := 0;
+  v_total numeric := 0;
+  v_left_doses integer;
+  v_left_value numeric;
+  v_without numeric;
+  v_cost numeric;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.job_tenant_ids() AS t(id) WHERE t.id = p_tenant) THEN
+    RAISE EXCEPTION 'stock_post: a rede não está operando' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  SELECT * INTO STRICT v_pos FROM public.stock_cost_positions
+   WHERE tenant_id = p_tenant AND legal_entity_id = p_entity AND product_id = p_product FOR UPDATE;
+
+  IF p_source_id IS NOT NULL THEN
+    SELECT * INTO v_source FROM public.stock_movements WHERE tenant_id = p_tenant AND id = p_source_id;
+    IF NOT FOUND OR v_source.lot_id <> p_lot_id OR v_source.on_hand_delta >= 0 OR p_delta <= 0 THEN
+      RAISE EXCEPTION 'stock_cost_source_mismatch: a origem do custo não é uma saída deste lote'
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'stock_cost_source_mismatch';
+    END IF;
+  END IF;
+
+  IF p_delta > 0 THEN
+    IF p_kind = 'entry' THEN
+      -- O valor da nota para estas doses (a bonificação vale zero, e é um custo conhecido).
+      SELECT v_n, round(ri.acquisition_cost * v_n / ri.doses, 4) INTO v_costed, v_total
+        FROM public.stock_receipt_item_lots il
+        JOIN public.stock_receipt_items ri ON ri.tenant_id = il.tenant_id AND ri.id = il.receipt_item_id
+       WHERE il.tenant_id = p_tenant AND il.id = p_receipt_item_lot_id;
+    ELSIF v_source.uncosted_doses IS NOT NULL THEN
+      -- O que volta de uma saída (estorno da aplicação, chegada ou devolução da transferência) leva o custo que saiu. Numa
+      -- volta em partes, a última leva o que sobrou: a soma das partes é o valor da saída.
+      SELECT (abs(v_source.on_hand_delta) - v_source.uncosted_doses)
+               - coalesce(sum(m.on_hand_delta - m.uncosted_doses), 0),
+             v_source.total_cost - coalesce(sum(m.total_cost), 0)
+        INTO v_left_doses, v_left_value
+        FROM public.stock_movements m
+       WHERE m.tenant_id = p_tenant AND m.cost_source_id = p_source_id AND m.uncosted_doses IS NOT NULL;
+      v_costed := least(v_n, greatest(v_left_doses, 0));
+      v_total := CASE
+        WHEN v_costed = 0 THEN 0
+        WHEN v_costed = v_left_doses THEN v_left_value
+        ELSE round(v_left_value * v_costed / v_left_doses, 4) END;
+    ELSIF p_kind = 'adjust_in' AND v_pos.doses > 0 THEN
+      -- Sobra do inventário: pela média, que não muda.
+      v_costed := v_n;
+      v_total := round(v_pos.value * v_n / v_pos.doses, 4);
+    ELSE
+      -- O saldo inicial leva o custo documentado. Sem ele, e na volta de uma saída anterior à etapa, vale o custo
+      -- conhecido do lote; sem nenhum, as doses entram sem custo.
+      v_cost := coalesce(p_unit_cost, stock_cost_of_lot(p_tenant, p_lot_id));
+      IF v_cost IS NOT NULL THEN
+        v_costed := v_n;
+        v_total := round(v_cost * v_n, 4);
+      END IF;
+    END IF;
+    v_costed := coalesce(v_costed, 0);
+    v_total := coalesce(v_total, 0);
+    v_pos.doses := v_pos.doses + v_costed;
+    v_pos.value := v_pos.value + v_total;
+  ELSIF p_kind = 'consume' AND p_reverses_id IS NOT NULL THEN
+    -- ADR-0068: a correção no mesmo lote tira a própria dose que acabou de devolver, pelo custo com que ela voltou.
+    SELECT m.on_hand_delta - m.uncosted_doses, m.total_cost INTO STRICT v_costed, v_total
+      FROM public.stock_movements m WHERE m.tenant_id = p_tenant AND m.id = p_reverses_id;
+    v_pos.doses := v_pos.doses - v_costed;
+    v_pos.value := v_pos.value - v_total;
+  ELSE
+    -- No lote com doses com e sem custo, saem primeiro as que têm custo.
+    v_costed := least(v_n, p_on_hand - p_uncosted, v_pos.doses);
+    IF v_costed = v_pos.doses THEN
+      v_total := v_pos.value;
+    ELSE
+      IF p_kind = 'reversal' AND v_costed = v_n THEN
+        v_without := stock_cost_without(p_tenant, p_entity, p_product, p_reverses_id, v_n, v_pos.doses - v_n);
+      END IF;
+      v_total := CASE
+        WHEN v_without IS NOT NULL THEN greatest(v_pos.value - v_without, 0)
+        ELSE round(v_pos.value * v_costed / v_pos.doses, 4) END;
+    END IF;
+    v_pos.doses := v_pos.doses - v_costed;
+    v_pos.value := v_pos.value - v_total;
+  END IF;
+
+  UPDATE public.stock_cost_positions
+     SET doses = v_pos.doses, value = v_pos.value, last_seq = v_pos.last_seq + 1, updated_at = now()
+   WHERE tenant_id = p_tenant AND legal_entity_id = p_entity AND product_id = p_product;
+  o_uncosted := v_n - v_costed;
+  o_total_cost := v_total;
+  o_unit_cost := CASE WHEN v_costed > 0 THEN round(v_total / v_costed, 4) END;
+  o_seq := v_pos.last_seq + 1;
+END
+$$;
+
 -- =====================================================================
 -- 3. Receita e custo da correção ficam no dia dela e se anulam (ADR-0055 e ADR-0056 não mudam para as outras doses)
 -- =====================================================================
+-- A receita da correção entra no dia dela, com a origem no dia da aplicação (o imposto usa a regra desse dia). Só o serviço
+-- continua com as duas datas iguais.
+ALTER TABLE "sale_revenue_entries"
+  DROP CONSTRAINT "sale_revenue_entries_origin_check",
+  ADD CONSTRAINT "sale_revenue_entries_origin_check" CHECK (
+    "origin_on" <= "recognized_on" AND ("kind" <> 'service_sold' OR "origin_on" = "recognized_on"));
+
 CREATE OR REPLACE FUNCTION "sale_revenue_sync"(p_tenant uuid, p_sale uuid, p_opening boolean DEFAULT false) RETURNS integer
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER
   SET search_path = pg_catalog, public, pg_temp
@@ -336,10 +449,11 @@ BEGIN
     legal_entity_id, applied_unit_id, kind, doses, amount, recognized_on, origin_on, opening)
   SELECT p_tenant, p_sale, d.sale_item_id, d.entitlement_id, a.id, s.unit_id, s.legal_entity_id, a.unit_id,
          'dose_applied', 1, d.amount,
-         (CASE WHEN a.rectifies_id IS NULL THEN a.applied_at ELSE a.created_at END AT TIME ZONE v_tz)::date,
+         (greatest(o.reversed_at, a.applied_at) AT TIME ZONE v_tz)::date,
          (a.applied_at AT TIME ZONE v_tz)::date, p_opening
     FROM public.sale_dose_amounts(p_tenant, p_sale) d
     JOIN public.vaccine_applications a ON a.tenant_id = p_tenant AND a.entitlement_id = d.entitlement_id
+    LEFT JOIN public.vaccine_applications o ON o.tenant_id = p_tenant AND o.id = a.rectifies_id
    WHERE NOT EXISTS (SELECT 1 FROM public.sale_revenue_entries e
                       WHERE e.tenant_id = p_tenant AND e.application_id = a.id AND e.kind = 'dose_applied');
   GET DIAGNOSTICS v_n = ROW_COUNT;
@@ -412,8 +526,8 @@ CREATE OR REPLACE VIEW "accounting_stock_facts" WITH (security_invoker = true) A
   movement AS (
     SELECT v.*, p."trade_name",
            -- ADR-0068: o custo da correção do registro fica no dia dela, com a linha contrária do original.
-           (coalesce(CASE WHEN ap."rectifies_id" IS NULL THEN ap."applied_at" ELSE ap."created_at" END,
-                     rv."reversed_at", v."recorded_at") AT TIME ZONE v."timezone")::date AS occurred_on,
+           (coalesce(ao."reversed_at", ap."applied_at", rv."reversed_at", v."recorded_at")
+             AT TIME ZONE v."timezone")::date AS occurred_on,
            r."invoice_key"::text AS invoice_key, t."nfe_key"::text AS nfe_key,
            'Transferência' || coalesce(' nº ' || t."number", '') AS transfer_label,
            -- O que a entrada estornada tinha lançado.
@@ -422,6 +536,7 @@ CREATE OR REPLACE VIEW "accounting_stock_facts" WITH (security_invoker = true) A
       JOIN "vaccine_products" p ON p."tenant_id" = v."tenant_id" AND p."id" = v."product_id"
       LEFT JOIN "vaccine_applications" ap ON ap."tenant_id" = v."tenant_id" AND ap."stock_movement_id" = v."id"
        AND v."kind" = 'consume'
+      LEFT JOIN "vaccine_applications" ao ON ao."tenant_id" = ap."tenant_id" AND ao."id" = ap."rectifies_id"
       LEFT JOIN "vaccine_applications" rv ON rv."tenant_id" = v."tenant_id" AND rv."reversal_movement_id" = v."id"
        AND v."kind" = 'application_reversal'
       LEFT JOIN "stock_receipts" r ON r."tenant_id" = v."tenant_id" AND r."id" = v."receipt_id"
@@ -700,7 +815,9 @@ BEGIN
        SET status = 'done', application_id = NEW.id, ended_at = now(), ended_by = v_user
      WHERE f.tenant_id = NEW.tenant_id AND f.ended_at IS NULL
        AND (f.entitlement_id = NEW.entitlement_id
-         OR (f.entitlement_id IS NULL AND f.patient_person_id = NEW.patient_person_id AND f.vaccine_id = NEW.vaccine_id));
+         -- Sem dose contratada, só a dose prevista (ou a previsão que não disse qual).
+         OR (f.entitlement_id IS NULL AND f.patient_person_id = NEW.patient_person_id AND f.vaccine_id = NEW.vaccine_id
+           AND (f.dose IS NULL OR f.dose = NEW.dose)));
   ELSE
     UPDATE public.dose_forecasts f
        SET status = 'cancelled', ended_at = now(), ended_by = v_user

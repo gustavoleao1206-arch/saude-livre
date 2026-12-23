@@ -227,6 +227,71 @@ describe('Central de Vacinação: fila, busca, contagens e perfis', () => {
     expect((await c.resumo(c.aplicadora)).indicators.waiting).toBe(2);
   });
 
+  it('limite de buscas: o nome conta quando acha gente de outra unidade, e o CPF conta em toda página', async () => {
+    const limite = (patientSearchesPerHour: number) =>
+      c.db((tx) => tx.tenant.update({ where: { id: c.net.tenantId }, data: { patientSearchesPerHour } }));
+    const contadas = async () =>
+      (await c.db((tx) => tx.usageCounter.findMany({ where: { bucket: 'patient_search' } }))).reduce(
+        (n, u) => n + u.count,
+        0,
+      );
+    const auditadas = () => c.db((tx) => tx.auditEvent.count({ where: { action: 'patient.searched' } }));
+    const { nav: daOutra } = await c.usuario('unit_manager', c.outra, true);
+    const cpf = cpfValido();
+    const pessoa = await c.pessoa({ fullName: 'Limite Fictício', cpf });
+    await vender(pessoa, 3);
+    const porNome = (over: object = {}) =>
+      c.fila(daOutra, { unitId: c.outra, period: 'all', search: 'limite ficticio', ...over });
+
+    // Dez ao mesmo tempo, da mesma pessoa: todas respondem, e todas contam.
+    await limite(12);
+    const juntas = await Promise.all(Array.from({ length: 10 }, () => porNome()));
+    for (const f of juntas) expect(f).toMatchObject({ elsewhereLimited: false, elsewhere: [{}, {}, {}] });
+    expect(await contadas()).toBe(10);
+    expect(await auditadas()).toBe(10);
+
+    // No limite, a fila da unidade responde, sem procurar nas outras, e diz isso.
+    await limite(10);
+    expect(await porNome()).toMatchObject({ elsewhereLimited: true, elsewhere: [], counts: { status: { open: 0 } } });
+    expect(await contadas()).toBe(10);
+    // Quem chega por um atalho (pessoa já escolhida) não está procurando.
+    expect(await porNome({ search: '', personId: pessoa })).toMatchObject({
+      elsewhereLimited: false,
+      elsewhere: [{}, {}, {}],
+    });
+
+    // Pelo CPF, cada página conta; no limite, é recusada em qualquer lista.
+    const porCpf = (rota: string, corpo: object) =>
+      c.gerente.post(`/vaccination-center/${rota}/query`, { unitId: c.unidade, search: cpf, ...corpo });
+    const antes = await contadas();
+    const primeira = await c.fila(c.gerente, { unitId: c.unidade, period: 'all', search: cpf, limit: 2 });
+    expect(primeira.nextCursor).not.toBeNull();
+    await c.fila(c.gerente, {
+      unitId: c.unidade,
+      period: 'all',
+      search: cpf,
+      limit: 2,
+      cursor: primeira.nextCursor!,
+    });
+    expect(await contadas()).toBe(antes + 2);
+    for (const [rota, corpo] of [
+      ['applications', {}],
+      ['returns', { view: 'all' }],
+      ['reactions', {}],
+    ] as const)
+      expectStatus(await porCpf(rota, corpo), 200);
+    expect(await contadas()).toBe(antes + 5);
+    // O limite é por pessoa da equipe: a gerente ainda tem cinco das dez.
+    for (let i = 0; i < 5; i += 1) expectStatus(await porCpf('returns', { view: 'all' }), 200);
+    for (const [rota, corpo] of [
+      ['doses', { period: 'all', limit: 2, cursor: primeira.nextCursor }],
+      ['applications', {}],
+      ['returns', { view: 'all' }],
+      ['reactions', {}],
+    ] as const)
+      expectProblem(await porCpf(rota, corpo), 429, 'patient.usage_limit_reached');
+  });
+
   it('cenário 10: cada perfil vê o seu, e a contagem, a busca e a lista respeitam a mesma unidade', async () => {
     const pessoa = await c.pessoa({ fullName: 'Perfil Fictício' });
     const { direitos } = await c.venderPacote({ pessoaId: pessoa, doses: 1, intervalo: null });

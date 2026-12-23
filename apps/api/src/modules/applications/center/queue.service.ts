@@ -23,7 +23,7 @@ import { PatientsService } from '../../patients/patients.service.js';
 import { hasAt } from '../../purchases/purchase-rules.js';
 import { clinicalUnits, idsOf, queueUnits, scopeOf, unitsThat, zoneOf } from './center-access.js';
 import { type DoseRow, doseColumns, doseJoins, doseSortKey, openDoses, personOf, toDose } from './open-doses.js';
-import { containsText, parseSearch, searchFilter } from './person-search.js';
+import { containsText, lookupIsolation, parseSearch, searchFilter } from './person-search.js';
 import { returnsRows } from './returns-sql.js';
 
 const STATUS: Record<VaccinationQueueStatus, Sql> = {
@@ -108,7 +108,7 @@ export class VaccinationQueueService {
 
     const outcome = await this.db.run(
       async (tx): Promise<{ ok: VaccinationQueuePage } | { limited: number }> => {
-        if (search.byCpf && !after) {
+        if (search.byCpf) {
           const refused = await this.patients.guardLookup(tx, auth, client, true);
           if (refused) return refused;
         }
@@ -154,11 +154,23 @@ export class VaccinationQueueService {
             WITH ${doses} SELECT ${statusCounts(period)}, ${periodCounts(status)} FROM doses d WHERE ${common}`;
           counts = { status: statusOf(row), period: periodOf(row) };
         }
-        const elsewhere =
-          !after && person && input.unitId && (search.people || input.personId || input.entitlementId)
-            ? await this.elsewhere(tx, tenantId, now, input.unitId, person)
-            : [];
-        if (search.byCpf && !after) {
+        let elsewhere: VaccinationQueuePage['elsewhere'] = [];
+        let elsewhereLimited = false;
+        if (!after && person && input.unitId && (search.people || input.personId || input.entitlementId)) {
+          // O nome digitado acha gente das outras unidades: conta no mesmo limite e na mesma auditoria da busca de
+          // pacientes. No limite, a fila da unidade continua respondendo, e a tela diz que não procurou nas outras.
+          const byName = search.people !== null && !search.byCpf;
+          elsewhereLimited = byName && (await this.patients.guardLookup(tx, auth, client, false)) !== null;
+          if (!elsewhereLimited) elsewhere = await this.elsewhere(tx, tenantId, now, input.unitId, person);
+          if (byName && !elsewhereLimited) {
+            await this.patients.recordLookup(tx, auth, client, {
+              byIdentifier: false,
+              results: elsewhere.length,
+              truncated: elsewhere.length === ELSEWHERE_MAX,
+            });
+          }
+        }
+        if (search.byCpf) {
           await this.patients.recordLookup(tx, auth, client, {
             byIdentifier: true,
             results: page.items.length + elsewhere.length,
@@ -172,10 +184,11 @@ export class VaccinationQueueService {
             nextCursor: page.nextCursor,
             counts,
             elsewhere,
+            elsewhereLimited,
           },
         };
       },
-      { isolationLevel: 'RepeatableRead' },
+      { isolationLevel: lookupIsolation(search) },
     );
     return unwrapLookup(outcome);
   }

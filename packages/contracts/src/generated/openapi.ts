@@ -10206,6 +10206,7 @@ export interface components {
         | 'application.nothing_to_rectify'
         | 'application.rectification_lot_unavailable'
         | 'forecast.changed'
+        | 'forecast.other_unit'
         | 'forecast.rules_not_approved'
         | 'reaction.changed'
         | 'external_dose.already_voided'
@@ -24135,6 +24136,7 @@ export interface components {
           | 'lot_expired_vial'
           | null;
       }[];
+      elsewhereLimited: boolean;
     };
     VaccinationDose: {
       /** Format: uuid */
@@ -24301,6 +24303,7 @@ export interface components {
         /** Format: date */
         day: string | null;
         waiting: boolean;
+        sameItem: boolean;
       }[];
       permissions: {
         backdate: boolean;
@@ -62205,7 +62208,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`, `forecast.other_unit` */
       403: {
         headers: {
           [name: string]: unknown;

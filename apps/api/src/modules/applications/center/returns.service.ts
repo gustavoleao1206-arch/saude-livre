@@ -21,6 +21,7 @@ import { actorOf } from '../../../core/audit/actor.js';
 import { AuditService } from '../../../core/audit/audit.service.js';
 import type { RequestAuth } from '../../../core/auth/request-auth.js';
 import { ClockService } from '../../../core/clock/clock.service.js';
+import { isUniqueViolation } from '../../../core/db/db-errors.js';
 import { PiiCipher } from '../../../core/crypto/pii.js';
 import { joinSql, type Sql, sql } from '../../../core/db/sql.js';
 import { ProblemException } from '../../../core/errors/problem.exception.js';
@@ -38,7 +39,7 @@ import { fieldError, idsOf, queueUnits, readsText, scopeOf, zoneOf } from './cen
 import { registryOf, requireRegistry } from './clinical-registry.js';
 import { forecastById, liveForecastId, readForecasts } from './forecasts-sql.js';
 import { appointmentOf, forecastOf, openDoses, personOf } from './open-doses.js';
-import { parseSearch, searchFilter } from './person-search.js';
+import { lookupIsolation, parseSearch, searchFilter } from './person-search.js';
 import { unwrapLookup, VaccinationQueueService } from './queue.service.js';
 import { RETURN_VIEWS, returnsRows } from './returns-sql.js';
 
@@ -117,7 +118,7 @@ export class ReturnsService {
     const search = parseSearch(input.search, this.queue.cpfIndexFor(auth, tenantId));
     const outcome = await this.db.run(
       async (tx): Promise<{ ok: VaccinationReturnsPage } | { limited: number }> => {
-        if (search.byCpf && !after) {
+        if (search.byCpf) {
           const refused = await this.patients.guardLookup(tx, auth, client, true);
           if (refused) return refused;
         }
@@ -155,13 +156,13 @@ export class ReturnsService {
                    count(*) FILTER (WHERE r.scheduled)::int AS scheduled, count(*)::int AS "all"
               FROM returns r WHERE ${common}`;
           counts = row ?? { overdue: 0, next: 0, review: 0, scheduled: 0, all: 0 };
-          if (search.byCpf) {
-            await this.patients.recordLookup(tx, auth, client, {
-              byIdentifier: true,
-              results: counts.all,
-              truncated: false,
-            });
-          }
+        }
+        if (search.byCpf) {
+          await this.patients.recordLookup(tx, auth, client, {
+            byIdentifier: true,
+            results: counts?.all ?? page.items.length,
+            truncated: page.nextCursor !== null,
+          });
         }
         return {
           ok: {
@@ -186,7 +187,7 @@ export class ReturnsService {
           },
         };
       },
-      { isolationLevel: 'RepeatableRead' },
+      { isolationLevel: lookupIsolation(search) },
     );
     return unwrapLookup(outcome);
   }
@@ -240,6 +241,13 @@ export class ReturnsService {
       const registry = input.confirm ? await requireRegistry(tx, tenantId, auth.user.id) : null;
       // Duas pessoas ao mesmo tempo na mesma dose: a segunda espera e recebe o aviso de que a data mudou.
       const lock = `sl:forecast:${tenantId}:${target.personId}:${target.vaccine.id}`;
+      // A aplicação também encerra a previsão, e trava a dose contratada: quem chega depois vê a dose já aplicada.
+      if (target.entitlementId) {
+        const [open] = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM dose_entitlements
+           WHERE id = ${target.entitlementId}::uuid AND status IN ('pending', 'scheduled', 'reserved') FOR SHARE`;
+        if (!open) throw new ProblemException('application.entitlement_unavailable');
+      }
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lock}))`;
       const live = await liveForecastId(tx, {
         aliases: target.aliases,
@@ -249,39 +257,50 @@ export class ReturnsService {
       if (live !== input.replacesId) throw new ProblemException('forecast.changed');
       const now = this.clock.now();
       if (live) {
-        await tx.doseForecast.update({
-          where: { id: live },
+        // Trocar encerra a anterior: exige na unidade dela o mesmo que cancelar.
+        const previous = await tx.doseForecast.findUniqueOrThrow({ where: { id: live }, select: { unitId: true } });
+        if (!hasAt(auth.grants, previous.unitId, 'applications.write')) {
+          throw new ProblemException('forecast.other_unit');
+        }
+        const ended = await tx.doseForecast.updateMany({
+          where: { id: live, endedAt: null },
           data: { status: 'superseded', endedAt: now, endedBy: auth.user.id },
         });
+        if (ended.count === 0) throw new ProblemException('forecast.changed');
       }
-      const created = await tx.doseForecast.create({
-        data: {
-          tenantId,
-          unitId: target.unit.id,
-          patientPersonId: target.storedPersonId,
-          vaccineId: target.vaccine.id,
-          entitlementId: target.entitlementId,
-          dose: input.dose,
-          dueOn: input.dueOn ? dateColumn(input.dueOn) : null,
-          basis: input.basis,
-          ruleVersion: input.basis === 'schedule' ? VACCINATION_SCHEDULE_VERSION : null,
-          status: registry ? 'confirmed' : 'review',
-          note: input.note
-            ? this.pii.sealNote({ tenantId, patientId: target.storedPersonId }, 'dose_forecast_note', input.note)
-            : null,
-          createdBy: auth.user.id,
-          ...(registry
-            ? {
-                confirmedAt: now,
-                confirmedBy: auth.user.id,
-                confirmerCouncil: registry.council,
-                confirmerNumber: registry.number,
-                confirmerUf: registry.uf,
-              }
-            : {}),
-        },
-        select: { id: true },
-      });
+      const created = await tx.doseForecast
+        .create({
+          data: {
+            tenantId,
+            unitId: target.unit.id,
+            patientPersonId: target.storedPersonId,
+            vaccineId: target.vaccine.id,
+            entitlementId: target.entitlementId,
+            dose: input.dose,
+            dueOn: input.dueOn ? dateColumn(input.dueOn) : null,
+            basis: input.basis,
+            ruleVersion: input.basis === 'schedule' ? VACCINATION_SCHEDULE_VERSION : null,
+            status: registry ? 'confirmed' : 'review',
+            note: input.note
+              ? this.pii.sealNote({ tenantId, patientId: target.storedPersonId }, 'dose_forecast_note', input.note)
+              : null,
+            createdBy: auth.user.id,
+            ...(registry
+              ? {
+                  confirmedAt: now,
+                  confirmedBy: auth.user.id,
+                  confirmerCouncil: registry.council,
+                  confirmerNumber: registry.number,
+                  confirmerUf: registry.uf,
+                }
+              : {}),
+          },
+          select: { id: true },
+        })
+        .catch((error: unknown) => {
+          // O estorno de uma dose pode ter devolvido a previsão no mesmo instante.
+          throw isUniqueViolation(error) ? new ProblemException('forecast.changed') : error;
+        });
       await this.audit.record(
         {
           ...actorOf(auth, client),

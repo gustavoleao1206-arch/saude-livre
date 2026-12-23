@@ -154,7 +154,15 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   // Sem o nome da pessoa, o texto dos motivos ou as respostas da triagem.
   'application.created': ['dose', 'route', 'site', 'alerts', 'screeningVersion', 'backdated'],
   // M09 (C-26): o estorno diz se o produto foi descartado (perda no lote), sem o motivo do estorno.
-  'application.reversed': ['productDiscarded', 'lossReason', 'lossMovementId', 'recallId', 'doseOutcome'],
+  // ADR-0068: e quantas previsões de retorno voltaram para revisão.
+  'application.reversed': [
+    'productDiscarded',
+    'lossReason',
+    'lossMovementId',
+    'recallId',
+    'doseOutcome',
+    'reopenedForecasts',
+  ],
   'application.history_viewed': ['results', 'externalDoses'],
   'external_dose.recorded': ['dose', 'place', 'source'],
   'external_dose.voided': [],

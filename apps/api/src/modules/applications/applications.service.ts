@@ -51,6 +51,7 @@ import { expiredVialDoses, lotUnderRecall } from '../stock/lot-eligibility.js';
 import { returnDoseToVial, useOpenVial } from '../stock/open-vials.js';
 import { postDoseRepasse, reverseDoseRepasse } from '../finance/intercompany-ledger.js';
 import { requireUnit } from '../stock/stock-reads.service.js';
+import { reopenForecasts } from './center/forecasts-sql.js';
 import { DEFAULT_SCREENING_QUESTIONS } from './default-screening.js';
 import { externalScheduleDose, ExternalDosesService } from './external-doses.service.js';
 
@@ -375,6 +376,7 @@ export class ApplicationsService {
         productId: lot.productId,
         userId: auth.user.id,
         now,
+        ...(moment ? { at: moment.at } : {}),
       });
 
       const owner = { tenantId, patientId: personId };
@@ -609,6 +611,8 @@ export class ApplicationsService {
         where: { id: row.entitlement_id },
         data: { status: 'pending', applicationUnitId: null },
       });
+      // ADR-0068: a previsão que esta aplicação tinha cumprido volta para revisão.
+      const reopenedForecasts = await reopenForecasts(tx, { applicationId: row.id, userId: auth.user.id });
       // M10c (ADR-0030): o repasse da dose aplicada em outro CNPJ volta pela linha contrária, no mês do estorno.
       await reverseDoseRepasse(tx, {
         tenantId,
@@ -649,6 +653,7 @@ export class ApplicationsService {
                 productDiscarded: false,
                 ...(recall ? { recallId: recall.id } : {}),
                 ...(input.doseOutcome ? { doseOutcome } : {}),
+                ...(reopenedForecasts ? { reopenedForecasts } : {}),
               },
         },
         tx,

@@ -28,7 +28,7 @@ import { personAliases } from '../../sales/sales.service.js';
 import { ApplicationsService } from '../applications.service.js';
 import { clinicalUnits, idsOf, readsText, scopeOf, zoneOf } from './center-access.js';
 import { openDoses, personOf } from './open-doses.js';
-import { containsText, mainPatientId, parseSearch, searchFilter } from './person-search.js';
+import { containsText, lookupIsolation, mainPatientId, parseSearch, searchFilter } from './person-search.js';
 import { VaccinationQueueService, unwrapLookup } from './queue.service.js';
 import { type ReactionSqlRow, reactionRows, toReaction } from './reactions-sql.js';
 import { officialStatusOf, RECORD_STATUS } from './record-status.js';
@@ -97,7 +97,7 @@ export class VaccinationRecordsService {
     const search = parseSearch(input.search, this.queue.cpfIndexFor(auth, tenantId));
     const outcome = await this.db.run(
       async (tx): Promise<{ ok: VaccinationHistoryPage } | { limited: number }> => {
-        if (search.byCpf && !after) {
+        if (search.byCpf) {
           const refused = await this.patients.guardLookup(tx, auth, client, true);
           if (refused) return refused;
         }
@@ -158,13 +158,13 @@ export class VaccinationRecordsService {
             },
             tx,
           );
-          if (search.byCpf) {
-            await this.patients.recordLookup(tx, auth, client, {
-              byIdentifier: true,
-              results: total,
-              truncated: false,
-            });
-          }
+        }
+        if (search.byCpf) {
+          await this.patients.recordLookup(tx, auth, client, {
+            byIdentifier: true,
+            results: total ?? page.items.length,
+            truncated: page.nextCursor !== null,
+          });
         }
         const official = await officialStatusOf(
           tx,
@@ -195,7 +195,7 @@ export class VaccinationRecordsService {
           },
         };
       },
-      { isolationLevel: 'RepeatableRead' },
+      { isolationLevel: lookupIsolation(search) },
     );
     return unwrapLookup(outcome);
   }

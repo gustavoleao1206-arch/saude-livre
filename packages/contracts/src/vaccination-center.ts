@@ -339,6 +339,8 @@ export const VaccinationQueuePageSchema = z
         block: VaccinationBlockCodeSchema.nullable(),
       }),
     ),
+    /** Quem procura chegou ao limite de buscas por hora: a fila da unidade responde, e as outras não foram procuradas. */
+    elsewhereLimited: z.boolean(),
   })
   .meta({ id: 'VaccinationQueuePage' });
 export type VaccinationQueuePage = z.infer<typeof VaccinationQueuePageSchema>;
@@ -462,6 +464,8 @@ export const VaccinationDoseContextSchema = z
         count: z.number().int().min(1),
         day: z.iso.date().nullable(),
         waiting: z.boolean(),
+        /** Do mesmo item da compra: é a sequência desta dose, e não a de outra venda da mesma vacina. */
+        sameItem: z.boolean(),
       }),
     ),
     permissions: z.object({ backdate: z.boolean(), forecast: z.boolean() }),

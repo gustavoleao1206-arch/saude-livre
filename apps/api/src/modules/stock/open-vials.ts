@@ -13,22 +13,28 @@ const HOUR_MS = 3_600_000;
 /**
  * A dose aplicada sai do frasco aberto e não vencido do lote na unidade (o mais antigo); sem frasco, abre um. Só na
  * apresentação multidose (mais de uma dose por frasco, com a validade depois de aberto). Devolve o frasco usado.
+ *
+ * ADR-0068: vale a hora da aplicação (`at`), e não a do registro. Registrada depois, a dose sai do frasco que valia naquela
+ * hora; o que abriu em seguida serve quando nenhum estava aberto (os registros chegam fora de ordem). Um frasco que já
+ * estaria vencido não é aberto: a dose sai só do lote, e a conferência do estoque acerta o que sobrou dele.
  */
 export async function useOpenVial(
   tx: TenantTransactionClient,
-  args: { tenantId: string; unitId: string; lotId: string; productId: string; userId: string; now: Date },
+  args: { tenantId: string; unitId: string; lotId: string; productId: string; userId: string; now: Date; at?: Date },
 ): Promise<string | null> {
+  const at = args.at ?? args.now;
   const product = await tx.vaccineProduct.findUniqueOrThrow({
     where: { id: args.productId },
     select: { dosesPerVial: true, openVialHours: true },
   });
   const perVial = product.dosesPerVial ?? 1;
   if (perVial <= 1 || product.openVialHours === null) return null;
+  const expiresAt = new Date(at.getTime() + product.openVialHours * HOUR_MS);
   const [vial] = await tx.$queryRaw<{ id: string; doses_used: number; doses_per_vial: number }[]>`
     SELECT id, doses_used, doses_per_vial FROM stock_open_vials
      WHERE unit_id = ${args.unitId}::uuid AND lot_id = ${args.lotId}::uuid AND status = 'open'
-       AND expires_at > ${args.now}
-     ORDER BY opened_at, id
+       AND expires_at > ${at} AND opened_at < ${expiresAt}
+     ORDER BY (opened_at <= ${at}) DESC, opened_at, id
      LIMIT 1
        FOR UPDATE`;
   if (vial) {
@@ -39,6 +45,7 @@ export async function useOpenVial(
     });
     return vial.id;
   }
+  if (expiresAt <= args.now) return null;
   const created = await tx.stockOpenVial.create({
     data: {
       tenantId: args.tenantId,
@@ -49,9 +56,9 @@ export async function useOpenVial(
       openVialHours: product.openVialHours,
       dosesUsed: 1,
       status: 'open',
-      openedAt: args.now,
+      openedAt: at,
       openedBy: args.userId,
-      expiresAt: new Date(args.now.getTime() + product.openVialHours * HOUR_MS),
+      expiresAt,
     },
     select: { id: true },
   });
@@ -60,12 +67,12 @@ export async function useOpenVial(
 
 /**
  * O estorno sem descarte devolve a dose ao frasco, se ele ainda estiver aberto (ou com as doses usadas) e não tiver
- * vencido. O frasco vencido ou descartado não muda: a dose devolvida fica no saldo do lote, e a conferência acerta.
+ * vencido em `at`. O frasco vencido ou descartado não muda: a dose devolvida fica no saldo do lote, e a conferência acerta.
  */
-export async function returnDoseToVial(tx: TenantTransactionClient, openVialId: string, now: Date): Promise<void> {
+export async function returnDoseToVial(tx: TenantTransactionClient, openVialId: string, at: Date): Promise<void> {
   const [vial] = await tx.$queryRaw<{ id: string; doses_used: number; status: string; expires_at: Date }[]>`
     SELECT id, doses_used, status, expires_at FROM stock_open_vials WHERE id = ${openVialId}::uuid FOR UPDATE`;
-  if (!vial || vial.status === 'discarded' || vial.expires_at <= now || vial.doses_used <= 0) return;
+  if (!vial || vial.status === 'discarded' || vial.expires_at <= at || vial.doses_used <= 0) return;
   await tx.stockOpenVial.update({
     where: { id: vial.id },
     data: { dosesUsed: vial.doses_used - 1, status: 'open', version: { increment: 1 } },

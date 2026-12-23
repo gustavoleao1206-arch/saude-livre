@@ -20,8 +20,8 @@ import {
 import type request from 'supertest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { createTestApp, expectStatus, signIn, type TestApp, TestBrowser } from '../support/auth-app.js';
-import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
-import { createUser, expectNoInternalFields, signInAdmin, systemRoleIds } from '../support/admin.js';
+import { inTenant, type NetworkFixture, PASSWORDS, seedNetwork } from '../support/auth-fixtures.js';
+import { createUser, expectNoInternalFields, systemRoleIds } from '../support/admin.js';
 import { semearComercial } from '../support/commerce.js';
 import { adulto, type Familia, semearFamilia } from '../support/patients.js';
 import { semearSuprimentos, type Suprimentos } from '../support/supplies.js';
@@ -34,7 +34,7 @@ export interface Central {
   readonly owner: PrismaClient;
   readonly t: TestApp;
   readonly net: NetworkFixture;
-  readonly admin: TestBrowser;
+  admin: TestBrowser;
   /** Gerente da unidade, com registro profissional: aplica, corrige e estorna. */
   gerente: TestBrowser;
   /** Aplicadora da unidade, com registro: aplica, sem ler vendas nem o cadastro. */
@@ -91,6 +91,8 @@ export interface Central {
   ): Promise<{ onHand: number; reserved: number; blocked: number; movimentos: number }>;
   /** Depois de o relógio andar, as sessões paradas expiram: gerente, aplicadora e recepção entram de novo. */
   entrarDeNovo(): Promise<void>;
+  /** O mesmo para a administração da rede. */
+  entrarAdmin(): Promise<void>;
   fechar(): Promise<void>;
 }
 
@@ -102,7 +104,7 @@ export async function montarCentral(
 ): Promise<Central> {
   const t = await createTestApp(opcoesDoMundo);
   const net = await seedNetwork(owner, t.clock.now());
-  const admin = await signInAdmin(t, net);
+  const admin = new TestBrowser(t);
   // Quem tem segundo fator precisa do segredo no login seguinte.
   const segredos = new Map<string, string>();
   const entrar = async (quem: { email: string; password: string }) => {
@@ -111,6 +113,13 @@ export async function montarCentral(
     if (secret) segredos.set(quem.email, secret);
     return nav;
   };
+  const doAdmin = { email: net.admin.email, password: PASSWORDS.adminNew };
+  const primeiro = await signIn(admin, t.clock, {
+    email: net.admin.email,
+    password: net.admin.temporaryPassword,
+    newPassword: PASSWORDS.adminNew,
+  });
+  if (primeiro.secret) segredos.set(net.admin.email, primeiro.secret);
   const gerente = await entrar(net.manager);
   const recepcao = await entrar(net.reception);
   const unidade = net.reception.unitId;
@@ -122,13 +131,16 @@ export async function montarCentral(
     )
   ).id;
   const papeis = await systemRoleIds(owner, net.tenantId);
-  const registrar = async (id: string) =>
-    expectStatus(await admin.put(`/users/${id}/professional-registry`, { registry: REGISTRO }), 200);
   const navegadores = [admin, gerente, recepcao];
+  /** A administração da rede com a sessão que vale agora (a última que entrou). */
+  let doTopo = admin;
+  const rede = () => doTopo;
+  const registrar = async (id: string) =>
+    expectStatus(await rede().put(`/users/${id}/professional-registry`, { registry: REGISTRO }), 200);
   const usuario: Central['usuario'] = async (papel, unitId, registro = false) => {
     const { created, browser, password } = await createUser(
       t,
-      admin,
+      rede(),
       {
         memberships: [
           { roleId: papeis[papel], unitId: papel === 'network_admin' || papel === 'auditor' ? null : unitId },
@@ -177,13 +189,13 @@ export async function montarCentral(
     db,
     usuario,
     async pessoa(over = {}) {
-      const res = await admin.post('/patients', adulto(t.clock.now(), over), naUnidade(unidade));
+      const res = await rede().post('/patients', adulto(t.clock.now(), over), naUnidade(unidade));
       expectStatus(res, 201);
       return (res.body as { id: string }).id;
     },
     async venderPacote({ pessoaId, doses, intervalo = 30, pagar = true, unidades }) {
       const pacote = await parse(
-        admin.post(
+        rede().post(
           '/vaccine-packages',
           {
             name: `Pacote de teste ${crypto.randomUUID().slice(0, 8)}`,
@@ -196,7 +208,7 @@ export async function montarCentral(
         201,
       );
       expectStatus(
-        await admin.post(
+        await rede().post(
           '/sale-prices',
           { itemKind: 'package', itemId: pacote.id, unitId: null, price: '300.00' },
           naUnidade(unidade),
@@ -204,7 +216,7 @@ export async function montarCentral(
         201,
       );
       const rascunho = await parse(
-        admin.post(
+        rede().post(
           '/sales',
           {
             unitId: unidade,
@@ -217,12 +229,12 @@ export async function montarCentral(
         201,
       );
       expectStatus(
-        await admin.post(`/sales/${rascunho.id}/confirm`, { version: rascunho.version }, naUnidade(unidade)),
+        await rede().post(`/sales/${rascunho.id}/confirm`, { version: rascunho.version }, naUnidade(unidade)),
         200,
       );
       if (pagar)
         expectStatus(
-          await admin.post(
+          await rede().post(
             `/sales/${rascunho.id}/payments`,
             { method: 'cash', amount: '300.00', tendered: '300.00' },
             naUnidade(unidade),
@@ -230,7 +242,7 @@ export async function montarCentral(
           201,
         );
       const direitos = await parse(
-        admin.get(`/dose-entitlements?unitId=${unidade}&saleId=${rascunho.id}`, soUnidade(unidade)),
+        rede().get(`/dose-entitlements?unitId=${unidade}&saleId=${rascunho.id}`, soUnidade(unidade)),
         DoseEntitlementPageSchema,
       );
       return {
@@ -312,6 +324,11 @@ export async function montarCentral(
       c.recepcao = await entrar(net.reception);
       c.aplicadora = await entrar(aplicadora);
       navegadores.push(c.gerente, c.recepcao, c.aplicadora);
+    },
+    async entrarAdmin() {
+      doTopo = await entrar(doAdmin);
+      c.admin = doTopo;
+      navegadores.push(c.admin);
     },
     async fechar() {
       expectNoInternalFields(navegadores.flatMap((n) => n.responses));

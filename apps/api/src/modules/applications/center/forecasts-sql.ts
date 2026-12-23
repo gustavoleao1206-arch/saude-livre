@@ -118,4 +118,30 @@ export async function liveForecastId(
   return row?.id ?? null;
 }
 
+/**
+ * O estorno desfaz o cumprimento: a previsão que a aplicação encerrou volta como outra, para revisão, com a mesma data. Ela
+ * pode ter sido encerrada pelo registro original de uma correção. Se a dose já tem outra previsão, fica a que existe.
+ */
+export async function reopenForecasts(
+  tx: TenantTransactionClient,
+  input: { applicationId: string; userId: string },
+): Promise<number> {
+  return tx.$executeRaw`
+    WITH RECURSIVE records AS (
+      SELECT a.id, a.rectifies_id FROM vaccine_applications a WHERE a.id = ${input.applicationId}::uuid
+      UNION ALL
+      SELECT o.id, o.rectifies_id FROM vaccine_applications o JOIN records r ON o.id = r.rectifies_id)
+    INSERT INTO dose_forecasts (tenant_id, unit_id, patient_person_id, vaccine_id, entitlement_id, dose, due_on, basis,
+                                rule_version, status, note, created_by)
+    SELECT f.tenant_id, f.unit_id, f.patient_person_id, f.vaccine_id, f.entitlement_id, f.dose, f.due_on, f.basis,
+           f.rule_version, 'review', f.note, ${input.userId}::uuid
+      FROM dose_forecasts f JOIN records r ON r.id = f.application_id
+     WHERE f.status = 'done'
+       AND NOT EXISTS (
+         SELECT 1 FROM dose_forecasts x
+          WHERE x.ended_at IS NULL AND x.patient_person_id = f.patient_person_id AND x.vaccine_id = f.vaccine_id
+            AND x.entitlement_id IS NOT DISTINCT FROM f.entitlement_id)
+    ON CONFLICT DO NOTHING`;
+}
+
 export const forecastById = (id: string): Sql => sql`f.id = ${id}::uuid`;

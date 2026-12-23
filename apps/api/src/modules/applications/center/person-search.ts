@@ -54,6 +54,13 @@ export function parseSearch(raw: string, cpfIndex: ((cpf: string) => Uint8Array<
   return byName ? { ...NOTHING, people: withDuplicates(byName) } : IMPOSSIBLE;
 }
 
+/**
+ * A página e as contagens leem o mesmo instante. A busca de pessoas também soma no contador de quem procura: com o retrato
+ * fixo, duas buscas seguidas da mesma pessoa brigariam pelo contador, e a segunda daria erro.
+ */
+export const lookupIsolation = (search: PersonSearch): 'ReadCommitted' | 'RepeatableRead' =>
+  search.people ? 'ReadCommitted' : 'RepeatableRead';
+
 /** A condição da busca sobre a pessoa e, quando houver, o número da venda. Nula: sem busca. */
 export function searchFilter(search: PersonSearch, person: Sql, saleNumber: Sql | null): Sql | null {
   if (search.impossible) return sql`false`;

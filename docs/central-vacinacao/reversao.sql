@@ -46,8 +46,8 @@ DROP FUNCTION "adverse_events_guard"();
 DROP FUNCTION "dose_forecasts_close"();
 DROP FUNCTION "dose_forecasts_guard"();
 
--- As quatro definições de antes, sem mudança: a guarda da aplicação (20261208130000), a baixa do estoque (20261218190000), a
--- receita por dose (20261219230000) e os fatos contábeis do estoque (20261220110000).
+-- As definições de antes, sem mudança: a guarda da aplicação (20261208130000), a baixa e o custo do estoque (20261218190000),
+-- a receita por dose e a conferência das datas dela (20261219230000) e os fatos contábeis do estoque (20261220110000).
 CREATE OR REPLACE FUNCTION "vaccine_applications_guard"() RETURNS trigger
   LANGUAGE plpgsql
   SET search_path = pg_catalog, public, pg_temp
@@ -281,6 +281,110 @@ BEGIN
   RETURN v_id;
 END
 $$;
+
+CREATE OR REPLACE FUNCTION "stock_cost_apply"(
+  p_tenant uuid, p_entity uuid, p_product uuid, p_lot_id uuid, p_kind text, p_delta integer,
+  p_on_hand integer, p_uncosted integer, p_receipt_item_lot_id uuid, p_reverses_id uuid, p_unit_cost numeric,
+  p_source_id uuid,
+  OUT o_unit_cost numeric, OUT o_total_cost numeric, OUT o_uncosted integer, OUT o_seq bigint
+)
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+  SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  v_pos public.stock_cost_positions%ROWTYPE;
+  v_source public.stock_movements%ROWTYPE;
+  v_n integer := abs(p_delta);
+  v_costed integer := 0;
+  v_total numeric := 0;
+  v_left_doses integer;
+  v_left_value numeric;
+  v_without numeric;
+  v_cost numeric;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.job_tenant_ids() AS t(id) WHERE t.id = p_tenant) THEN
+    RAISE EXCEPTION 'stock_post: a rede não está operando' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  SELECT * INTO STRICT v_pos FROM public.stock_cost_positions
+   WHERE tenant_id = p_tenant AND legal_entity_id = p_entity AND product_id = p_product FOR UPDATE;
+
+  IF p_source_id IS NOT NULL THEN
+    SELECT * INTO v_source FROM public.stock_movements WHERE tenant_id = p_tenant AND id = p_source_id;
+    IF NOT FOUND OR v_source.lot_id <> p_lot_id OR v_source.on_hand_delta >= 0 OR p_delta <= 0 THEN
+      RAISE EXCEPTION 'stock_cost_source_mismatch: a origem do custo não é uma saída deste lote'
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'stock_cost_source_mismatch';
+    END IF;
+  END IF;
+
+  IF p_delta > 0 THEN
+    IF p_kind = 'entry' THEN
+      -- O valor da nota para estas doses (a bonificação vale zero, e é um custo conhecido).
+      SELECT v_n, round(ri.acquisition_cost * v_n / ri.doses, 4) INTO v_costed, v_total
+        FROM public.stock_receipt_item_lots il
+        JOIN public.stock_receipt_items ri ON ri.tenant_id = il.tenant_id AND ri.id = il.receipt_item_id
+       WHERE il.tenant_id = p_tenant AND il.id = p_receipt_item_lot_id;
+    ELSIF v_source.uncosted_doses IS NOT NULL THEN
+      -- O que volta de uma saída (estorno da aplicação, chegada ou devolução da transferência) leva o custo que saiu. Numa
+      -- volta em partes, a última leva o que sobrou: a soma das partes é o valor da saída.
+      SELECT (abs(v_source.on_hand_delta) - v_source.uncosted_doses)
+               - coalesce(sum(m.on_hand_delta - m.uncosted_doses), 0),
+             v_source.total_cost - coalesce(sum(m.total_cost), 0)
+        INTO v_left_doses, v_left_value
+        FROM public.stock_movements m
+       WHERE m.tenant_id = p_tenant AND m.cost_source_id = p_source_id AND m.uncosted_doses IS NOT NULL;
+      v_costed := least(v_n, greatest(v_left_doses, 0));
+      v_total := CASE
+        WHEN v_costed = 0 THEN 0
+        WHEN v_costed = v_left_doses THEN v_left_value
+        ELSE round(v_left_value * v_costed / v_left_doses, 4) END;
+    ELSIF p_kind = 'adjust_in' AND v_pos.doses > 0 THEN
+      -- Sobra do inventário: pela média, que não muda.
+      v_costed := v_n;
+      v_total := round(v_pos.value * v_n / v_pos.doses, 4);
+    ELSE
+      -- O saldo inicial leva o custo documentado. Sem ele, e na volta de uma saída anterior à etapa, vale o custo
+      -- conhecido do lote; sem nenhum, as doses entram sem custo.
+      v_cost := coalesce(p_unit_cost, stock_cost_of_lot(p_tenant, p_lot_id));
+      IF v_cost IS NOT NULL THEN
+        v_costed := v_n;
+        v_total := round(v_cost * v_n, 4);
+      END IF;
+    END IF;
+    v_costed := coalesce(v_costed, 0);
+    v_total := coalesce(v_total, 0);
+    v_pos.doses := v_pos.doses + v_costed;
+    v_pos.value := v_pos.value + v_total;
+  ELSE
+    -- No lote com doses com e sem custo, saem primeiro as que têm custo.
+    v_costed := least(v_n, p_on_hand - p_uncosted, v_pos.doses);
+    IF v_costed = v_pos.doses THEN
+      v_total := v_pos.value;
+    ELSE
+      IF p_kind = 'reversal' AND v_costed = v_n THEN
+        v_without := stock_cost_without(p_tenant, p_entity, p_product, p_reverses_id, v_n, v_pos.doses - v_n);
+      END IF;
+      v_total := CASE
+        WHEN v_without IS NOT NULL THEN greatest(v_pos.value - v_without, 0)
+        ELSE round(v_pos.value * v_costed / v_pos.doses, 4) END;
+    END IF;
+    v_pos.doses := v_pos.doses - v_costed;
+    v_pos.value := v_pos.value - v_total;
+  END IF;
+
+  UPDATE public.stock_cost_positions
+     SET doses = v_pos.doses, value = v_pos.value, last_seq = v_pos.last_seq + 1, updated_at = now()
+   WHERE tenant_id = p_tenant AND legal_entity_id = p_entity AND product_id = p_product;
+  o_uncosted := v_n - v_costed;
+  o_total_cost := v_total;
+  o_unit_cost := CASE WHEN v_costed > 0 THEN round(v_total / v_costed, 4) END;
+  o_seq := v_pos.last_seq + 1;
+END
+$$;
+
+ALTER TABLE "sale_revenue_entries"
+  DROP CONSTRAINT "sale_revenue_entries_origin_check",
+  ADD CONSTRAINT "sale_revenue_entries_origin_check" CHECK (
+    "origin_on" <= "recognized_on" AND ("kind" IN ('dose_reversed', 'adjustment') OR "origin_on" = "recognized_on"));
 
 CREATE OR REPLACE FUNCTION "sale_revenue_sync"(p_tenant uuid, p_sale uuid, p_opening boolean DEFAULT false) RETURNS integer
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER

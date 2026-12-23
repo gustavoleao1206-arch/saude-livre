@@ -280,14 +280,16 @@ export class DoseContextService {
     entitlementId: string,
     aliases: readonly string[],
   ): Promise<VaccinationDoseContext['siblings']> {
-    const rows = await tx.$queryRaw<DoseRow[]>`
+    const rows = await tx.$queryRaw<(DoseRow & { same_item: boolean })[]>`
       WITH ${openDoses({
         tenantId,
         now,
         at: sql`${unitId}::uuid`,
         where: sql`e.beneficiary_person_id = ANY (${[...aliases]}::uuid[]) AND e.id <> ${entitlementId}::uuid`,
       })}
-      SELECT ${doseColumns}, ${doseSortKey} AS sort_key FROM doses d ${doseJoins}
+      SELECT ${doseColumns}, ${doseSortKey} AS sort_key, me.id IS NOT NULL AS same_item FROM doses d ${doseJoins}
+        LEFT JOIN dose_entitlements me ON me.id = ${entitlementId}::uuid AND me.sale_item_id = d.sale_item_id
+         AND me.package_item_position IS NOT DISTINCT FROM d.position
        WHERE cardinality(d.blocks) = 0
        ORDER BY sort_key, d.id LIMIT 50`;
     return rows.map((r) => ({
@@ -297,6 +299,7 @@ export class DoseContextService {
       count: Math.max(r.dose_count, r.dose_index),
       day: isoDateOf(r.day),
       waiting: r.waiting,
+      sameItem: r.same_item,
     }));
   }
 }

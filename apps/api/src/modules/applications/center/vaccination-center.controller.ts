@@ -303,6 +303,7 @@ export class VaccinationCenterController {
     'application.entitlement_unavailable',
     'application.registry_required',
     'forecast.changed',
+    'forecast.other_unit',
     'forecast.rules_not_approved',
   )
   createForecast(

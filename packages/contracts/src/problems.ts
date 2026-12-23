@@ -391,6 +391,11 @@ export const PROBLEM_CODES = [
     message: 'Outra pessoa já mudou o retorno desta dose. Confira a data atual antes de gravar.',
   },
   {
+    code: 'forecast.other_unit',
+    status: 403,
+    message: 'Este retorno foi marcado por outra unidade. Só quem aplica vacinas nela pode trocar a data.',
+  },
+  {
     code: 'forecast.rules_not_approved',
     status: 422,
     message: 'As regras do calendário ainda não foram aprovadas pelo responsável técnico. Deixe para revisão.',

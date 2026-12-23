@@ -159,7 +159,8 @@ export class RectificationService {
             recordedBy: auth.user.id,
           });
         } else if (row.openVialId) {
-          await returnDoseToVial(tx, row.openVialId, now);
+          // Ela nunca saiu deste frasco: volta para ele mesmo que já tenha vencido, e o descarte conta as doses certas.
+          await returnDoseToVial(tx, row.openVialId, row.appliedAt);
         }
       }
       await tx.vaccineApplication.update({
@@ -192,6 +193,7 @@ export class RectificationService {
             productId: lot.productId,
             userId: auth.user.id,
             now,
+            at: appliedAt,
           })
         : row.openVialId;
       // O aviso "fora do lote que vence primeiro" era do lote antigo.
@@ -238,7 +240,13 @@ export class RectificationService {
         where: { id: row.entitlementId },
         data: { status: 'applied', applicationUnitId: unit.id },
       });
-      await postDoseRepasse(tx, { tenantId, applicationId: created.id, now, recordedBy: auth.user.id });
+      await postDoseRepasse(tx, {
+        tenantId,
+        applicationId: created.id,
+        rectifiesId: id,
+        now,
+        recordedBy: auth.user.id,
+      });
       await requeueRectified(tx, this.pii, {
         tenantId,
         unitId: unit.id,
