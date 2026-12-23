@@ -1,6 +1,8 @@
 import { cookies } from "next/headers";
 import { AppShell } from "@/components/shell/app-shell";
 import { catalogUnits } from "@/features/catalog/workspace/units";
+import { CompaniesUnitsProvider } from "@/features/companies/redesign/rollout";
+import { companiesRedesignUnits } from "@/features/companies/redesign/units";
 import { PackageProvider } from "@/features/packages/rollout";
 import { PatientRedesignProvider } from "@/features/patients/redesign/rollout";
 import { patientRedesignUnits } from "@/features/patients/redesign/units";
@@ -33,7 +35,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <DeskProvider units={enabled}>
         <PackageProvider units={packageUnits}>
           <PatientRedesignProvider units={patientRedesignUnits(session)}>
-            <OfficialRecordsProvider units={officialRecordUnits(session)}>{children}</OfficialRecordsProvider>
+            <OfficialRecordsProvider units={officialRecordUnits(session)}>
+              <CompaniesUnitsProvider units={companiesRedesignUnits(session)}>{children}</CompaniesUnitsProvider>
+            </OfficialRecordsProvider>
           </PatientRedesignProvider>
         </PackageProvider>
       </DeskProvider>

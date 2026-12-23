@@ -1,4 +1,6 @@
 import { CompaniesPage } from "@/features/companies/companies";
+import { CompaniesWorkspace } from "@/features/companies/redesign/companies";
+import { CompaniesSwitch } from "@/features/companies/redesign/frame";
 import { requireSession } from "@/lib/session/server";
 import { SessionSync } from "@/lib/session/session-provider";
 export const metadata = { title: "Empresas e contratos" };
@@ -7,7 +9,7 @@ export default async function Page() {
   return (
     <>
       <SessionSync session={session} />
-      <CompaniesPage />
+      <CompaniesSwitch next={<CompaniesWorkspace />} classic={<CompaniesPage />} />
     </>
   );
 }

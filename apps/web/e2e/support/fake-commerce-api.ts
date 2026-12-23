@@ -248,6 +248,8 @@ const ROUTES = [
   route("POST", "client-companies/search", 200, (a, _i, _q, b) => a.companies.companies(b)),
   route("POST", "client-companies", 201, (a, _i, _q, b) => a.companies.createCompany(b), IDEM),
   route("GET", "client-companies/:id", 200, (a, [id]) => a.companies.company(id!)),
+  route("GET", "client-companies/:id/history", 200, (a, [id]) => a.companies.companyHistory(id!)),
+  route("GET", "client-companies/:id/documents", 200, (a, [id]) => a.companies.companyDocuments(id!)),
   route("PATCH", "client-companies/:id", 200, (a, [id], _q, b) => a.companies.updateCompany(id!, b)),
   route(
     "POST",
@@ -265,7 +267,38 @@ const ROUTES = [
   ),
   route("GET", "company-contracts", 200, (a, _i, q) => a.companies.contracts(q)),
   route("POST", "company-contracts", 201, (a, _i, _q, b) => a.companies.createContract(b), IDEM),
+  // (ADR-0067) A tela nova de empresas e contratos.
+  route("POST", "company-contracts/search", 200, (a, _i, _q, b) => a.companies.searchContracts(b)),
+  route("GET", "company-contracts/summary", 200, (a, _i, q) => a.companies.summary(q.unitId)),
+  route("GET", "company-contracts/responsibles", 200, (a) => a.companies.responsibles()),
+  route("GET", "company-contracts/documents/:id/file", 200, (a, [id]) => a.companies.documentFile(id!)),
   route("GET", "company-contracts/:id", 200, (a, [id]) => a.companies.contract(id!)),
+  route("GET", "company-contracts/:id/history", 200, (a, [id]) => a.companies.contractHistory(id!)),
+  route("GET", "company-contracts/:id/documents", 200, (a, [id]) => a.companies.contractDocuments(id!)),
+  route("PUT", "company-contracts/:id/responsible", 200, (a, [id], _q, b) => a.companies.setResponsible(id!, b)),
+  route("POST", "company-contracts/:id/amendments/:id/approve", 200, (a, [id, amendment], _q, b) =>
+    a.companies.approveAmendment(id!, amendment!, b),
+  ),
+  route("POST", "company-contracts/:id/amendments/:id/reject", 200, (a, [id, amendment], _q, b) =>
+    a.companies.rejectAmendment(id!, amendment!, b),
+  ),
+  // O corpo do envio é o próprio PDF, com o nome no cabeçalho.
+  route("POST", "company-contract-imports/files", 200, (a, _i, q, b) => a.companies.uploadContract(b, q as never)),
+  route("GET", "company-contract-imports", 200, (a, _i, q) => a.companies.imports(q as never)),
+  route("GET", "company-contract-imports/:id", 200, (a, [id]) => a.companies.contractImport(id!)),
+  route("PATCH", "company-contract-imports/:id", 200, (a, [id], _q, b) => a.companies.updateImport(id!, b)),
+  route("POST", "company-contract-imports/:id/reread", 200, (a, [id], _q, b) => a.companies.rereadImport(id!, b)),
+  route("POST", "company-contract-imports/:id/documents/:id/remove", 200, (a, [id, doc], _q, b) =>
+    a.companies.removeImportDocument(id!, doc!, b),
+  ),
+  route("POST", "company-contract-imports/:id/discard", 200, (a, [id], _q, b) => a.companies.discardImport(id!, b)),
+  route(
+    "POST",
+    "company-contract-imports/:id/confirm",
+    200,
+    (a, [id], _q, b) => a.companies.confirmImport(id!, b),
+    IDEM,
+  ),
   route("PATCH", "company-contracts/:id", 200, (a, [id], _q, b) => a.companies.updateContract(id!, b)),
   route("PUT", "company-contracts/:id/withholding", 200, (a, [id], _q, b) =>
     a.companies.updateWithholding(id!, b as never),
@@ -294,6 +327,8 @@ const ROUTES = [
   route("POST", "sales", 201, (a, _i, _q, b) => a.sales.create(b), IDEM),
   route("GET", "sales/summary", 200, (a, _i, q) => a.sales.summary(q as never)),
   route("GET", "sales/alerts", 200, (a, _i, q) => a.sales.alerts(q as never)),
+  // (ADR-0067) Os convênios da unidade, antes da rota que leria "agreements" como o id de uma venda.
+  route("GET", "sales/agreements", 200, (a, _i, q) => a.sales.agreements(q as never)),
   route("GET", "sales/:id", 200, (a, [id]) => a.sales.get(id!)),
   route("PATCH", "sales/:id", 200, (a, [id], _q, b) => a.sales.update(id!, b)),
   route("POST", "sales/:id/confirm", 200, (a, [id], _q, b) => a.sales.confirm(id!, b), IDEM),

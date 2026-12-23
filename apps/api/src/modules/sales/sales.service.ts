@@ -8,11 +8,12 @@ import {
   type DoseEntitlementStatus,
   effectiveDiscountPercent,
   type EntitlementBeneficiaryRequestSchema,
-  isContractInForce,
   localDateTimeOf,
   moneyToCents,
   type Sale,
   type SaleCancelRequestSchema,
+  type SaleAgreementList,
+  type SaleAgreementRequest,
   type SaleContext,
   type SaleContextRequest,
   type SaleCreateRequestSchema,
@@ -55,6 +56,13 @@ import { attachSoldEntitlements, detachEntitlements } from '../appointments/rese
 import { applyCancellation, cancellationOf } from './sale-cancellation.js';
 import { checkImmediateStock, saleDay, saleStock } from './sale-availability.js';
 import { checkExistingRights, validateAppointmentSources } from './sale-appointments.js';
+import {
+  assertNoExtraDiscount,
+  type ContractPricing,
+  contractPricing,
+  type PriceSource,
+  unitAgreements,
+} from './sale-contract-prices.js';
 import { salesDeskEnabled } from './sales-desk-settings.js';
 import { discountLimitAt, priceSale, withinLimit } from './sale-pricing.js';
 import { reduceInvoice, issueInvoice } from './sale-invoice.js';
@@ -68,7 +76,6 @@ import {
   saleView,
 } from './sale-views.js';
 import { type DraftContract, SalePartiesService } from './sale-parties.service.js';
-import { unitToday } from '../cash/cash.service.js';
 import { currentPrices, priceKey } from './sales-config.service.js';
 import {
   type PackageRef,
@@ -185,38 +192,39 @@ export class SalesService {
   }
 
   /**
-   * Contrato da venda à empresa (2.4.9): da unidade da venda, ativo, na vigência (dia da unidade) e com a
-   * empresa ativa; os preços dele por item. Com `lock`, trava o contrato para leitura até o fim da
-   * transação (a confirmação; o encerramento e o cancelamento do contrato esperam, S12).
+   * O contrato que dá o preço (ADR-0067): o da venda à empresa (2.4.9) ou o convênio da venda à pessoa. Com `lock`,
+   * trava o contrato para leitura até o fim da transação (a confirmação; o encerramento e o cancelamento do contrato
+   * esperam, S12).
    */
-  private async contractFor(tx: TenantTransactionClient, contractId: string, unitId: string, lock: boolean) {
-    if (lock) await tx.$queryRaw`SELECT id FROM company_contracts WHERE id = ${contractId}::uuid FOR SHARE`;
-    const contract = await tx.companyContract.findUnique({
-      where: { id: contractId },
-      select: { id: true, companyId: true, unitId: true, status: true, startsOn: true, endsOn: true },
-    });
-    if (!contract || contract.unitId !== unitId) throw fieldError('contractId', 'Selecione um contrato desta unidade');
-    if (lock) await tx.$queryRaw`SELECT id FROM client_companies WHERE id = ${contract.companyId}::uuid FOR SHARE`;
-    const company = await tx.clientCompany.findUnique({ where: { id: contract.companyId }, select: { status: true } });
-    if (company?.status !== 'active') throw new ProblemException('company.inactive');
-    const today = (await unitToday(tx, unitId)).toISOString().slice(0, 10);
-    const inForce = isContractInForce(
-      {
-        status: contract.status as 'active',
-        startsOn: contract.startsOn.toISOString().slice(0, 10),
-        endsOn: contract.endsOn ? contract.endsOn.toISOString().slice(0, 10) : null,
-      },
-      today,
-    );
-    if (!inForce) throw new ProblemException('contract.inactive');
-    const rows = await tx.companyContractPrice.findMany({
-      where: { contractId },
-      select: { itemKind: true, vaccineId: true, serviceId: true, price: true },
-    });
-    const prices = new Map(
-      rows.map((r) => [priceKey(r.itemKind as 'vaccine' | 'service', (r.vaccineId ?? r.serviceId)!), m2(r.price)]),
-    );
-    return { contractId: contract.id, companyId: contract.companyId, prices };
+  private pricingOf(
+    tx: TenantTransactionClient,
+    sale: { customerKind: string; unitId: string; contractId?: string | null; agreementContractId?: string | null },
+    lock: boolean,
+  ): Promise<ContractPricing | null> {
+    const { unitId } = sale;
+    if (sale.customerKind === 'company')
+      return contractPricing(tx, { contractId: sale.contractId!, unitId, payer: 'company', path: 'contractId', lock });
+    const contractId = sale.agreementContractId;
+    return contractId
+      ? contractPricing(tx, { contractId, unitId, payer: 'beneficiary', path: 'agreement.contractId', lock })
+      : Promise.resolve(null);
+  }
+
+  /** Quem vende confirma que a pessoa tem direito ao convênio: fica gravado quem foi e quando. */
+  private agreementColumns(auth: RequestAuth, agreement: SaleAgreementRequest | null) {
+    return {
+      agreementContractId: agreement?.contractId ?? null,
+      agreementConfirmedAt: agreement ? this.clock.now() : null,
+      agreementConfirmedBy: agreement ? auth.user.id : null,
+    };
+  }
+
+  /** Os convênios que valem hoje na unidade, com os preços (quem vende). */
+  async agreements(auth: RequestAuth, unitId: string): Promise<SaleAgreementList> {
+    this.assertUnit(auth, unitId, 'sales.write');
+    return this.db.run(async (tx) => ({
+      items: await unitAgreements(tx, unitId, await currentPrices(tx, unitId, this.clock.now())),
+    }));
   }
 
   /** Regras do rascunho pelo tipo de cliente (contrato `saleDraftIssues`): pagador e beneficiários. */
@@ -497,17 +505,19 @@ export class SalesService {
   }
 
   /**
-   * Itens com o preço vigente (o cliente nunca manda preço) e os totais com o rateio. Na venda à empresa, o
-   * preço é o do contrato (`contractPrices`): item fora dele → `contract.item_not_covered`.
+   * Itens com o preço vigente (o cliente nunca manda preço) e os totais com o rateio. Na venda à empresa, o preço é o
+   * do contrato: item fora dele → `contract.item_not_covered`. No convênio da pessoa, o item da tabela sai pelo preço
+   * dela e o resto segue a tabela da clínica.
    */
   private async priceItems(
     tx: TenantTransactionClient,
     unitId: string,
     items: readonly SaleItemRequest[],
     saleDiscount: DiscountRequest | null,
-    contractPrices: ReadonlyMap<string, string> | null = null,
+    contract: ContractPricing | null = null,
   ) {
-    const prices = contractPrices ? null : await currentPrices(tx, unitId, this.clock.now());
+    assertNoExtraDiscount(contract, items, saleDiscount);
+    const prices = await currentPrices(tx, unitId, this.clock.now());
     const [vaccines, services] = await Promise.all([
       tx.vaccine.findMany({
         where: { id: { in: items.filter((i) => i.itemKind === 'vaccine').map((i) => i.itemId) } },
@@ -517,15 +527,17 @@ export class SalesService {
       }),
     ]);
     // M09 (ADR-0016): pacote ativo, termo publicado e preço avulso de cada vacina; a venda à empresa não tem pacote.
-    const packageRefs = prices ? await resolvePackages(tx, items, prices) : items.map(() => null);
+    const packageRefs = await resolvePackages(tx, items, prices);
+    const agreed = items.map((item) => contract?.price(item) ?? null);
     // O valor do cliente serve somente para detectar mudanças. O rateio usa o preço do servidor.
     if (items.some((item) => item.packageQuote)) {
       const unit = await tx.unit.findUniqueOrThrow({ where: { id: unitId }, select: { timezone: true } });
       const today = localDateTimeOf(this.clock.now(), unit.timezone).date;
       for (const [index, item] of items.entries()) {
         const quote = item.packageQuote;
-        if (!quote) continue;
-        const price = prices?.get(priceKey('package', item.itemId));
+        // Pelo convênio, o preço é o do contrato: a proposta do catálogo não se aplica.
+        if (!quote || agreed[index] !== null) continue;
+        const price = prices.get(priceKey('package', item.itemId));
         const ref = packageRefs[index];
         if (
           quote.unitId !== unitId ||
@@ -544,16 +556,14 @@ export class SalesService {
     const listPrices = items.map((item, i) => {
       if (item.itemKind !== 'package' && !active.has(item.itemId))
         throw fieldError(`items.${String(i)}.itemId`, 'Selecione uma vacina ou um serviço ativo');
-      if (contractPrices) {
-        const price = contractPrices.get(priceKey(item.itemKind, item.itemId));
-        if (!price) {
-          throw new ProblemException('contract.item_not_covered', {
-            errors: [{ path: `items.${String(i)}.itemId`, message: 'Este item não está no contrato da empresa' }],
-          });
-        }
-        return moneyToCents(price);
+      const own = agreed[i];
+      if (own) return moneyToCents(own);
+      if (contract?.payer === 'company') {
+        throw new ProblemException('contract.item_not_covered', {
+          errors: [{ path: `items.${String(i)}.itemId`, message: 'Este item não está no contrato da empresa' }],
+        });
       }
-      const price = prices!.get(priceKey(item.itemKind, item.itemId));
+      const price = prices.get(priceKey(item.itemKind, item.itemId));
       if (!price) {
         throw new ProblemException('sale.price_not_found', {
           errors: [{ path: `items.${String(i)}.itemId`, message: 'Sem preço vigente nesta unidade' }],
@@ -569,7 +579,16 @@ export class SalesService {
       })),
       saleDiscount,
     );
-    return { listPrices, totals, packageRefs };
+    const sources = items.map((item, i): PriceSource | null =>
+      contract && agreed[i] !== null
+        ? {
+            contractId: contract.contractId,
+            tableSequence: contract.tableSequence,
+            regularPrice: prices.get(priceKey(item.itemKind, item.itemId))?.price ?? null,
+          }
+        : null,
+    );
+    return { listPrices, totals, packageRefs, sources };
   }
 
   private async writeItems(
@@ -582,10 +601,13 @@ export class SalesService {
     firstPosition = 1,
     packageRefs: readonly (PackageRef | null)[] = [],
     contracts: readonly DraftContract[] = [],
+    sources: readonly (PriceSource | null)[] = [],
   ): Promise<string[]> {
     const ids: string[] = [];
     for (const [i, item] of items.entries()) {
       const line = totals.lines[i]!;
+      const source = sources[i] ?? null;
+      const quote = source ? undefined : item.packageQuote;
       const row = await tx.saleItem.create({
         data: {
           tenantId,
@@ -597,13 +619,16 @@ export class SalesService {
           packageId: item.itemKind === 'package' ? item.itemId : null,
           packageVersionId: packageRefs[i]?.versionId ?? null,
           packageTermId: packageRefs[i]?.termId ?? null,
-          packageOfferFrom: item.packageQuote ? new Date(item.packageQuote.validFrom) : null,
-          packageOfferUntil: item.packageQuote?.expires ? new Date(item.packageQuote.expires) : null,
+          packageOfferFrom: quote ? new Date(quote.validFrom) : null,
+          packageOfferUntil: quote?.expires ? new Date(quote.expires) : null,
           beneficiaryPersonId: item.beneficiaryPersonId,
           sourceAppointmentItemId: item.sourceAppointmentItemId ?? null,
           quantity: item.quantity,
           intent: item.intent,
           listPrice: centsToMoney(listPrices[i]!),
+          priceContractId: source?.contractId ?? null,
+          priceTableSequence: source?.tableSequence ?? null,
+          regularPrice: source?.regularPrice ?? null,
           itemDiscountKind: item.discount?.kind ?? null,
           itemDiscountValue: item.discount?.value ?? null,
           discountAmount: centsToMoney(line.discount),
@@ -654,16 +679,17 @@ export class SalesService {
     this.assertDeskUnit(auth, input.unitId);
     this.assertCompanyAccess(auth, input.customerKind, input.unitId);
     return this.db.run(async (tx) => {
-      const contract =
-        input.customerKind === 'company' ? await this.contractFor(tx, input.contractId!, input.unitId, false) : null;
+      const agreement = input.agreement ?? null;
+      const contract = await this.pricingOf(tx, { ...input, agreementContractId: agreement?.contractId }, false);
+      const invoiced = contract?.payer === 'company' ? contract : null;
       await this.assertPeople(tx, input.payerPersonId, input.items, false);
       await this.validateDraftSources(tx, auth, input.unitId, input.items);
-      const { listPrices, totals, packageRefs } = await this.priceItems(
+      const { listPrices, totals, packageRefs, sources } = await this.priceItems(
         tx,
         input.unitId,
         input.items,
         input.saleDiscount,
-        contract?.prices ?? null,
+        contract,
       );
       const unit = await tx.unit.findUniqueOrThrow({ where: { id: input.unitId }, select: { legalEntityId: true } });
       const sale = await tx.sale.create({
@@ -672,10 +698,11 @@ export class SalesService {
           unitId: input.unitId,
           legalEntityId: unit.legalEntityId,
           customerKind: input.customerKind,
-          billing: contract ? 'invoice' : 'counter',
+          billing: invoiced ? 'invoice' : 'counter',
           payerPersonId: input.payerPersonId,
-          companyId: contract?.companyId ?? null,
-          contractId: contract?.contractId ?? null,
+          companyId: invoiced?.companyId ?? null,
+          contractId: invoiced?.contractId ?? null,
+          ...this.agreementColumns(auth, agreement),
           grossTotal: centsToMoney(totals.gross),
           discountTotal: centsToMoney(totals.discount),
           total: centsToMoney(totals.total),
@@ -698,6 +725,7 @@ export class SalesService {
         1,
         packageRefs,
         contracts,
+        sources,
       );
       await this.parties.auditDraft(
         tx,
@@ -743,8 +771,21 @@ export class SalesService {
       if (sale.status !== 'draft') throw new ProblemException('sale.invalid_transition');
       assertVersion(sale, input.version);
       this.assertDraftRules(sale.customerKind as SaleCustomerKind, input);
-      const contract =
-        sale.customerKind === 'company' ? await this.contractFor(tx, sale.contractId!, sale.unitId, false) : null;
+      if (input.agreement && sale.customerKind !== 'person')
+        throw fieldError('agreement', 'O convênio é só da venda à pessoa');
+      // Sem o campo, o rascunho continua com o convênio que tem; nulo tira.
+      const agreementContractId =
+        input.agreement === undefined ? sale.agreementContractId : input.agreement?.contractId;
+      const contract = await this.pricingOf(tx, { ...sale, agreementContractId }, false);
+      // O direito ao convênio foi conferido para quem estava na venda: gente nova pede outra confirmação.
+      const known = new Set([sale.payerPersonId, ...sale.items.map((i) => i.beneficiaryPersonId)]);
+      const newcomer = [input.payerPersonId, ...input.items.map((i) => i.beneficiaryPersonId)].some(
+        (person) => person && !known.has(person),
+      );
+      if (agreementContractId && input.agreement === undefined && newcomer)
+        throw fieldError('agreement', 'A pessoa mudou. Confirme de novo quem tem direito ao convênio');
+      // Quem só mexe no resto da venda não passa a constar como quem conferiu.
+      const sameAgreement = input.agreement?.contractId === sale.agreementContractId && !newcomer;
       await this.assertPeople(tx, input.payerPersonId, input.items, false);
       await this.validateDraftSources(tx, auth, sale.unitId, input.items, sale.items);
       // Uma nova proposta pode renovar uma já vencida apenas até hoje e com os preços, versão e termo vigentes.
@@ -773,12 +814,12 @@ export class SalesService {
             });
         }
       }
-      const { listPrices, totals, packageRefs } = await this.priceItems(
+      const { listPrices, totals, packageRefs, sources } = await this.priceItems(
         tx,
         sale.unitId,
         input.items,
         input.saleDiscount,
-        contract?.prices ?? null,
+        contract,
       );
       const contracts = await this.contractsFor(tx, auth, sale.unitId, input, sale.items);
       await tx.saleItem.deleteMany({ where: { saleId: sale.id } });
@@ -792,6 +833,7 @@ export class SalesService {
         1,
         packageRefs,
         contracts,
+        sources,
       );
       await this.parties.auditDraft(
         tx,
@@ -804,6 +846,7 @@ export class SalesService {
         where: { id: sale.id },
         data: {
           payerPersonId: input.payerPersonId,
+          ...(input.agreement === undefined || sameAgreement ? {} : this.agreementColumns(auth, input.agreement)),
           grossTotal: centsToMoney(totals.gross),
           discountTotal: centsToMoney(totals.discount),
           total: centsToMoney(totals.total),
@@ -1012,26 +1055,21 @@ export class SalesService {
           detail: 'A proposta venceu. Confira a oferta no catálogo antes de confirmar.',
         });
     }
-    let changed: SaleRow['items'];
-    if (sale.customerKind === 'company') {
-      // Venda à empresa: o contrato ainda vale (travado até o fim da transação) e o preço é o dele.
-      const contract = await this.contractFor(tx, sale.contractId!, sale.unitId, true);
-      changed = sale.items.filter(
-        (i) =>
-          contract.prices.get(priceKey(i.itemKind as 'vaccine' | 'service', (i.vaccineId ?? i.serviceId)!)) !==
-          m2(i.listPrice),
+    // O contrato (da empresa ou do convênio) ainda vale, travado até o fim da transação, e o preço é o mesmo.
+    const contract = await this.pricingOf(tx, sale, true);
+    const prices = await currentPrices(tx, sale.unitId, this.clock.now());
+    const changed = sale.items.filter((i) => {
+      const item = { itemKind: i.itemKind as SaleItemKind, itemId: (i.vaccineId ?? i.serviceId ?? i.packageId)! };
+      const agreed = contract?.price(item) ?? null;
+      if (agreed !== null || contract?.payer === 'company') return agreed !== m2(i.listPrice);
+      const current = prices.get(priceKey(item.itemKind, item.itemId));
+      return (
+        !!i.priceContractId ||
+        !current ||
+        current.price !== m2(i.listPrice) ||
+        (!!i.packageOfferFrom && i.packageOfferFrom.getTime() !== current.validFrom.getTime())
       );
-    } else {
-      const prices = await currentPrices(tx, sale.unitId, this.clock.now());
-      changed = sale.items.filter((i) => {
-        const current = prices.get(priceKey(i.itemKind as SaleItemKind, (i.vaccineId ?? i.serviceId ?? i.packageId)!));
-        return (
-          !current ||
-          current.price !== m2(i.listPrice) ||
-          (!!i.packageOfferFrom && i.packageOfferFrom.getTime() !== current.validFrom.getTime())
-        );
-      });
-    }
+    });
     if (changed.length) {
       throw new ProblemException('sale.price_changed', {
         detail: `${String(changed.length)} item(ns) com preço diferente do rascunho.`,
@@ -1251,7 +1289,12 @@ export class SalesService {
         }
       });
       await this.assertPeople(tx, sale.payerPersonId, input.add, false);
-      const { listPrices, totals } = await this.priceItems(tx, sale.unitId, input.add, null);
+      // A venda pelo convênio troca pelo preço dele, se ele ainda vale; senão, pela tabela da clínica.
+      const contract = await this.pricingOf(tx, sale, true).catch((error: unknown) => {
+        if (error instanceof ProblemException) return null;
+        throw error;
+      });
+      const { listPrices, totals, sources } = await this.priceItems(tx, sale.unitId, input.add, null, contract);
       const courtesy = totals.gross > 0n && totals.total === 0n;
       const limit = await discountLimitAt(tx, auth, sale.unitId);
       if (courtesy || !withinLimit(totals.discount, totals.gross, limit)) {
@@ -1273,7 +1316,7 @@ export class SalesService {
       const now = this.clock.now();
       // O total só é regravado no fim, já com a troca inteira (o novo total cobre o pago).
       const first = Math.max(0, ...sale.items.map((i) => i.position)) + 1;
-      await this.writeItems(tx, sale.tenantId, sale.id, input.add, listPrices, totals, first);
+      await this.writeItems(tx, sale.tenantId, sale.id, input.add, listPrices, totals, first, [], [], sources);
       const added = await tx.saleItem.findMany({
         where: { saleId: sale.id, position: { gte: first } },
         orderBy: { position: 'asc' },

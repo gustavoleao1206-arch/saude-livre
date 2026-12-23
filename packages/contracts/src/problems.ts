@@ -1618,6 +1618,55 @@ export const PROBLEM_CODES = [
     status: 422,
     message: 'Este item não está no contrato.',
   },
+  // (0.89.0, ADR-0067) condições, aditivos e importação do contrato em PDF
+  {
+    code: 'contract.agreement_discount',
+    status: 422,
+    message: 'O preço do convênio já é o combinado e não aceita outro desconto.',
+  },
+  {
+    code: 'contract.payer_mismatch',
+    status: 422,
+    message: 'Este contrato é pago de outro jeito. No convênio, quem paga é o beneficiário; no empresarial, a empresa.',
+    field: 'contractId',
+  },
+  {
+    code: 'contract.self_approval',
+    status: 403,
+    message: 'Quem lançou o aditivo não pode aprovar. Peça a outra pessoa.',
+  },
+  {
+    code: 'contract.amendment_pending',
+    status: 409,
+    message: 'Este contrato já tem um aditivo aguardando aprovação. Aprove ou recuse antes de lançar outro.',
+  },
+  {
+    code: 'contract_import.file_invalid',
+    status: 422,
+    message: 'Não foi possível abrir o arquivo. Envie o contrato em PDF, até 15 MB.',
+    field: 'file',
+  },
+  {
+    code: 'contract_import.too_many_files',
+    status: 422,
+    message: 'Esta importação já tem o máximo de 8 arquivos.',
+    field: 'file',
+  },
+  {
+    code: 'contract_import.still_reading',
+    status: 409,
+    message: 'A leitura ainda não terminou. Aguarde alguns instantes.',
+  },
+  {
+    code: 'contract_import.incomplete',
+    status: 422,
+    message: 'Faltam informações para confirmar o cadastro. Confira os campos destacados.',
+  },
+  {
+    code: 'contract_import.closed',
+    status: 409,
+    message: 'Esta importação já foi concluída ou descartada.',
+  },
   {
     code: 'finance.settlement_exceeds_open',
     status: 422,

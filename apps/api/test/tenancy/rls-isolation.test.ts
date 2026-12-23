@@ -195,6 +195,13 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'finance_titles',
       // Etapa 4b: a lista de preços do rascunho é substituída (sem UPDATE).
       'company_contract_prices',
+      // ADR-0067: as unidades e os preços se trocam no rascunho; o aditivo, a tabela e o documento mudam só as colunas
+      // da situação (privilégio por coluna).
+      'company_contract_units',
+      'company_contract_amendments',
+      'company_contract_documents',
+      'company_contract_price_tables',
+      'company_contract_price_items',
       // Etapa 4b: a baixa é só de inclusão (a linha só ganha as colunas do estorno).
       'finance_settlement_batches',
       'finance_settlements',
@@ -356,6 +363,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         (t) =>
           t !== 'sale_items' &&
           t !== 'company_contract_prices' &&
+          t !== 'company_contract_units' &&
+          t !== 'company_contract_price_tables' &&
+          t !== 'company_contract_price_items' &&
           // ADR-0045 etapa 2: o vínculo do código do fornecedor se desfaz (DELETE auditado).
           t !== 'stock_supplier_codes' &&
           // ADR-0045 etapa 3: registrar a proposta de novo troca os preços dela.
@@ -381,6 +391,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'accounting_document_waivers',
       'client_companies',
       'company_contracts',
+      'company_contract_terms',
+      'company_contract_imports',
       'sale_services',
       // M09 (ADR-0016): o pacote se desativa.
       'vaccine_packages',
@@ -576,8 +588,16 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         finance_titles: 4,
         finance_title_attachments: 1,
         client_companies: 1,
-        company_contracts: 1,
+        // o rascunho da base e o ativo, com aditivo (ADR-0067)
+        company_contracts: 2,
         company_contract_prices: 1,
+        company_contract_units: 1,
+        company_contract_terms: 1,
+        company_contract_imports: 1,
+        company_contract_amendments: 1,
+        company_contract_documents: 1,
+        company_contract_price_tables: 2,
+        company_contract_price_items: 1,
         finance_settlement_batches: 1,
         finance_settlements: 1,
         professional_registries: 1,
@@ -1577,6 +1597,50 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
          VALUES ($1::uuid, $2::uuid, 'service', $3::uuid, 1)`,
         t.tenantId,
         t.contractId,
+        t.saleServiceId,
+      ],
+      // ADR-0067
+      company_contract_units: (t) => [
+        `INSERT INTO company_contract_units (tenant_id, contract_id, unit_id) VALUES ($1::uuid, $2::uuid, $3::uuid)`,
+        t.tenantId,
+        t.contractId,
+        t.unitId,
+      ],
+      company_contract_terms: (t) => [
+        `INSERT INTO company_contract_terms (tenant_id, contract_id, payer) VALUES ($1::uuid, $2::uuid, 'beneficiary')`,
+        t.tenantId,
+        t.contractId,
+      ],
+      company_contract_imports: (t) => [
+        `INSERT INTO company_contract_imports (tenant_id, created_by) VALUES ($1::uuid, $2::uuid)`,
+        t.tenantId,
+        t.userId,
+      ],
+      company_contract_amendments: (t) => [
+        `INSERT INTO company_contract_amendments (tenant_id, contract_id, sequence, effective_on, changes, created_by)
+         VALUES ($1::uuid, $2::uuid, 2, current_date, '{}', $3::uuid)`,
+        t.tenantId,
+        t.amendedContractId,
+        t.userId,
+      ],
+      company_contract_documents: (t) => [
+        `INSERT INTO company_contract_documents (tenant_id, import_id, file_name, size_bytes, sha256, data, created_by)
+         VALUES ($1::uuid, $2::uuid, 'controle.pdf', 1, repeat('c', 64), '\\x01', $3::uuid)`,
+        t.tenantId,
+        t.contractImportId,
+        t.userId,
+      ],
+      company_contract_price_tables: (t) => [
+        `INSERT INTO company_contract_price_tables (tenant_id, contract_id, sequence, valid_from)
+         VALUES ($1::uuid, $2::uuid, 9, current_date)`,
+        t.tenantId,
+        t.contractId,
+      ],
+      company_contract_price_items: (t) => [
+        `INSERT INTO company_contract_price_items (tenant_id, table_id, position, item_kind, service_id, price)
+         VALUES ($1::uuid, $2::uuid, 1, 'service', $3::uuid, 1)`,
+        t.tenantId,
+        t.draftPriceTableId,
         t.saleServiceId,
       ],
       // M08 (ADR-0013)

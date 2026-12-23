@@ -324,6 +324,18 @@ jobs:
           OFFICIAL_RECORDS_REDESIGN_UNITS: '*'
         run: bash scripts/e2e-fullstack.sh --project=fullstack-datasus --workers=1 --retries=0 --reporter=list
 
+      # Empresas e contratos novo, com a importação do PDF e o convênio na venda (ADR-0067), entra desligado.
+      - name: Empresas e contratos no Chrome e no Firefox
+        env:
+          COMPANIES_REDESIGN_UNITS: '*'
+        run: pnpm --filter @sl/web test:e2e empresas.spec.ts --project=chromium --project=firefox --workers=1 --retries=0 --reporter=list
+
+      - name: Do contrato em PDF à venda, com API e PostgreSQL de teste
+        env:
+          COMPANIES_REDESIGN_UNITS: '*'
+          SALES_PDV_UNITS: '*'
+        run: bash scripts/e2e-fullstack.sh --project=fullstack-companies --workers=1 --retries=0 --reporter=list
+
   segredos:
     name: Varredura de segredos (gitleaks)
     runs-on: ubuntu-24.04

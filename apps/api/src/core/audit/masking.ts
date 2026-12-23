@@ -78,6 +78,25 @@ const CONTRACT_FIELDS = [
   'prices.itemKind',
   'prices.itemId',
   'prices.price',
+  // ADR-0067: o que não é texto livre nem nome de quem assina.
+  'unitIds',
+  'externalNumber',
+  'kind',
+  'signedOn',
+  'indefinite',
+  'payer',
+  'receivingUnitId',
+  'paymentMethod',
+  'paymentTermEvent',
+  'adjustmentIndex',
+  'adjustmentMonths',
+  'nextAdjustmentOn',
+  'renewal',
+  'renewalNoticeDays',
+  'renewalNeedsPriceTable',
+  'terminationNoticeDays',
+  'responsibleUserId',
+  'priceItems',
 ];
 
 export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly string[]>>> = {
@@ -877,6 +896,18 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'company_contract.activated': [],
   'company_contract.ended': ['reason'],
   'company_contract.cancelled': ['reason'],
+  // ADR-0067: do PDF, só o tipo, o tamanho e o resultado; nunca o nome do arquivo, o texto nem os trechos.
+  'company_contract.responsible_changed': ['before', 'after'],
+  'company_contract.document_viewed': ['documentId', 'kind'],
+  'contract_amendment.created': ['sequence', 'effectiveOn', 'fields', 'added', 'changed', 'removed', 'kept'],
+  'contract_amendment.approved': ['sequence', 'effectiveOn'],
+  'contract_amendment.rejected': ['sequence', 'reason'],
+  'contract_import.file_added': ['documentId', 'kind', 'sizeBytes'],
+  'contract_import.file_replaced': ['documentId', 'replaces', 'kind', 'sizeBytes'],
+  'contract_import.read': ['documentId', 'status', 'problem', 'pages', 'pagesFromImage'],
+  'contract_import.updated': ['fields', 'prices'],
+  'contract_import.confirmed': ['contractId', 'company', 'documents', 'prices'],
+  'contract_import.discarded': [],
   // Títulos (parte 3): valores, ids e motivo; a descrição e a contraparte em texto ficam de fora.
   'finance.title_created': [
     'direction',

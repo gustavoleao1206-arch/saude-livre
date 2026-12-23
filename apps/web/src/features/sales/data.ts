@@ -39,6 +39,8 @@ export interface SalesData {
   // --- Preços (2.4.2, decisão 1) ---
   /** `GET /sale-prices/current?unitId=`: o preço da unidade, se houver; senão, o da rede. */
   currentPrices(query: C.SaleCurrentPriceQuery): Promise<C.SaleCurrentPriceList>;
+  /** (0.89.0, ADR-0067) `GET /sales/agreements?unitId=`: os convênios que valem hoje na unidade, com os preços deles. */
+  agreements(query: C.SaleAgreementQuery): Promise<C.SaleAgreementList>;
   /**
    * (0.83.0, ADR-0062) `GET /sale-prices/table?unitId=`: a tabela da tela de preços, com o vigente (a mesma regra da
    * venda), a próxima troca agendada e os nomes que a busca procura.
@@ -181,6 +183,13 @@ export function createSalesData(session: C.SessionContext): SalesData {
         C.SaleCurrentPriceListSchema,
         await browserApi.GET("/api/v1/sale-prices/current", {
           params: { query: queryOf(C.SaleCurrentPriceQuerySchema, query), header },
+        }),
+      ),
+    agreements: async (query) =>
+      parseData(
+        C.SaleAgreementListSchema,
+        await browserApi.GET("/api/v1/sales/agreements", {
+          params: { query: queryOf(C.SaleAgreementQuerySchema, query), header },
         }),
       ),
     priceTable: async (query) =>

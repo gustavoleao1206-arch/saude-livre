@@ -44,6 +44,8 @@ export * from './sales.js';
 export * from './sale-price-table.js';
 export * from './cash.js';
 export * from './companies.js';
+export * from './company-terms.js';
+export * from './company-imports.js';
 export * from './finance-titles.js';
 // (0.85.0, ADR-0064) O documento da conta a pagar: a conta que já existe, o vínculo do boleto e o arquivo guardado.
 export * from './finance-title-documents.js';

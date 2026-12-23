@@ -2287,49 +2287,53 @@ model SaleDiscountLimit {
 /// Venda (2.4.5): rascunho → [aguardando aprovação] → confirmada → cancelada; rascunho → descartada.
 /// Totais de pagamento calculados por gatilho a partir de pagamentos e devoluções (ADR-0011 §4).
 model Sale {
-  tenantId           String    @map("tenant_id") @db.Uuid
-  id                 String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  unitId             String    @map("unit_id") @db.Uuid
-  legalEntityId      String    @map("legal_entity_id") @db.Uuid
+  tenantId             String    @map("tenant_id") @db.Uuid
+  id                   String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId               String    @map("unit_id") @db.Uuid
+  legalEntityId        String    @map("legal_entity_id") @db.Uuid
   /// Número por unidade, dado na confirmação.
-  number             Int?
+  number               Int?
   /// person | company
-  customerKind       String    @default("person") @map("customer_kind")
-  payerPersonId      String?   @map("payer_person_id") @db.Uuid
-  companyId          String?   @map("company_id") @db.Uuid
-  contractId         String?   @map("contract_id") @db.Uuid
+  customerKind         String    @default("person") @map("customer_kind")
+  payerPersonId        String?   @map("payer_person_id") @db.Uuid
+  companyId            String?   @map("company_id") @db.Uuid
+  contractId           String?   @map("contract_id") @db.Uuid
+  /// ADR-0067: o convênio da venda à pessoa e quem confirmou que ela tem direito.
+  agreementContractId  String?   @map("agreement_contract_id") @db.Uuid
+  agreementConfirmedAt DateTime? @map("agreement_confirmed_at") @db.Timestamptz(6)
+  agreementConfirmedBy String?   @map("agreement_confirmed_by") @db.Uuid
   /// counter | invoice
-  billing            String    @default("counter")
+  billing              String    @default("counter")
   /// draft | awaiting_approval | confirmed | discarded | cancelled
-  status             String    @default("draft")
+  status               String    @default("draft")
   /// unpaid | partial | paid | partially_refunded | refunded
-  paymentStatus      String    @default("unpaid") @map("payment_status")
+  paymentStatus        String    @default("unpaid") @map("payment_status")
   /// payment | application: gravado quando a venda é quitada (ADR-0055 §4)
-  packageNoteTiming  String?   @map("package_note_timing")
-  grossTotal         Decimal   @default(0) @map("gross_total") @db.Decimal(14, 2)
-  discountTotal      Decimal   @default(0) @map("discount_total") @db.Decimal(14, 2)
-  total              Decimal   @default(0) @db.Decimal(14, 2)
-  paidTotal          Decimal   @default(0) @map("paid_total") @db.Decimal(14, 2)
-  refundedTotal      Decimal   @default(0) @map("refunded_total") @db.Decimal(14, 2)
-  refundPendingTotal Decimal   @default(0) @map("refund_pending_total") @db.Decimal(14, 2)
+  packageNoteTiming    String?   @map("package_note_timing")
+  grossTotal           Decimal   @default(0) @map("gross_total") @db.Decimal(14, 2)
+  discountTotal        Decimal   @default(0) @map("discount_total") @db.Decimal(14, 2)
+  total                Decimal   @default(0) @db.Decimal(14, 2)
+  paidTotal            Decimal   @default(0) @map("paid_total") @db.Decimal(14, 2)
+  refundedTotal        Decimal   @default(0) @map("refunded_total") @db.Decimal(14, 2)
+  refundPendingTotal   Decimal   @default(0) @map("refund_pending_total") @db.Decimal(14, 2)
   /// percent | amount (desconto da venda, rateado nos itens)
-  saleDiscountKind   String?   @map("sale_discount_kind")
-  saleDiscountValue  Decimal?  @map("sale_discount_value") @db.Decimal(14, 2)
+  saleDiscountKind     String?   @map("sale_discount_kind")
+  saleDiscountValue    Decimal?  @map("sale_discount_value") @db.Decimal(14, 2)
   /// Quem criou, editou ou pediu a aprovação: nenhum deles aprova (2.4.3; CHECK no pedido).
-  authorIds          String[]  @default([]) @map("author_ids") @db.Uuid
-  notes              String?
-  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  createdBy          String    @map("created_by") @db.Uuid
-  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  updatedBy          String?   @map("updated_by") @db.Uuid
-  confirmedAt        DateTime? @map("confirmed_at") @db.Timestamptz(6)
-  confirmedBy        String?   @map("confirmed_by") @db.Uuid
-  discardedAt        DateTime? @map("discarded_at") @db.Timestamptz(6)
-  discardedBy        String?   @map("discarded_by") @db.Uuid
-  cancelledAt        DateTime? @map("cancelled_at") @db.Timestamptz(6)
-  cancelledBy        String?   @map("cancelled_by") @db.Uuid
-  cancelReason       String?   @map("cancel_reason")
-  version            Int       @default(1)
+  authorIds            String[]  @default([]) @map("author_ids") @db.Uuid
+  notes                String?
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy            String    @map("created_by") @db.Uuid
+  updatedAt            DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy            String?   @map("updated_by") @db.Uuid
+  confirmedAt          DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  confirmedBy          String?   @map("confirmed_by") @db.Uuid
+  discardedAt          DateTime? @map("discarded_at") @db.Timestamptz(6)
+  discardedBy          String?   @map("discarded_by") @db.Uuid
+  cancelledAt          DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  cancelledBy          String?   @map("cancelled_by") @db.Uuid
+  cancelReason         String?   @map("cancel_reason")
+  version              Int       @default(1)
 
   items        SaleItem[]
   payments     SalePayment[]
@@ -2376,6 +2380,10 @@ model SaleItem {
   discountAmount          Decimal   @default(0) @map("discount_amount") @db.Decimal(14, 2)
   /// Total vigente do item (cai com as doses canceladas).
   total                   Decimal   @db.Decimal(14, 2)
+  /// ADR-0067: o contrato e a tabela de onde veio o preço, e o preço da unidade no mesmo dia.
+  priceContractId         String?   @map("price_contract_id") @db.Uuid
+  priceTableSequence      Int?      @map("price_table_sequence")
+  regularPrice            Decimal?  @map("regular_price") @db.Decimal(14, 2)
   createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
   sale                  Sale              @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
@@ -3167,6 +3175,204 @@ model CompanyContractPrice {
   @@unique([tenantId, id])
   // Único por item: índice com NULLS NOT DISTINCT na migração.
   @@map("company_contract_prices")
+}
+
+// ADR-0067: condições, unidades, importação, aditivos e tabelas por vigência. FKs, CHECKs, gatilhos e RLS na migração
+// 20261223090000_m05_contratos_importacao_e_aditivos.
+
+/// Unidade atendida pelo contrato, além da responsável.
+model CompanyContractUnit {
+  tenantId   String   @map("tenant_id") @db.Uuid
+  id         String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  contractId String   @map("contract_id") @db.Uuid
+  unitId     String   @map("unit_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy  String?  @map("created_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, contractId, unitId], map: "company_contract_units_once")
+  @@index([tenantId, unitId], map: "company_contract_units_unit_idx")
+  @@map("company_contract_units")
+}
+
+/// Condições do contrato (0 ou 1 linha). Sem linha, valem os padrões.
+model CompanyContractTerms {
+  tenantId               String    @map("tenant_id") @db.Uuid
+  id                     String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  contractId             String    @map("contract_id") @db.Uuid
+  externalNumber         String?   @map("external_number")
+  /// corporate | agreement | other
+  kind                   String    @default("corporate")
+  object                 String?
+  signedOn               DateTime? @map("signed_on") @db.Date
+  indefinite             Boolean   @default(false)
+  representativeName     String?   @map("representative_name")
+  representativeRole     String?   @map("representative_role")
+  parties                Json      @default("[]")
+  /// company | beneficiary
+  payer                  String    @default("company")
+  receivingUnitId        String?   @map("receiving_unit_id") @db.Uuid
+  paymentMethod          String?   @map("payment_method")
+  paymentTermEvent       String?   @map("payment_term_event")
+  discountNotes          String?   @map("discount_notes")
+  adjustmentIndex        String?   @map("adjustment_index")
+  adjustmentMonths       Int?      @map("adjustment_months")
+  nextAdjustmentOn       DateTime? @map("next_adjustment_on") @db.Date
+  /// none | automatic | amendment
+  renewal                String?
+  renewalNoticeDays      Int?      @map("renewal_notice_days")
+  renewalNeedsPriceTable Boolean   @default(false) @map("renewal_needs_price_table")
+  terminationNoticeDays  Int?      @map("termination_notice_days")
+  terminationNotes       String?   @map("termination_notes")
+  beneficiaries          String?
+  eligibility            String?
+  responsibleUserId      String?   @map("responsible_user_id") @db.Uuid
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy              String?   @map("created_by") @db.Uuid
+  updatedAt              DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy              String?   @map("updated_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, contractId], map: "company_contract_terms_contract_key")
+  @@map("company_contract_terms")
+}
+
+/// Importação do contrato ou do aditivo em PDF: reading → review → confirmed | discarded.
+model CompanyContractImport {
+  tenantId      String    @map("tenant_id") @db.Uuid
+  id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// contract | amendment
+  kind          String    @default("contract")
+  status        String    @default("reading")
+  companyId     String?   @map("company_id") @db.Uuid
+  contractId    String?   @map("contract_id") @db.Uuid
+  linkConfirmed Boolean   @default(false) @map("link_confirmed")
+  corrections   Json      @default("{}")
+  version       Int       @default(1)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy     String    @map("created_by") @db.Uuid
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy     String?   @map("updated_by") @db.Uuid
+  confirmedAt   DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  confirmedBy   String?   @map("confirmed_by") @db.Uuid
+  discardedAt   DateTime? @map("discarded_at") @db.Timestamptz(6)
+  discardedBy   String?   @map("discarded_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status, createdAt(sort: Desc)], map: "company_contract_imports_status_idx")
+  @@index([tenantId, contractId], map: "company_contract_imports_contract_idx")
+  @@map("company_contract_imports")
+}
+
+/// Aditivo: pending → approved | rejected. Quem lança não aprova (CHECK); um aguardando por contrato (índice parcial).
+model CompanyContractAmendment {
+  tenantId       String    @map("tenant_id") @db.Uuid
+  id             String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  contractId     String    @map("contract_id") @db.Uuid
+  sequence       Int
+  externalNumber String?   @map("external_number")
+  signedOn       DateTime? @map("signed_on") @db.Date
+  effectiveOn    DateTime  @map("effective_on") @db.Date
+  status         String    @default("pending")
+  changes        Json
+  importId       String?   @map("import_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy      String    @map("created_by") @db.Uuid
+  approvedAt     DateTime? @map("approved_at") @db.Timestamptz(6)
+  approvedBy     String?   @map("approved_by") @db.Uuid
+  rejectedAt     DateTime? @map("rejected_at") @db.Timestamptz(6)
+  rejectedBy     String?   @map("rejected_by") @db.Uuid
+  rejectReason   String?   @map("reject_reason")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, contractId, sequence], map: "company_contract_amendments_sequence_key")
+  @@map("company_contract_amendments")
+}
+
+/// PDF original do contrato e dos anexos, com o que a leitura achou. O conteúdo nunca é regravado (sem privilégio).
+model CompanyContractDocument {
+  tenantId       String    @map("tenant_id") @db.Uuid
+  id             String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  importId       String    @map("import_id") @db.Uuid
+  contractId     String?   @map("contract_id") @db.Uuid
+  amendmentId    String?   @map("amendment_id") @db.Uuid
+  /// contract | price_table | amendment | other
+  kind           String    @default("contract")
+  main           Boolean   @default(false)
+  fileName       String    @map("file_name")
+  sizeBytes      Int       @map("size_bytes")
+  sha256         String    @db.Char(64)
+  data           Bytes
+  /// queued | reading | read | failed
+  status         String    @default("queued")
+  pages          Int       @default(0)
+  pagesRead      Int       @default(0) @map("pages_read")
+  pagesFromImage Int       @default(0) @map("pages_from_image")
+  problem        String?
+  reading        Json?
+  attempts       Int       @default(0)
+  readingAt      DateTime? @map("reading_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy      String    @map("created_by") @db.Uuid
+  removedAt      DateTime? @map("removed_at") @db.Timestamptz(6)
+  removedBy      String?   @map("removed_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  // Únicos por conteúdo e fila de leitura: índices parciais na migração.
+  @@index([tenantId, importId], map: "company_contract_documents_import_idx")
+  @@index([tenantId, contractId], map: "company_contract_documents_contract_idx")
+  @@index([tenantId, amendmentId], map: "company_contract_documents_amendment_idx")
+  @@map("company_contract_documents")
+}
+
+/// Tabela de preços por vigência: draft → approved. A lista de `company_contract_prices` é a de número 0.
+model CompanyContractPriceTable {
+  tenantId    String    @map("tenant_id") @db.Uuid
+  id          String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  contractId  String    @map("contract_id") @db.Uuid
+  sequence    Int
+  validFrom   DateTime  @map("valid_from") @db.Date
+  validTo     DateTime? @map("valid_to") @db.Date
+  status      String    @default("draft")
+  /// manual | import | amendment
+  origin      String    @default("manual")
+  amendmentId String?   @map("amendment_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy   String?   @map("created_by") @db.Uuid
+  approvedAt  DateTime? @map("approved_at") @db.Timestamptz(6)
+  approvedBy  String?   @map("approved_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, contractId, sequence], map: "company_contract_price_tables_sequence_key")
+  @@index([tenantId, amendmentId], map: "company_contract_price_tables_amendment_idx")
+  @@map("company_contract_price_tables")
+}
+
+/// Preço de um item da tabela: dose avulsa, serviço ou o pacote inteiro.
+model CompanyContractPriceItem {
+  tenantId        String   @map("tenant_id") @db.Uuid
+  id              String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tableId         String   @map("table_id") @db.Uuid
+  position        Int
+  /// vaccine | service | package
+  itemKind        String   @map("item_kind")
+  vaccineId       String?  @map("vaccine_id") @db.Uuid
+  serviceId       String?  @map("service_id") @db.Uuid
+  packageId       String?  @map("package_id") @db.Uuid
+  unitId          String?  @map("unit_id") @db.Uuid
+  quantity        Int      @default(1)
+  price           Decimal  @db.Decimal(14, 2)
+  listPrice       Decimal? @map("list_price") @db.Decimal(14, 2)
+  discountPercent Decimal? @map("discount_percent") @db.Decimal(5, 2)
+  paymentMethod   String?  @map("payment_method")
+  description     String?
+  documentId      String?  @map("document_id") @db.Uuid
+  documentPage    Int?     @map("document_page")
+
+  @@unique([tenantId, id])
+  // Único por item e unidade: índice com NULLS NOT DISTINCT na migração.
+  @@index([tenantId, documentId], map: "company_contract_price_items_document_idx")
+  @@map("company_contract_price_items")
 }
 
 // ---------------------------------------------------------------- M06, Etapa 4b: baixas

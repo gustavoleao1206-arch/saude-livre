@@ -147,7 +147,11 @@ export function GlobalSearch() {
             <CommandGroup heading="Navegação">
               {visibleNavigation(permissions, networkPermissions, { catalog, pdv, finance })
                 .flatMap((group) => group.items)
-                .filter((item) => item.label.toLocaleLowerCase("pt-BR").includes(query.toLocaleLowerCase("pt-BR")))
+                .filter((item) =>
+                  `${item.label} ${item.keywords ?? ""}`
+                    .toLocaleLowerCase("pt-BR")
+                    .includes(query.toLocaleLowerCase("pt-BR")),
+                )
                 .map((item) => (
                   <CommandItem
                     data-navigation="true"

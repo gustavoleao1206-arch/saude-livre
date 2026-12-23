@@ -46,6 +46,10 @@ export const EXCLUDED_COLUMNS: Readonly<Record<string, string>> = {
   // ADR-0064: o arquivo original da conta a pagar.
   'finance_title_attachments.data':
     'arquivo enviado (a rede tem o original; o nome, o tipo, o tamanho e o SHA-256 saem)',
+  // ADR-0067: o contrato assinado e o que a leitura achou nele (trabalho interno; o que valeu está no contrato).
+  'company_contract_documents.data':
+    'arquivo enviado (a rede tem o original; o nome, o tipo, o tamanho e o SHA-256 saem)',
+  'company_contract_documents.reading': 'rascunho da leitura do PDF (os dados confirmados saem no contrato)',
   // ADR-0060: a foto da apresentação.
   'vaccine_product_images.data': 'foto da apresentação (a rede tem a original; o tipo, as dimensões e o SHA-256 saem)',
 };
@@ -60,6 +64,8 @@ export const ALLOWED_SECRET_LOOKING: ReadonlySet<string> = new Set([
   // ADR-0059: o SHA-256 do extrato enviado, para não guardar o mesmo arquivo duas vezes.
   'bank_statement_imports.file_hash',
   'card_acquirers.name_key',
+  // ADR-0067: o índice de reajuste do contrato (IPCA, por exemplo).
+  'company_contract_terms.adjustment_index',
   'consumables.name_key',
   // ADR-0037: a contagem de tokens da leitura por IA (o consumo e o custo), não credencial.
   'document_ai_reads.input_tokens',

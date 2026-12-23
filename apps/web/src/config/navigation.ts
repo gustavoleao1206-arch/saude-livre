@@ -60,6 +60,8 @@ export type NavigationItem = {
   status: "available" | "soon";
   /** Subtítulo do item dentro do grupo: o Financeiro com a tela nova (ADR-0064). */
   section?: string;
+  /** Outros nomes que a busca do sistema também acha. */
+  keywords?: string;
   /** Contador ao lado do item. Só com número real vindo da API (nenhum item tem no M01). */
   badge?: number;
 };
@@ -148,7 +150,8 @@ export const navigation: NavigationGroup[] = [
       },
       {
         id: "companies",
-        label: "Empresas e convênios",
+        label: "Empresas e contratos",
+        keywords: "convênios empresas conveniadas",
         href: "/empresas",
         icon: Handshake,
         permission: "companies.read",

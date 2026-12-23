@@ -40,11 +40,11 @@ export class DocumentOcr {
   ) {}
 
   /** Lê uma imagem (JPEG, PNG, WebP, PNM ou TIFF) até `deadline` (milissegundos do relógio). Nunca lança erro. */
-  async read(image: Buffer, deadline: number): Promise<OcrResult> {
+  async read(image: Buffer, deadline: number, places = false): Promise<OcrResult> {
     if (!this.enabled) return { ok: false, reason: 'disabled' };
     if (this.waiting >= MAX_WAITING) return { ok: false, reason: 'timeout' };
     this.waiting++;
-    const turn = this.queue.then(() => this.run(image, deadline));
+    const turn = this.queue.then(() => this.run(image, deadline, places));
     this.queue = turn.catch(() => undefined);
     try {
       return await turn;
@@ -53,7 +53,7 @@ export class DocumentOcr {
     }
   }
 
-  private run(image: Buffer, deadline: number): Promise<OcrResult> {
+  private run(image: Buffer, deadline: number, places: boolean): Promise<OcrResult> {
     const left = deadline - Date.now();
     if (left < 500) return Promise.resolve({ ok: false, reason: 'timeout' });
     return new Promise((resolve) => {
@@ -86,7 +86,7 @@ export class DocumentOcr {
         finish({ ok: false, reason: 'unavailable' });
       });
       child.on('close', (code) => {
-        if (code === 0) finish({ ok: true, page: parseTsv(Buffer.concat(chunks).toString('utf8')) });
+        if (code === 0) finish({ ok: true, page: parseTsv(Buffer.concat(chunks).toString('utf8'), places) });
         else finish({ ok: false, reason: 'unavailable' });
       });
       // O programa pode fechar a entrada antes do fim (imagem que ele não abre): o `close` acima responde.
@@ -108,8 +108,9 @@ interface OcrWord {
 /**
  * A saída em tabela do Tesseract: só as palavras (nível 5), com a caixa e a certeza. As caixas vêm na posição da imagem
  * original; numa foto torta ou deitada, a direção das próprias linhas diz quanto girar para o rótulo ficar alinhado ao valor.
+ * Com `places`, cada palavra leva também a caixa na imagem como ela é, para destacar o trecho na página.
  */
-export function parseTsv(tsv: string): DocumentPage {
+export function parseTsv(tsv: string, places = false): DocumentPage {
   const lines = new Map<string, OcrWord[]>();
   for (const row of tsv.split('\n').slice(1)) {
     const cells = row.split('\t');
@@ -148,6 +149,7 @@ export function parseTsv(tsv: string): DocumentPage {
       top: y - tall / 2,
       bottom: y + tall / 2,
       confidence: w.confidence,
+      ...(places ? { at: { x: w.x - w.width / 2, y: w.y - w.height / 2, w: w.width, h: w.height } } : {}),
     };
   });
   return { words };

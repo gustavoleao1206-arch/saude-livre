@@ -1,5 +1,38 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.89.0 — 2026-12-23 (Empresas e contratos: importação do PDF, preço por vigência e convênio na venda)
+
+ADR-0067, T-0104. Migração `20261223090000_m05_contratos_importacao_e_aditivos`, só de acréscimo: `company_contract_units`, `company_contract_terms`,
+`company_contract_imports`, `company_contract_amendments`, `company_contract_documents`, `company_contract_price_tables`, `company_contract_price_items` e
+seis colunas nulas em `sales` e `sale_items`.
+
+### Novo
+- **Importação** (`/company-contract-imports`, tudo com `companies.manage` de rede):
+  - `POST /files?importId=&companyId=&contractId=&replaces=&kind=`: um PDF por pedido, no corpo (`application/pdf`, até 15 MB), com o nome em `X-File-Name`. O mesmo
+    arquivo (SHA-256) devolve a importação ou o contrato que já existe. A leitura segue depois da resposta.
+  - `GET /` e `GET /:id` → `ContractImport`: campos com origem (documento, página, trecho e posição), partes, contratos parecidos, preços e o resumo.
+  - `PATCH /:id` (`version`): correções da pessoa. O mesmo valor confirma o que pedia revisão, `null` é "não consta" e `reset` volta ao que foi lido.
+  - `POST /:id/reread`, `POST /:id/documents/:documentId/remove`, `POST /:id/discard`.
+  - `POST /:id/confirm` (`Idempotency-Key`): empresa, contrato em rascunho ou aditivo, unidades, condições, preços e documentos numa transação só.
+- **Contratos:** `POST /company-contracts/search` e `POST /client-companies/search` (o texto fica fora da URL), `GET /company-contracts/summary`,
+  `GET /company-contracts/responsibles`, `PUT /company-contracts/:id/responsible`, histórico e documentos da empresa e do contrato, e
+  `GET /company-contracts/documents/:documentId/file` (cabeçalho anti-CSRF na leitura e registro na auditoria).
+- **Aditivos:** `POST /company-contracts/:id/amendments/:amendmentId/approve` e `/reject`. Quem lançou não aprova (403 `contract.self_approval`), e só há um pendente
+  por contrato (409 `contract.amendment_pending`).
+- **Convênio na venda:** `GET /sales/agreements?unitId=` (`sales.write`): os convênios que valem hoje na unidade, com os preços.
+  `SaleCreateRequest.agreement` e `SaleUpdateRequest.agreement` (`contractId` e `eligibilityConfirmed`): **ausente mantém** o que a venda tem, e **nulo tira**. `Sale.agreement` e
+  `SaleItem.priceSource` guardam o contrato, a tabela e o preço da clínica no dia.
+- `CompanyContract`: `validity`, `units`, `externalNumber`, `payer`, `terms`, `priceTables`, `amendments` e `deadlines`. `ClientCompany`: `contractsInForce` e
+  `nextEndsOn`. Na criação e na edição do rascunho: `unitIds`, `terms` e `priceItems` (com pacote e preço por unidade).
+- Funções únicas, usadas pela API, pela tela e pelos dados fictícios: `priceTableOn`, `contractPriceFor`, `contractValidity`, `contractDeadlines`, `contractAlert`,
+  `importFieldText` e `importSummaryLabel`.
+- Avisos da fonte `companies`: `contract_renewal`, `contract_ends` e `contract_adjustment`.
+- Problemas `contract_import.*`, `contract.agreement_discount`, `contract.payer_mismatch`, `contract.self_approval` e `contract.amendment_pending`. Ações de
+  auditoria `contract_import.*`, `contract_amendment.*`, `company_contract.responsible_changed` e `company_contract.document_viewed`.
+
+### Mudou
+- `CompanyContract.prices` passa a ser a parte avulsa (vacinas e serviços) da tabela que vale hoje. No contrato que já existe, é a mesma lista de antes.
+
 ## 0.88.0 — 2026-12-22 (Envio ao DATASUS)
 
 ADR-0066, T-0103. Migração `20261222230000_m08_envio_datasus`, só de acréscimo: colunas em `rnds_outbox` e as tabelas `rnds_events`,

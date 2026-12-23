@@ -16,7 +16,9 @@
 import * as C from "@sl/contracts";
 import { browserApi } from "@/lib/api/browser";
 import { creationHeaders, pathId, queryOf, unitHeaders } from "@/lib/api/params";
+import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { parseData, parseInput } from "@/lib/api/response";
+import { uploadFetch } from "@/features/finance/documents/upload";
 
 export interface CompaniesData {
   // --- Empresas clientes ---
@@ -55,6 +57,53 @@ export interface CompaniesData {
   updateWithholding(id: string, input: C.ContractWithholdingUpdateRequest): Promise<C.CompanyContract>;
   /** `POST /company-contracts/:id/cancel` com motivo, só sem venda (`contract.has_sales`). */
   cancelContract(id: string, input: C.CompanyContractReasonRequest): Promise<C.CompanyContract>;
+
+  // --- Empresas e contratos, tela nova (0.89.0, ADR-0067) ---
+  /** `POST /company-contracts/search`: empresa, CNPJ ou número, com o filtro de vigência; o texto fica fora da URL. */
+  searchContracts(query: C.CompanyContractSearchRequest): Promise<C.CompanyContractPage>;
+  /** `GET /company-contracts/summary`: os quatro números do topo, no alcance de quem lê. */
+  summary(unitId?: string): Promise<C.CompaniesSummary>;
+  /** `GET /company-contracts/responsibles`: quem pode receber os avisos. */
+  responsibles(): Promise<C.ContractResponsibleList>;
+  companyHistory(id: string): Promise<C.CompanyHistory>;
+  contractHistory(id: string): Promise<C.CompanyHistory>;
+  companyDocuments(id: string): Promise<C.ContractDocumentList>;
+  contractDocuments(id: string): Promise<C.ContractDocumentList>;
+  /** `GET /company-contracts/documents/:id/file` (`companies.manage`; a abertura fica na auditoria). */
+  documentFile(id: string): Promise<Blob>;
+  setResponsible(id: string, input: C.ContractResponsibleRequest): Promise<C.CompanyContract>;
+  /** Aprovar é sempre de outra pessoa (`contract.self_approval`). */
+  approveAmendment(
+    id: string,
+    amendmentId: string,
+    input: C.ContractAmendmentApproveRequest,
+  ): Promise<C.CompanyContract>;
+  rejectAmendment(id: string, amendmentId: string, input: C.ContractAmendmentRejectRequest): Promise<C.CompanyContract>;
+
+  // --- Importação do contrato em PDF ---
+  /** `POST /company-contract-imports/files`: o corpo é o próprio PDF. O mesmo arquivo volta como `duplicate`. */
+  uploadContract(
+    file: File,
+    target?: C.ContractImportUploadQuery,
+    onSent?: () => void,
+  ): Promise<C.ContractImportUploadResult>;
+  imports(query: C.ContractImportListQuery): Promise<C.ContractImportPage>;
+  contractImport(id: string): Promise<C.ContractImport>;
+  /** Salva a revisão: só o que vem muda. */
+  updateImport(id: string, input: C.ContractImportUpdateRequest): Promise<C.ContractImport>;
+  rereadImport(id: string, input: C.VersionedRequest): Promise<C.ContractImport>;
+  removeImportDocument(id: string, documentId: string, input: C.VersionedRequest): Promise<C.ContractImport>;
+  discardImport(id: string, input: C.VersionedRequest): Promise<C.ContractImport>;
+  /** `POST /company-contract-imports/:id/confirm`: empresa, contrato, preços e documentos numa transação só. */
+  confirmImport(id: string, input: C.VersionedRequest): Promise<C.ContractImport>;
+}
+
+/** O que o servidor recusaria de qualquer jeito: não é PDF, está vazio ou passa do limite. */
+export function contractFileProblem(file: File): string | null {
+  if (file.type !== C.CONTRACT_DOCUMENT_TYPE && !/\.pdf$/i.test(file.name)) return "Envie um arquivo PDF.";
+  if (file.size === 0) return "O arquivo está vazio. Baixe de novo e envie.";
+  if (file.size > C.CONTRACT_DOCUMENT_MAX_BYTES) return "O PDF passa de 15 MB. Envie uma cópia menor.";
+  return null;
 }
 
 /** Fachada para a sessão da tela (`SessionProvider`); ao trocar de unidade, recrie. */
@@ -157,6 +206,151 @@ export function createCompaniesData(session: C.SessionContext): CompaniesData {
       parseData(
         C.CompanyContractSchema,
         await browserApi.POST("/api/v1/company-contracts/{id}/cancel", { params: once(id), body: reason(input) }),
+      ),
+
+    searchContracts: async (input) =>
+      parseData(
+        C.CompanyContractPageSchema,
+        await browserApi.POST("/api/v1/company-contracts/search", {
+          params: { header },
+          body: parseInput(C.CompanyContractSearchRequestSchema, input),
+        }),
+      ),
+    summary: async (unitId) =>
+      parseData(
+        C.CompaniesSummarySchema,
+        await browserApi.GET("/api/v1/company-contracts/summary", { params: { query: { unitId }, header } }),
+      ),
+    responsibles: async () =>
+      parseData(
+        C.ContractResponsibleListSchema,
+        await browserApi.GET("/api/v1/company-contracts/responsibles", { params: { header } }),
+      ),
+    companyHistory: async (id) =>
+      parseData(
+        C.CompanyHistorySchema,
+        await browserApi.GET("/api/v1/client-companies/{id}/history", { params: byId(id) }),
+      ),
+    contractHistory: async (id) =>
+      parseData(
+        C.CompanyHistorySchema,
+        await browserApi.GET("/api/v1/company-contracts/{id}/history", { params: byId(id) }),
+      ),
+    companyDocuments: async (id) =>
+      parseData(
+        C.ContractDocumentListSchema,
+        await browserApi.GET("/api/v1/client-companies/{id}/documents", { params: byId(id) }),
+      ),
+    contractDocuments: async (id) =>
+      parseData(
+        C.ContractDocumentListSchema,
+        await browserApi.GET("/api/v1/company-contracts/{id}/documents", { params: byId(id) }),
+      ),
+    documentFile: async (id) => {
+      const result = await browserApi.GET("/api/v1/company-contracts/documents/{documentId}/file", {
+        params: { path: { documentId: pathId(id) }, header },
+        parseAs: "blob",
+      });
+      const file = result.data as unknown as Blob | undefined;
+      if (!file?.type.startsWith(C.CONTRACT_DOCUMENT_TYPE)) throw new ProblemError(problemFromCode("internal_error"));
+      return file;
+    },
+    setResponsible: async (id, input) =>
+      parseData(
+        C.CompanyContractSchema,
+        await browserApi.PUT("/api/v1/company-contracts/{id}/responsible", {
+          params: byId(id),
+          body: parseInput(C.ContractResponsibleRequestSchema, input),
+        }),
+      ),
+    approveAmendment: async (id, amendmentId, input) =>
+      parseData(
+        C.CompanyContractSchema,
+        await browserApi.POST("/api/v1/company-contracts/{id}/amendments/{amendmentId}/approve", {
+          params: { path: { id: pathId(id), amendmentId: pathId(amendmentId) }, header },
+          body: parseInput(C.ContractAmendmentApproveRequestSchema, input),
+        }),
+      ),
+    rejectAmendment: async (id, amendmentId, input) =>
+      parseData(
+        C.CompanyContractSchema,
+        await browserApi.POST("/api/v1/company-contracts/{id}/amendments/{amendmentId}/reject", {
+          params: { path: { id: pathId(id), amendmentId: pathId(amendmentId) }, header },
+          body: parseInput(C.ContractAmendmentRejectRequestSchema, input),
+        }),
+      ),
+
+    uploadContract: async (file, target = {}, onSent) => {
+      if (contractFileProblem(file)) throw new ProblemError(problemFromCode("contract_import.file_invalid"));
+      const name = file.name.split(/[\\/]/).pop() || "contrato.pdf";
+      return parseData(
+        C.ContractImportUploadResultSchema,
+        await browserApi.POST("/api/v1/company-contract-imports/files", {
+          params: {
+            query: queryOf(C.ContractImportUploadQuerySchema, target),
+            header: {
+              ...header,
+              "Content-Type": C.CONTRACT_DOCUMENT_TYPE,
+              [C.CONTRACT_DOCUMENT_NAME_HEADER]: encodeURIComponent(name),
+            } as never,
+          },
+          body: file as never,
+          bodySerializer: (value: unknown) => value as Blob,
+          ...(onSent && { fetch: uploadFetch(onSent) }),
+        }),
+      );
+    },
+    imports: async (query) =>
+      parseData(
+        C.ContractImportPageSchema,
+        await browserApi.GET("/api/v1/company-contract-imports", {
+          params: { query: queryOf(C.ContractImportListQuerySchema, query), header },
+        }),
+      ),
+    contractImport: async (id) =>
+      parseData(
+        C.ContractImportSchema,
+        await browserApi.GET("/api/v1/company-contract-imports/{id}", { params: byId(id) }),
+      ),
+    updateImport: async (id, input) =>
+      parseData(
+        C.ContractImportSchema,
+        await browserApi.PATCH("/api/v1/company-contract-imports/{id}", {
+          params: byId(id),
+          body: parseInput(C.ContractImportUpdateRequestSchema, input),
+        }),
+      ),
+    rereadImport: async (id, input) =>
+      parseData(
+        C.ContractImportSchema,
+        await browserApi.POST("/api/v1/company-contract-imports/{id}/reread", {
+          params: byId(id),
+          body: version(input),
+        }),
+      ),
+    removeImportDocument: async (id, documentId, input) =>
+      parseData(
+        C.ContractImportSchema,
+        await browserApi.POST("/api/v1/company-contract-imports/{id}/documents/{documentId}/remove", {
+          params: { path: { id: pathId(id), documentId: pathId(documentId) }, header },
+          body: version(input),
+        }),
+      ),
+    discardImport: async (id, input) =>
+      parseData(
+        C.ContractImportSchema,
+        await browserApi.POST("/api/v1/company-contract-imports/{id}/discard", {
+          params: byId(id),
+          body: version(input),
+        }),
+      ),
+    confirmImport: async (id, input) =>
+      parseData(
+        C.ContractImportSchema,
+        await browserApi.POST("/api/v1/company-contract-imports/{id}/confirm", {
+          params: once(id),
+          body: version(input),
+        }),
       ),
   };
 }

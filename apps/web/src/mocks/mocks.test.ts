@@ -49,7 +49,7 @@ describe("Mocks e permissões", () => {
     expect(menu("admin")).toEqual({
       "Visão geral": ["Dashboard"],
       Atendimento: ["Pacientes", "Agendamentos", "Aplicações", "Envio ao DATASUS"],
-      Comercial: ["Vendas", "Pacotes e planos", "Empresas e convênios"],
+      Comercial: ["Vendas", "Pacotes e planos", "Empresas e contratos"],
       "Suprimentos e estoque": [
         "Catálogo de vacinas e insumos",
         "Estoque e lotes",

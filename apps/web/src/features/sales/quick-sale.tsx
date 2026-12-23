@@ -17,11 +17,15 @@ import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { allPages, dateTime, LoadState, Notice, useCommerce, useLoad } from "./shared";
 import { readShortcut } from "./quick-sale-shortcut";
 import { saleContext } from "./quick-sale-data";
+import { AgreementPicker, useAgreements } from "./quick-sale-agreement";
 import {
+  agreementPrices,
+  recheckAgreement,
   appointmentRows,
   asCart,
   asPerson,
   available,
+  contractPrices,
   countLabel,
   itemIssues,
   itemKey,
@@ -184,7 +188,7 @@ function useTables(cart: Cart) {
       async () =>
         company && can("companies.read")
           ? (await allPages((cursor) => companies.contracts({ unitId, status: "active", cursor }))).filter(
-              (c) => c.inForce && c.unitId === unitId,
+              (c) => c.inForce && c.payer === "company" && c.units.some((u) => u.id === unitId),
             )
           : [],
       [can, companies, unitId, company],
@@ -196,20 +200,24 @@ function useTables(cart: Cart) {
       [can, companies, company, contractId],
     ),
   );
-  const active = contract.data?.unitId === unitId && contract.data.inForce ? contract.data : null;
+  const active = contract.data?.inForce && contract.data.units.some((u) => u.id === unitId) ? contract.data : null;
+  const agreements = useAgreements(cart);
+  const agreement = agreements.data?.find((a) => a.contractId === cart.agreement?.contractId);
   const prices = useMemo(
     () =>
-      company
-        ? (active?.prices ?? []).map((p) => ({
-            ...p,
-            source: "network" as const,
-            validFrom: active!.createdAt,
-            unitPriceOlderThanNetwork: false,
-          }))
-        : (table.data?.items ?? []),
-    [company, active, table.data],
+      company ? (active ? contractPrices(active, unitId) : []) : agreementPrices(table.data?.items ?? [], agreement),
+    [company, active, table.data, agreement, unitId],
   );
-  return { table, contract, contracts, active, prices, limit: table.data?.discountLimitPercent ?? "0.00" };
+  return {
+    table,
+    contract,
+    contracts,
+    active,
+    agreements,
+    agreement,
+    prices,
+    limit: table.data?.discountLimitPercent ?? "0.00",
+  };
 }
 
 // Não soma saldos de respostas diferentes. A chave vazia representa venda sem beneficiário individual.
@@ -272,7 +280,7 @@ function observeConnection(notify: () => void) {
 function Editor({ seed }: { seed: Seed }) {
   const { can, unitId, session, sales, timezone } = useCommerce();
   const router = useRouter();
-  const [cart, setCart] = useState(seed.cart),
+  const [cart, setCart] = useState(() => recheckAgreement(seed.cart, seed.cart, null, seed.person)),
     [person, setPerson] = useState(seed.person);
   const [info, setInfo] = useState(seed.info);
   const [outcome, setOutcome] = useState<C.Sale>();
@@ -288,7 +296,7 @@ function Editor({ seed }: { seed: Seed }) {
     () => true,
   );
   const company = cart.customerKind === "company";
-  const { table, contracts, contract, prices, limit, active } = useTables(cart);
+  const { table, contracts, contract, agreements, agreement, prices, limit, active } = useTables(cart);
   const pack = usePackages();
   const enhanced = usePackageWorkspace();
   const packageIds =
@@ -319,7 +327,13 @@ function Editor({ seed }: { seed: Seed }) {
     cart.rows.some(
       (r) =>
         r.packageQuote &&
-        !prices.some((p) => p.itemKind === "package" && p.itemId === r.itemId && p.price === r.packageQuote?.price),
+        !prices.some(
+          (p) =>
+            p.itemKind === "package" &&
+            p.itemId === r.itemId &&
+            // Pelo convênio, vale o preço do contrato: a proposta do catálogo não se aplica.
+            (!!p.agreement || p.price === r.packageQuote?.price),
+        ),
     );
   const needsComposition = !!packageIds && !compositions.data;
   const pdv = usePdv();
@@ -353,6 +367,7 @@ function Editor({ seed }: { seed: Seed }) {
   const blocked = conflict || draft.conflict;
   const lock = busy || draft.uncertain || blocked;
   const invalidContract = company && cart.contractId && !active;
+  const invalidAgreement = !!cart.agreement && !agreement;
   const block = stale
     ? "O preço mudou. Use Revisar proposta no item do carrinho."
     : needsComposition
@@ -363,24 +378,30 @@ function Editor({ seed }: { seed: Seed }) {
           ? "Revise a tabela e salve o rascunho novamente."
           : invalidContract
             ? "O contrato não está vigente nesta unidade."
-            : table.error || contract.error
-              ? "Confira a tabela de preços."
-              : state.error || !state.data
-                ? "Confira a disponibilidade da unidade."
-                : stockIssues.size
-                  ? "Confira os itens sinalizados antes de continuar."
-                  : undefined;
+            : invalidAgreement && !agreements.error
+              ? agreements.loading
+                ? "Conferindo o convênio."
+                : "O convênio não vale hoje nesta unidade."
+              : table.error || contract.error || (cart.agreement && agreements.error)
+                ? "Confira a tabela de preços."
+                : state.error || !state.data
+                  ? "Confira a disponibilidade da unidade."
+                  : stockIssues.size
+                    ? "Confira os itens sinalizados antes de continuar."
+                    : undefined;
   useDraftGuard(!outcome && !blocked && (draft.changed || draft.uncertain), !outcome && (busy || draft.saving));
   const { reload: reloadContext } = state,
     { reload: reloadTable } = table,
     { reload: reloadContract } = contract,
-    { reload: reloadContracts } = contracts;
+    { reload: reloadContracts } = contracts,
+    { reload: reloadAgreements } = agreements;
   const refresh = useCallback(() => {
     reloadContext();
     reloadTable();
     reloadContract();
     reloadContracts();
-  }, [reloadContext, reloadTable, reloadContract, reloadContracts]);
+    reloadAgreements();
+  }, [reloadContext, reloadTable, reloadContract, reloadContracts, reloadAgreements]);
   useEffect(() => {
     live.current = true;
     return () => {
@@ -403,16 +424,28 @@ function Editor({ seed }: { seed: Seed }) {
       document.removeEventListener("visibilitychange", visible);
     };
   }, [refresh, review, busy, outcome]);
-  function edit(patch: Partial<Cart>) {
+  function edit(patch: Partial<Cart>, selected = person) {
     setError(undefined);
-    setCart((current) => ({ ...current, ...patch }));
+    setCart((current) => recheckAgreement(current, { ...current, ...patch }, person, selected));
+  }
+  /** Com o convênio escolhido, o item coberto sai pelo preço dele: o desconto que havia é tirado. */
+  function agree(next: { contractId: string; confirmed: boolean } | null) {
+    const offer = agreements.data?.find((a) => a.contractId === next?.contractId);
+    const covered = new Set(offer?.items.map(itemKey));
+    const rows = cart.rows.map((r) => (covered.has(itemKey(r)) ? { ...r, discount: { ...r.discount, value: "" } } : r));
+    edit({
+      agreement: next,
+      rows,
+      ...(rows.some((r) => covered.has(itemKey(r))) && { discount: { ...cart.discount, value: "" } }),
+    });
   }
   function choose(next: Person | null) {
     setPerson(next);
     if (next && !company)
-      edit({
-        rows: cart.rows.map((r) => (r.itemKind !== "service" && !r.beneficiary ? { ...r, beneficiary: next } : r)),
-      });
+      edit(
+        { rows: cart.rows.map((r) => (r.itemKind !== "service" && !r.beneficiary ? { ...r, beneficiary: next } : r)) },
+        next,
+      );
   }
   /** A dose já paga entra no lugar de uma cobrança: sai uma dose da linha, nunca a linha inteira por engano. */
   function takeDose(id: string, row?: Row) {
@@ -524,7 +557,7 @@ function Editor({ seed }: { seed: Seed }) {
       const book = await pack.offers(unitId);
       const today = C.localDateTimeOf(new Date(book.asOf), timezone).date;
       for (const line of sale.items) {
-        const q = line.packageQuote;
+        const q = line.priceSource ? undefined : line.packageQuote;
         if (!q) continue;
         const active = book.packages.find((p) => p.id === line.itemId);
         if (
@@ -597,7 +630,11 @@ function Editor({ seed }: { seed: Seed }) {
           contracts={contracts.data ?? []}
           contract={active}
           records={contracting ? { open: openRecord, create: newRecord } : undefined}
-        />
+        >
+          {!company && (
+            <AgreementPicker agreements={agreements.data ?? []} state={agreements} cart={cart} choose={agree} />
+          )}
+        </Identification>
         {company && (
           <>
             <LoadState state={contracts} />
@@ -700,7 +737,7 @@ function Editor({ seed }: { seed: Seed }) {
                   openRecord={openRecord}
                   problem={stockIssues.get(row.key)}
                 />
-                {row.packageQuote && (
+                {row.packageQuote && !prices.find((p) => itemKey(p) === itemKey(row))?.agreement && (
                   <ReviewQuote
                     model={row.itemId}
                     quote={row.packageQuote}
@@ -754,6 +791,7 @@ function Editor({ seed }: { seed: Seed }) {
           draft={draft}
           quote={value}
           limit={limit}
+          agreed={cart.rows.some((r) => prices.some((p) => p.agreement && itemKey(p) === itemKey(r)))}
           changeDiscount={(discount) => edit({ discount })}
           block={block}
           busy={busy}

@@ -169,3 +169,15 @@ it("resultado global mostra idade de bebê em meses e Menor", async () => {
   await user.keyboard("{Enter}");
   expect(await screen.findByRole("option", { name: /8 meses.*Menor/ })).toBeVisible();
 });
+it("“convênio” leva a Empresas e contratos, sem pesquisar pessoas", async () => {
+  render(
+    <SessionProvider session={getMockSession("admin")}>
+      <GlobalSearch />
+    </SessionProvider>,
+  );
+  const user = userEvent.setup();
+  await user.keyboard("{Control>}k{/Control}");
+  await user.type(screen.getByRole("combobox"), "convênio");
+  expect(await screen.findByRole("option", { name: "Empresas e contratos" })).toBeVisible();
+  expect(router.search).not.toHaveBeenCalled();
+});
