@@ -10,7 +10,8 @@ _Atualizado em 23/12/2026 pelo Claude._
 - **O envio à RNDS continua desligado** (`RNDS_PROVIDER` sem valor).
 - **Testado antes, nessa combinação** (tudo ligado, sem o PDV; Chrome, API fictícia): 139 testes. No modo de desenvolvimento, com a máquina sobrecarregada, 120 passaram,
   11 só na segunda tentativa, 1 foi pulado e 7 falharam, em `menu` e `vendas-balcao`. Os dois arquivos, repetidos na versão de produção junto com `quick-sale` e `vendas-tempo`, passaram: 18 de 18.
-- **Falta** conferir as telas da Ponta Verde no login do proprietário.
+- **Conferido no login do proprietário às 13h01, sem gravar:** as sete telas abrem na Ponta Verde, e Vendas continua na tela anterior. Lá ainda não há dose em estoque, preço, conta
+  financeira, caixa nem empresa cadastrada. O link "Cadastrar caixa" leva a Contas e extratos, onde se cria a conta do caixa.
 - **Como voltar atrás:** tirar o id da Ponta Verde da variável e reiniciar o web. Nenhum dado muda.
 
 ## No ar desde 23/12/2026, 12h24: sexo pelo primeiro nome, dois avisos e as telas da Serraria (contratos 0.92.0)
