@@ -4,6 +4,8 @@ import type {
   VaccinationDayBasis,
   VaccinationDose,
   VaccinationForecastBasis,
+  VaccinationOrigin,
+  VaccinationPaymentFilter,
   VaccinationPerson,
   VaccinationUndatedReason,
 } from '@sl/contracts';
@@ -29,7 +31,7 @@ export function openDoses(input: { tenantId: string; now: Date; where: Sql; at?:
     SELECT e.tenant_id, e.id, e.sale_item_id, e.vaccine_id, e.beneficiary_person_id AS raw_person_id, e.dose_index,
            e.intent, e.package_item_position AS position, e.usable_until, e.sold_unit_id,
            coalesce(ap.unit_id, e.sold_unit_id) AS unit_id, s.number AS sale_number, s.payment_status,
-           coalesce(s.confirmed_at, e.created_at) AS sold_at, s.legal_entity_id AS sale_entity_id, i.item_kind,
+           coalesce(s.confirmed_at, e.created_at) AS sold_at, s.legal_entity_id AS sale_entity_id, s.customer_kind, i.item_kind,
            i.package_id, i.package_version_id, ap.id AS appointment_id, ap.item_id, ap.starts_at,
            ap.status AS appointment_status, ap.arrived_at
       FROM dose_entitlements e
@@ -158,6 +160,7 @@ export interface DoseRow {
   dose_index: number;
   dose_count: number;
   item_kind: string;
+  customer_kind: string;
   package_name: string | null;
   package_total: number | null;
   package_applied: number | null;
@@ -191,7 +194,7 @@ export interface DoseRow {
 /** As colunas de uma página de doses, com os nomes e o saldo do pacote (só para as linhas que vão para a tela). */
 export const doseColumns: Sql = sql`
   d.id, d.person_id, d.person_name, d.birth_date, d.vaccine_id, v.name AS vaccine_name, d.dose_index,
-  siblings.dose_count, d.item_kind, vp.name AS package_name, balance.total AS package_total,
+  siblings.dose_count, d.item_kind, d.customer_kind, vp.name AS package_name, balance.total AS package_total,
   balance.applied AS package_applied, balance.open AS package_open, balance.cancelled AS package_cancelled, d.unit_id,
   d.unit_name, d.sold_unit_id, su.name AS sold_unit_name, d.sale_number, d.situation, d.appointment_id, d.starts_at,
   d.appointment_status, d.reserved_lot, d.day, d.day_basis, d.undated_reason, d.waiting, d.overdue, d.forecast_id,
@@ -211,6 +214,21 @@ export const doseJoins: Sql = sql`
            count(*) FILTER (WHERE o.status NOT IN ('applied', 'pending', 'scheduled', 'reserved'))::int AS cancelled
       FROM dose_entitlements o
      WHERE d.item_kind = 'package' AND o.tenant_id = d.tenant_id AND o.sale_item_id = d.sale_item_id) balance ON true`;
+
+/** "Paga" inclui a venda quitada que teve devolução de outra dose. */
+export const PAYMENT_STATUS: Record<VaccinationPaymentFilter, (column: Sql) => Sql> = {
+  paid: (c) => sql`${c} IN ('paid', 'partially_refunded')`,
+  partial: (c) => sql`${c} = 'partial'`,
+  unpaid: (c) => sql`${c} = 'unpaid'`,
+};
+
+/** (ADR-0074) Pacote, venda para empresa ou compra da pessoa: a mesma regra do relatório de doses aplicadas. */
+export const originKindOf = (r: { item_kind: string; customer_kind: string }): VaccinationOrigin =>
+  r.item_kind === 'package' ? 'package' : r.customer_kind === 'company' ? 'company' : 'private';
+export const originSql = (itemKind: Sql, customerKind: Sql, origin: VaccinationOrigin): Sql =>
+  origin === 'package'
+    ? sql`${itemKind} = 'package'`
+    : sql`${itemKind} <> 'package' AND ${customerKind} ${origin === 'company' ? sql`=` : sql`<>`} 'company'`;
 
 export const personOf = (r: {
   person_id: string;
@@ -234,6 +252,7 @@ export function toDose(r: DoseRow, showsPayment: (unitId: string) => boolean): V
     number: r.dose_index,
     count: Math.max(r.dose_count, r.dose_index),
     origin: { kind: r.item_kind === 'package' ? 'package' : 'single', packageName: r.package_name },
+    originKind: originKindOf(r),
     packageBalance:
       r.item_kind === 'package'
         ? {

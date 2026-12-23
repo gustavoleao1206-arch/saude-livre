@@ -103,6 +103,9 @@ export class ApplicationsController {
     'application.screening_blocked',
     'application.registry_required',
     'application.guardian_required',
+    'attendance.not_in_service',
+    'attendance.taken',
+    'attendance.mismatch',
   )
   apply(
     @Body({ schema: ApplicationCreateRequestSchema }) body: ApplicationCreateInput,

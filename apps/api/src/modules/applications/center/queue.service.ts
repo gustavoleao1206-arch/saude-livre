@@ -22,7 +22,17 @@ import { todayIn } from '../../patients/patient-rules.js';
 import { PatientsService } from '../../patients/patients.service.js';
 import { hasAt } from '../../purchases/purchase-rules.js';
 import { clinicalUnits, idsOf, queueUnits, scopeOf, unitsThat, zoneOf } from './center-access.js';
-import { type DoseRow, doseColumns, doseJoins, doseSortKey, openDoses, personOf, toDose } from './open-doses.js';
+import {
+  type DoseRow,
+  doseColumns,
+  doseJoins,
+  doseSortKey,
+  openDoses,
+  originSql,
+  PAYMENT_STATUS,
+  personOf,
+  toDose,
+} from './open-doses.js';
 import { containsText, lookupIsolation, parseSearch, searchFilter } from './person-search.js';
 import { returnsRows } from './returns-sql.js';
 
@@ -39,8 +49,7 @@ const PERIOD: Record<Exclude<VaccinationQueuePeriod, 'range'>, Sql> = {
   next: sql`d.day > d.today`,
   all: sql`true`,
 };
-const PAID = sql`d.payment_status IN ('paid', 'partially_refunded')`;
-const PAYMENT = { paid: PAID, partial: sql`d.payment_status = 'partial'`, unpaid: sql`d.payment_status = 'unpaid'` };
+const PAID = PAYMENT_STATUS.paid(sql`d.payment_status`);
 
 const statusCounts = (period: Sql): Sql => sql`
   count(*) FILTER (WHERE ${period})::int AS open,
@@ -119,8 +128,13 @@ export class VaccinationQueueService {
         if (input.lot) filters.push(containsText(sql`d.reserved_lot`, input.lot));
         if (input.origin === 'package') filters.push(sql`d.item_kind = 'package'`);
         if (input.origin === 'single') filters.push(sql`d.item_kind <> 'package'`);
+        if (input.origin === 'private' || input.origin === 'company')
+          filters.push(originSql(sql`d.item_kind`, sql`d.customer_kind`, input.origin));
         if (input.payment) {
-          filters.push(PAYMENT[input.payment], sql`d.sold_unit_id = ANY (${salesUnits}::uuid[])`);
+          filters.push(
+            PAYMENT_STATUS[input.payment](sql`d.payment_status`),
+            sql`d.sold_unit_id = ANY (${salesUnits}::uuid[])`,
+          );
         }
         if (input.focus === 'waiting') filters.push(sql`d.waiting`);
         if (input.focus === 'overdue') filters.push(sql`d.overdue`);
@@ -326,11 +340,7 @@ export class VaccinationQueueService {
   }
 
   /** As aplicações que valem, no dia da unidade: a mesma regra do Histórico em "hoje". */
-  private async appliedToday(
-    tx: TenantTransactionClient,
-    now: Date,
-    unitIds: readonly string[],
-  ): Promise<Map<string, number>> {
+  async appliedToday(tx: TenantTransactionClient, now: Date, unitIds: readonly string[]): Promise<Map<string, number>> {
     const rows = await tx.$queryRaw<{ unit_id: string; n: number }[]>`
       SELECT a.unit_id, count(*)::int AS n FROM vaccine_applications a
         JOIN units u ON u.tenant_id = a.tenant_id AND u.id = a.unit_id

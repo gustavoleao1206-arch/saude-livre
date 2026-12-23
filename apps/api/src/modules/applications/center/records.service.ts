@@ -26,9 +26,16 @@ import { PatientsService } from '../../patients/patients.service.js';
 import { hasAt } from '../../purchases/purchase-rules.js';
 import { personAliases } from '../../sales/sales.service.js';
 import { ApplicationsService } from '../applications.service.js';
-import { clinicalUnits, idsOf, readsText, scopeOf, zoneOf } from './center-access.js';
-import { openDoses, personOf } from './open-doses.js';
-import { containsText, lookupIsolation, mainPatientId, parseSearch, searchFilter } from './person-search.js';
+import { clinicalUnits, idsOf, readsText, scopeOf, unitsThat, zoneOf } from './center-access.js';
+import { openDoses, originSql, PAYMENT_STATUS, personOf } from './open-doses.js';
+import {
+  containsText,
+  lookupIsolation,
+  mainPatientId,
+  parseSearch,
+  type PersonSearch,
+  searchFilter,
+} from './person-search.js';
 import { VaccinationQueueService, unwrapLookup } from './queue.service.js';
 import { type ReactionSqlRow, reactionRows, toReaction } from './reactions-sql.js';
 import { officialStatusOf, RECORD_STATUS } from './record-status.js';
@@ -70,6 +77,19 @@ interface ChainRow {
   reversal_reason: Uint8Array | null;
 }
 
+type HistoryCriteria = Pick<
+  VaccinationHistoryFilters,
+  'personId' | 'vaccineId' | 'lot' | 'professionalId' | 'origin' | 'payment' | 'from' | 'to' | 'status'
+>;
+
+const HISTORY_FROM = sql`
+  FROM vaccine_applications a
+  JOIN units u ON u.tenant_id = a.tenant_id AND u.id = a.unit_id
+  JOIN stock_lots l ON l.tenant_id = a.tenant_id AND l.id = a.lot_id
+  JOIN dose_entitlements e ON e.tenant_id = a.tenant_id AND e.id = a.entitlement_id
+  JOIN sales s ON s.tenant_id = e.tenant_id AND s.id = e.sale_id
+  JOIN sale_items i ON i.tenant_id = e.tenant_id AND i.id = e.sale_item_id`;
+
 /** O histórico das doses aplicadas, um registro por inteiro e o comprovante (ADR-0068). Nada aqui mexe no estoque. */
 @Injectable()
 export class VaccinationRecordsService {
@@ -84,6 +104,103 @@ export class VaccinationRecordsService {
     private readonly applications: ApplicationsService,
   ) {}
 
+  /** Os filtros do Histórico. A sala conta as doses de hoje com eles: o número e a lista que ele abre não divergem. */
+  private async filters(
+    tx: TenantTransactionClient,
+    unitIds: readonly string[],
+    search: PersonSearch,
+    input: HistoryCriteria,
+    salesUnits: readonly string[],
+  ): Promise<Sql[]> {
+    const filters: Sql[] = [sql`a.unit_id = ANY (${[...unitIds]}::uuid[])`];
+    const byText = searchFilter(search, sql`a.patient_person_id`, sql`s.number`);
+    if (byText) filters.push(byText);
+    if (input.personId) {
+      filters.push(sql`a.patient_person_id = ANY (${await personAliases(tx, input.personId)}::uuid[])`);
+    }
+    if (input.vaccineId) filters.push(sql`a.vaccine_id = ${input.vaccineId}::uuid`);
+    if (input.lot) filters.push(containsText(sql`l.lot_number`, input.lot));
+    if (input.professionalId) filters.push(sql`a.applied_by = ${input.professionalId}::uuid`);
+    if (input.origin) filters.push(originSql(sql`i.item_kind`, sql`s.customer_kind`, input.origin));
+    if (input.payment) {
+      filters.push(PAYMENT_STATUS[input.payment](sql`s.payment_status`));
+      filters.push(sql`e.sold_unit_id = ANY (${[...salesUnits]}::uuid[])`);
+    }
+    if (input.from) filters.push(sql`(a.applied_at AT TIME ZONE u.timezone)::date >= ${input.from}::date`);
+    if (input.to) filters.push(sql`(a.applied_at AT TIME ZONE u.timezone)::date <= ${input.to}::date`);
+    if (input.status) filters.push(sql`${RECORD_STATUS} = ${input.status}`);
+    return filters;
+  }
+
+  /**
+   * As doses que valem, por unidade, com a mesma regra do Histórico. `today`: só as de hoje, no dia de cada unidade; sem ele,
+   * vale o período pedido.
+   */
+  async countByUnit(
+    tx: TenantTransactionClient,
+    unitIds: readonly string[],
+    input: Partial<HistoryCriteria>,
+    options: { today?: Date; search?: PersonSearch; salesUnits?: readonly string[] } = {},
+  ): Promise<Map<string, number>> {
+    if (unitIds.length === 0) return new Map();
+    const where = await this.validApplications(tx, unitIds, input, options);
+    const rows = await tx.$queryRaw<{ unit_id: string; n: number }[]>`
+      SELECT a.unit_id, count(*)::int AS n ${HISTORY_FROM} WHERE ${where} GROUP BY a.unit_id`;
+    return new Map(rows.map((r) => [r.unit_id, r.n]));
+  }
+
+  /** Quem aplicou, quantas doses que valem e em quantas pessoas diferentes. */
+  async byProfessional(
+    tx: TenantTransactionClient,
+    unitIds: readonly string[],
+    input: Partial<HistoryCriteria>,
+  ): Promise<{ id: string; name: string; applied: number; people: number }[]> {
+    if (unitIds.length === 0) return [];
+    const where = await this.validApplications(tx, unitIds, input, {});
+    return tx.$queryRaw`
+      SELECT w.id, w.name, count(*)::int AS applied,
+             count(DISTINCT ${mainPatientId(sql`p0.id`, sql`p0.duplicate_of_id`)})::int AS people
+        ${HISTORY_FROM}
+        JOIN users w ON w.tenant_id = a.tenant_id AND w.id = a.applied_by
+        JOIN patients p0 ON p0.tenant_id = a.tenant_id AND p0.id = a.patient_person_id
+       WHERE ${where} GROUP BY w.id, w.name ORDER BY applied DESC, lower(w.name), w.id`;
+  }
+
+  private async validApplications(
+    tx: TenantTransactionClient,
+    unitIds: readonly string[],
+    input: Partial<HistoryCriteria>,
+    options: { today?: Date; search?: PersonSearch; salesUnits?: readonly string[] },
+  ): Promise<Sql> {
+    const { today } = options;
+    const criteria: HistoryCriteria = {
+      personId: null,
+      vaccineId: null,
+      lot: '',
+      professionalId: null,
+      origin: null,
+      payment: null,
+      ...input,
+      status: 'valid',
+      from: today ? null : (input.from ?? null),
+      to: today ? null : (input.to ?? null),
+    };
+    const filters = await this.filters(
+      tx,
+      unitIds,
+      options.search ?? parseSearch('', null),
+      criteria,
+      options.salesUnits ?? [],
+    );
+    if (today) {
+      filters.push(sql`a.applied_at >= ${new Date(today.getTime() - 48 * 3_600_000)}`);
+      filters.push(
+        sql`(a.applied_at AT TIME ZONE u.timezone)::date = (${today}::timestamptz AT TIME ZONE u.timezone)::date`,
+      );
+    }
+    return joinSql(filters, ' AND ');
+  }
+
   async query(
     auth: RequestAuth,
     client: ClientInfo,
@@ -95,39 +212,25 @@ export class VaccinationRecordsService {
     const owner = { tenantId, userId: auth.user.id };
     const after = input.cursor ? this.cursors.decodeName('vaccination_applications', owner, input.cursor) : null;
     const search = parseSearch(input.search, this.queue.cpfIndexFor(auth, tenantId));
+    const salesUnits = idsOf(unitsThat(auth, 'sales.read'));
+    if (input.payment && salesUnits.length === 0) throw new ProblemException('access.forbidden');
     const outcome = await this.db.run(
       async (tx): Promise<{ ok: VaccinationHistoryPage } | { limited: number }> => {
         if (search.byCpf) {
           const refused = await this.patients.guardLookup(tx, auth, client, true);
           if (refused) return refused;
         }
-        const filters: Sql[] = [sql`a.unit_id = ANY (${idsOf(scope)}::uuid[])`];
+        const filters = await this.filters(tx, idsOf(scope), search, input, salesUnits);
         const byText = searchFilter(search, sql`a.patient_person_id`, sql`s.number`);
-        if (byText) filters.push(byText);
-        if (input.personId) {
-          filters.push(sql`a.patient_person_id = ANY (${await personAliases(tx, input.personId)}::uuid[])`);
-        }
-        if (input.vaccineId) filters.push(sql`a.vaccine_id = ${input.vaccineId}::uuid`);
-        if (input.lot) filters.push(containsText(sql`l.lot_number`, input.lot));
-        if (input.from) filters.push(sql`(a.applied_at AT TIME ZONE u.timezone)::date >= ${input.from}::date`);
-        if (input.to) filters.push(sql`(a.applied_at AT TIME ZONE u.timezone)::date <= ${input.to}::date`);
-        if (input.status) filters.push(sql`${RECORD_STATUS} = ${input.status}`);
         const where = joinSql(filters, ' AND ');
         const key = sql`(to_char(a.applied_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US')) COLLATE "C"`;
-        const from = sql`
-          FROM vaccine_applications a
-          JOIN units u ON u.tenant_id = a.tenant_id AND u.id = a.unit_id
-          JOIN stock_lots l ON l.tenant_id = a.tenant_id AND l.id = a.lot_id
-          JOIN dose_entitlements e ON e.tenant_id = a.tenant_id AND e.id = a.entitlement_id
-          JOIN sales s ON s.tenant_id = e.tenant_id AND s.id = e.sale_id`;
         const position = after ? sql`AND (${key}, a.id) < (${after.name}::text COLLATE "C", ${after.id}::uuid)` : sql``;
         const rows = await tx.$queryRaw<HistoryRow[]>`
           SELECT a.id, p.id AS person_id, coalesce(p.social_name, p.full_name) AS person_name, p.birth_date,
                  v.name AS vaccine_name, r.trade_name AS product_name, r.manufacturer, l.lot_number, a.dose, a.applied_at,
                  w.name AS vaccinator_name, a.unit_id, u.name AS unit_name, vp.name AS package_name, i.item_kind,
                  ${RECORD_STATUS} AS status, a.rectifies_id, ${reactionsOf(sql`a`)} AS reactions, ${key} AS sort_key
-            ${from}
-            JOIN sale_items i ON i.tenant_id = e.tenant_id AND i.id = e.sale_item_id
+            ${HISTORY_FROM}
             LEFT JOIN vaccine_packages vp ON vp.tenant_id = i.tenant_id AND vp.id = i.package_id
             JOIN patients p0 ON p0.tenant_id = a.tenant_id AND p0.id = a.patient_person_id
             JOIN patients p ON p.tenant_id = a.tenant_id AND p.id = ${mainPatientId(sql`p0.id`, sql`p0.duplicate_of_id`)}
@@ -141,7 +244,7 @@ export class VaccinationRecordsService {
         );
         let total: number | null = null;
         if (!after) {
-          const [row] = await tx.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n ${from} WHERE ${where}`;
+          const [row] = await tx.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n ${HISTORY_FROM} WHERE ${where}`;
           total = row?.n ?? 0;
           await this.audit.record(
             {

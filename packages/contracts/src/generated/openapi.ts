@@ -7905,6 +7905,125 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/vaccination-center/room/query': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** A sala por atendimento: quem espera, quem está em atendimento e quem ainda vai chegar */
+    post: operations['queryVaccinationRoom'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/vaccination-center/attendances/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Um atendimento por inteiro: identidade, doses, avisos e quem está com ele (leitura auditada) */
+    get: operations['getVaccinationAttendance'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/vaccination-center/attendances/{id}/transfer': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Assume um atendimento que está com outra pessoa, com o motivo (não registra aplicação) */
+    post: operations['transferVaccinationAttendance'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/vaccination-center/doses/{id}/outcome': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Se a dose já foi registrada, para conferir antes de repetir uma gravação que ficou sem resposta */
+    get: operations['getVaccinationDoseOutcome'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/vaccination-center/professionals': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Quem já aplicou ou iniciou atendimento nas unidades de quem consulta */
+    get: operations['listVaccinationProfessionals'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/vaccination-center/overview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Os números da gestão por unidade e no total, com as mesmas regras das listas */
+    post: operations['getVaccinationOverview'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/vaccination-center/overview/revenue': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Os lançamentos que formam o faturamento das doses aplicadas */
+    post: operations['queryVaccinationRevenue'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/fiscal/settings': {
     parameters: {
       query?: never;
@@ -11018,6 +11137,9 @@ export interface components {
         | 'forecast.other_unit'
         | 'forecast.rules_not_approved'
         | 'reaction.changed'
+        | 'attendance.not_in_service'
+        | 'attendance.taken'
+        | 'attendance.mismatch'
         | 'external_dose.already_voided'
         | 'fiscal.not_configured'
         | 'fiscal.sale_not_paid'
@@ -12759,6 +12881,7 @@ export interface components {
         | 'application.rectified'
         | 'application.document_printed'
         | 'vaccination_center.dose_viewed'
+        | 'vaccination_center.attendance_viewed'
         | 'vaccination_center.history_viewed'
         | 'vaccination_center.record_viewed'
         | 'vaccination_center.person_viewed'
@@ -12858,6 +12981,7 @@ export interface components {
         | 'appointment.schedule_updated'
         | 'appointment.schedule_reset'
         | 'appointment.service_started'
+        | 'appointment.service_transferred'
         | 'appointment.completed'
         | 'appointment.left'
         | 'appointment.schedule_exception_created'
@@ -26285,6 +26409,7 @@ export interface components {
         | 'application.rectified'
         | 'application.document_printed'
         | 'vaccination_center.dose_viewed'
+        | 'vaccination_center.attendance_viewed'
         | 'vaccination_center.history_viewed'
         | 'vaccination_center.record_viewed'
         | 'vaccination_center.person_viewed'
@@ -26384,6 +26509,7 @@ export interface components {
         | 'appointment.schedule_updated'
         | 'appointment.schedule_reset'
         | 'appointment.service_started'
+        | 'appointment.service_transferred'
         | 'appointment.completed'
         | 'appointment.left'
         | 'appointment.schedule_exception_created'
@@ -27112,6 +27238,11 @@ export interface components {
       backdateReason?: string | null;
       notes?: string | null;
       guidance?: string | null;
+      /**
+       * Format: uuid
+       * @default null
+       */
+      appointmentId: string | null;
     };
     VaccineApplication: {
       /** Format: uuid */
@@ -27628,7 +27759,7 @@ export interface components {
        * @default null
        * @enum {string|null}
        */
-      origin: 'package' | 'single' | null;
+      origin: 'package' | 'single' | 'private' | 'company' | null;
       /**
        * @default null
        * @enum {string|null}
@@ -27705,6 +27836,8 @@ export interface components {
       number: number;
       count: number;
       origin: components['schemas']['ApplicationOrigin'];
+      /** @enum {string} */
+      originKind?: 'private' | 'company' | 'package';
       packageBalance: {
         total: number;
         applied: number;
@@ -27897,6 +28030,21 @@ export interface components {
       vaccineId: string | null;
       /** @default  */
       lot: string;
+      /**
+       * Format: uuid
+       * @default null
+       */
+      professionalId: string | null;
+      /**
+       * @default null
+       * @enum {string|null}
+       */
+      origin: 'private' | 'company' | 'package' | null;
+      /**
+       * @default null
+       * @enum {string|null}
+       */
+      payment: 'paid' | 'partial' | 'unpaid' | null;
       /** @default null */
       cursor: string | null;
       /** @default 25 */
@@ -28480,6 +28628,426 @@ export interface components {
         /** Format: uuid */
         reactionId: string | null;
       }[];
+    };
+    VaccinationRoomRequest: {
+      /** Format: uuid */
+      unitId: string | null;
+      /**
+       * @default waiting
+       * @enum {string}
+       */
+      stage: 'waiting' | 'in_service' | 'expected' | 'purchase' | 'started';
+      /** @default  */
+      search: string;
+      /**
+       * Format: uuid
+       * @default null
+       */
+      vaccineId: string | null;
+      /** @default  */
+      lot: string;
+      /**
+       * @default null
+       * @enum {string|null}
+       */
+      origin: 'private' | 'company' | 'package' | null;
+      /**
+       * @default null
+       * @enum {string|null}
+       */
+      payment: 'paid' | 'partial' | 'unpaid' | null;
+      /**
+       * Format: uuid
+       * @default null
+       */
+      professionalId: string | null;
+      /**
+       * Format: date
+       * @default null
+       */
+      from: string | null;
+      /**
+       * Format: date
+       * @default null
+       */
+      to: string | null;
+      /** @default null */
+      cursor: string | null;
+      /** @default 25 */
+      limit: number;
+    };
+    VaccinationRoomPage: {
+      /** Format: date-time */
+      asOf: string;
+      /** Format: date */
+      today: string;
+      items: components['schemas']['VaccinationAttendance'][];
+      nextCursor: string | null;
+      total: number | null;
+      counts: {
+        waiting: number;
+        in_service: number;
+        expected: number;
+        purchase: number;
+        applied: number | null;
+      } | null;
+      matches: {
+        waiting: number;
+        in_service: number;
+        expected: number;
+        purchase: number;
+        applied: number | null;
+      } | null;
+      next: {
+        /** Format: uuid */
+        appointmentId: string;
+        unit: {
+          /** Format: uuid */
+          id: string;
+          name: string;
+        };
+        patient: components['schemas']['VaccinationPerson'];
+        inResults: boolean;
+      } | null;
+    };
+    VaccinationAttendance: {
+      key: string;
+      /** Format: uuid */
+      appointmentId: string | null;
+      code: string | null;
+      version: number | null;
+      /** @enum {string} */
+      stage: 'waiting' | 'in_service' | 'expected' | 'purchase' | 'done';
+      /** @enum {string|null} */
+      status:
+        | 'scheduled'
+        | 'confirmed'
+        | 'arrived'
+        | 'in_service'
+        | 'completed'
+        | 'left'
+        | 'no_show'
+        | 'cancelled'
+        | 'rescheduled'
+        | null;
+      /** @enum {string|null} */
+      kind: 'scheduled' | 'fit_in' | 'walk_in' | null;
+      patient: components['schemas']['VaccinationPerson'];
+      unit: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      /** Format: date-time */
+      startsAt: string | null;
+      /** Format: date-time */
+      arrivedAt: string | null;
+      /** Format: date-time */
+      startedAt: string | null;
+      /** Format: date-time */
+      finishedAt: string | null;
+      waitMinutes: number | null;
+      serviceMinutes: number | null;
+      professional: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      } | null;
+      mine: boolean;
+      doses: components['schemas']['VaccinationAttendanceDose'][];
+    };
+    VaccinationAttendanceDose: {
+      /** Format: uuid */
+      entitlementId: string | null;
+      vaccine: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      number: number | null;
+      count: number | null;
+      /** @enum {string|null} */
+      origin: 'private' | 'company' | 'package' | null;
+      packageName: string | null;
+      saleNumber: number | null;
+      /** @enum {string} */
+      status: 'open' | 'applied' | 'released' | 'reversed';
+      /** Format: uuid */
+      applicationId: string | null;
+      reservedLot: string | null;
+      /** @enum {string|null} */
+      block:
+        | 'no_person'
+        | 'package_unpaid'
+        | 'past_deadline'
+        | 'other_company'
+        | 'package_unit'
+        | 'registry_missing'
+        | 'guardian_missing'
+        | 'lot_empty'
+        | 'lot_pending'
+        | 'lot_reserved'
+        | 'lot_blocked'
+        | 'lot_recalled'
+        | 'lot_expired'
+        | 'lot_expired_vial'
+        | null;
+      /** @enum {string|null} */
+      payment: 'unpaid' | 'partial' | 'paid' | 'partially_refunded' | 'refunded' | null;
+    };
+    VaccinationAttendanceDetail: {
+      /** Format: date-time */
+      asOf: string;
+      attendance: components['schemas']['VaccinationAttendance'];
+      patient: {
+        /** Format: uuid */
+        personId: string;
+        name: string;
+        /** Format: date */
+        birthDate: string | null;
+        code: string;
+        isMinor: boolean;
+        guardians: {
+          /** Format: uuid */
+          id: string;
+          displayName: string;
+        }[];
+      };
+      alerts:
+        | {
+            /** @enum {string} */
+            kind: 'reaction' | 'screening_risk' | 'same_vaccine_recent';
+            /** Format: date */
+            on: string;
+            vaccineName: string;
+          }[]
+        | null;
+      sales: {
+        number: number;
+        /** Format: date-time */
+        soldAt: string;
+        unit: {
+          /** Format: uuid */
+          id: string;
+          name: string;
+        };
+        packageName: string | null;
+        /** @enum {string} */
+        term: 'not_required' | 'not_sent' | 'sent' | 'signed' | 'cancelled';
+        buyer: string | null;
+        financialResponsible: string | null;
+        showsPeople: boolean;
+      }[];
+      arrived: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      } | null;
+      started: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      } | null;
+      transfers: {
+        /** Format: date-time */
+        at: string;
+        from: {
+          /** Format: uuid */
+          id: string;
+          name: string;
+        };
+        to: {
+          /** Format: uuid */
+          id: string;
+          name: string;
+        };
+        /** @enum {string} */
+        reason: 'shift_change' | 'absence' | 'support' | 'wrong_start';
+      }[];
+      permissions: {
+        checkIn: boolean;
+        start: boolean;
+        transfer: boolean;
+        apply: boolean;
+        complete: boolean;
+        leave: boolean;
+      };
+    };
+    AttendanceTransferRequest: {
+      version: number;
+      /** @enum {string} */
+      reason: 'shift_change' | 'absence' | 'support' | 'wrong_start';
+    };
+    VaccinationDoseOutcome: {
+      /** Format: uuid */
+      entitlementId: string;
+      /** @enum {string} */
+      state: 'open' | 'applied' | 'closed';
+      application: {
+        /** Format: uuid */
+        id: string;
+        /** Format: date-time */
+        appliedAt: string;
+        /** Format: date-time */
+        recordedAt: string;
+        vaccinatorName: string;
+        lotNumber: string;
+        mine: boolean;
+      } | null;
+    };
+    VaccinationProfessionals: {
+      items: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      }[];
+    };
+    VaccinationOverviewRequest: {
+      /** Format: uuid */
+      unitId: string | null;
+      /** Format: date */
+      from: string;
+      /** Format: date */
+      to: string;
+      /**
+       * Format: uuid
+       * @default null
+       */
+      vaccineId: string | null;
+      /**
+       * Format: uuid
+       * @default null
+       */
+      professionalId: string | null;
+    };
+    VaccinationOverview: {
+      /** Format: date-time */
+      asOf: string;
+      /** Format: date */
+      today: string;
+      /** Format: date */
+      from: string;
+      /** Format: date */
+      to: string;
+      total: {
+        waiting: number;
+        inService: number;
+        appliedToday: number | null;
+        paidNotApplied: number | null;
+        overdue: number;
+        open: number;
+        applied: number | null;
+        wait: {
+          averageMinutes: number | null;
+          measured: number;
+          withoutArrival: number;
+        };
+        revenue: {
+          amount: string;
+          doses: number;
+        } | null;
+      };
+      units: {
+        waiting: number;
+        inService: number;
+        appliedToday: number | null;
+        paidNotApplied: number | null;
+        overdue: number;
+        open: number;
+        applied: number | null;
+        wait: {
+          averageMinutes: number | null;
+          measured: number;
+          withoutArrival: number;
+        };
+        revenue: {
+          amount: string;
+          doses: number;
+        } | null;
+        unit: {
+          /** Format: uuid */
+          id: string;
+          name: string;
+        };
+        official: {
+          enabled: boolean;
+          pending: number;
+          errors: number;
+          review: number;
+          late: number;
+        } | null;
+      }[];
+      professionals:
+        | {
+            professional: {
+              /** Format: uuid */
+              id: string;
+              name: string;
+            };
+            applied: number;
+            people: number;
+            averageServiceMinutes: number | null;
+          }[]
+        | null;
+    };
+    VaccinationRevenueRequest: {
+      /** Format: uuid */
+      unitId: string | null;
+      /** Format: date */
+      from: string;
+      /** Format: date */
+      to: string;
+      /**
+       * Format: uuid
+       * @default null
+       */
+      vaccineId: string | null;
+      /**
+       * Format: uuid
+       * @default null
+       */
+      professionalId: string | null;
+      /** @default null */
+      cursor: string | null;
+      /** @default 25 */
+      limit: number;
+    };
+    VaccinationRevenuePage: {
+      items: {
+        /** Format: uuid */
+        id: string;
+        /** @enum {string} */
+        kind: 'dose_applied' | 'dose_reversed' | 'adjustment';
+        /** Format: date */
+        on: string;
+        amount: string;
+        saleNumber: number;
+        vaccineName: string;
+        /** @enum {string} */
+        origin: 'private' | 'company' | 'package';
+        packageName: string | null;
+        soldUnit: {
+          /** Format: uuid */
+          id: string;
+          name: string;
+        };
+        appliedUnit: {
+          /** Format: uuid */
+          id: string;
+          name: string;
+        };
+        /** Format: uuid */
+        applicationId: string | null;
+      }[];
+      nextCursor: string | null;
+      total: {
+        amount: string;
+        entries: number;
+      } | null;
     };
     FiscalSettingsList: {
       items: components['schemas']['FiscalSettings'][];
@@ -37877,6 +38445,7 @@ export interface operations {
           | 'application.rectified'
           | 'application.document_printed'
           | 'vaccination_center.dose_viewed'
+          | 'vaccination_center.attendance_viewed'
           | 'vaccination_center.history_viewed'
           | 'vaccination_center.record_viewed'
           | 'vaccination_center.person_viewed'
@@ -37976,6 +38545,7 @@ export interface operations {
           | 'appointment.schedule_updated'
           | 'appointment.schedule_reset'
           | 'appointment.service_started'
+          | 'appointment.service_transferred'
           | 'appointment.completed'
           | 'appointment.left'
           | 'appointment.schedule_exception_created'
@@ -68724,7 +69294,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `conflict.idempotency`, `application.entitlement_unavailable`, `dose.other_entity`, `application.screening_outdated` */
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `application.entitlement_unavailable`, `dose.other_entity`, `application.screening_outdated`, `attendance.not_in_service`, `attendance.taken` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -68734,7 +69304,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `application.package_not_paid`, `package.unit_not_allowed`, `package.expired`, `application.lot_unavailable`, `application.screening_blocked`, `application.registry_required`, `application.guardian_required` */
+      /** @description Problem (application/problem+json): `application.package_not_paid`, `package.unit_not_allowed`, `package.expired`, `application.lot_unavailable`, `application.screening_blocked`, `application.registry_required`, `application.guardian_required`, `attendance.mismatch` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -70708,6 +71278,443 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `resource.not_found` */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  queryVaccinationRoom: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['VaccinationRoomRequest'];
+      };
+    };
+    responses: {
+      /** @description Página da etapa, com as contagens na primeira */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VaccinationRoomPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `patient.usage_limit_reached` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getVaccinationAttendance: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Atendimento */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VaccinationAttendanceDetail'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  transferVaccinationAttendance: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AttendanceTransferRequest'];
+      };
+    };
+    responses: {
+      /** @description Atendimento, agora com quem assumiu */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VaccinationAttendanceDetail'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `attendance.not_in_service`, `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getVaccinationDoseOutcome: {
+    parameters: {
+      query: {
+        unitId: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Situação da dose */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VaccinationDoseOutcome'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listVaccinationProfessionals: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Nomes para os filtros */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VaccinationProfessionals'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getVaccinationOverview: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['VaccinationOverviewRequest'];
+      };
+    };
+    responses: {
+      /** @description Agora, hoje e no período */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VaccinationOverview'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  queryVaccinationRevenue: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['VaccinationRevenueRequest'];
+      };
+    };
+    responses: {
+      /** @description Página de lançamentos, com o total na primeira */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VaccinationRevenuePage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
         headers: {
           [name: string]: unknown;
         };
