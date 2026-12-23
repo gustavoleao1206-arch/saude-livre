@@ -47,37 +47,43 @@ Firefox. "API real" é o navegador com a API e o banco locais (`envio-datasus-re
 | 05. Lote ausente ou código inválido | ✅ passou | API: a pendência aponta o cadastro certo e a fila retoma sozinha. Navegador: o campo do CNES, do código do catálogo e do CPF já vem em foco |
 | 06. Queda depois do aceite, duplo clique, reinício | ✅ passou | API: a consulta vincula o registro; duas filas ao mesmo tempo não pegam a mesma dose; a consulta usa o que foi enviado, mesmo que a credencial e o cadastro mudem. Navegador: um clique duplo faz um pedido |
 | 07. Token expirado, certificado vencido, recusa, indisponibilidade | ✅ passou | API e protocolo: quatro situações, quatro ações. O token renova sozinho; o certificado vencido nem chama a RNDS |
-| 08. Dose já enviada por outra via; retificação | ✅ passou | API: a dose anterior ao início fica protegida; a retificação guarda todas as versões; a exclusão espera uma pessoa |
+| 08. Dose já enviada por outra via; retificação | ✅ passou | API: a dose anterior ao início fica protegida; a retificação guarda todas as versões; a exclusão espera uma pessoa; estornada e aplicada de novo, a dose não vai duas vezes |
 | 09. Outra unidade; homologação e produção | ✅ passou | API: 404 fora do alcance, em toda rota nova; cada ambiente só vê a própria fila. Mais a matriz de isolamento entre redes |
 | 10. Migração e totais | ✅ passou | API: os totais batem com a base. Ensaio da migração (seção 6): nenhuma linha mudou |
 
 ## 4. Verificações executadas
 
-Tudo em 23/12/2026, na worktree, no código final já com a `develop` (`a52a3bfe`). `pnpm check` foi executado por partes, ao mesmo tempo.
+Tudo em 23/12/2026, na worktree, com a `develop` (`a52a3bfe`) dentro. `pnpm check` foi executado por partes. As linhas marcadas com * são do código anterior à última
+correção (`82ba30d8`), que só mexeu na fila, na lista e na conversa do envio; a CI repete no código final tudo o que é
+automático, menos o ensaio da migração, que não mudou.
 
 | Verificação | Resultado |
 |---|---|
 | Formatação, tipos e lint do repositório inteiro | sem erro, com 2 avisos já conhecidos do React Compiler |
 | Contratos | 55 arquivos, 710 testes, sem falha. OpenAPI regenerado sem diferença |
-| API, suíte inteira, com PostgreSQL de teste | 213 arquivos passaram e 7 pulados; 2.603 testes passaram e 43 pulados; nenhuma falha |
-| Telas (Vitest) | 269 arquivos, 4.604 testes, sem falha |
-| Navegador, build de produção, tela **ligada** (Chrome e Firefox) | 32 passaram (16 em cada) |
-| Navegador, build de produção, tela **desligada**: a lista inteira do Chrome | 404 passaram; 178 pulados pelas próprias condições (a chave de cada tela); nenhuma falha |
-| API e banco reais (`pnpm test:e2e:fullstack`) | tela ligada, `fullstack-datasus`: 20 passaram. Tela e envio desligados, em modo de produção, até `fullstack-applications`: 67 passaram |
-| Migração: ensaio e volta de versão | 196 tabelas e 798 linhas iguais antes e depois; código anterior no banco migrado: 24 de 25 (seção 6) |
+| API, suíte inteira, com PostgreSQL de teste | 213 arquivos passaram e 7 pulados; 2.605 testes passaram e 43 pulados. Quatro deles falharam na bateria, com três sessões testando neste computador, e passaram ao repetir os dois arquivos sozinhos (explicação abaixo) |
+| Telas (Vitest) | 269 arquivos, 4.605 testes, sem falha |
+| Navegador, build de produção, tela **ligada** (Chrome e Firefox) | 34 passaram (17 em cada) |
+| Navegador, build de produção, tela **desligada**: a lista inteira do Chrome * | 404 passaram; 178 pulados pelas próprias condições (a chave de cada tela); nenhuma falha |
+| API e banco reais (`pnpm test:e2e:fullstack`) | tela ligada, `fullstack-datasus`: 20 passaram. Tela e envio desligados, em modo de produção, até `fullstack-applications`: 67 passaram * |
+| Migração: ensaio e volta de versão * | 196 tabelas e 798 linhas iguais antes e depois; código anterior no banco migrado: 24 de 25 (seção 6) |
 | `gitleaks` em cada commit | nenhum vazamento |
 | `pnpm audit` de produção, nível alto | sem alerta novo; os 3 já dispensados na `develop` continuam dispensados |
 
-Na tela nova: 1440, 1158, 768, 390 e 320 px, claro e escuro, axe (WCAG 2.2 AA), só pelo teclado, sem rolagem lateral. As capturas, com dados fictícios, estão em
+Na tela nova: 1440, 1158, 1024, 768, 390 e 320 px, claro e escuro, axe (WCAG 2.2 AA), só pelo teclado, sem rolagem lateral. As capturas, com dados fictícios, estão em
 `docs/envio-datasus/capturas/`.
 
 **Falhas que apareceram no caminho, e a causa de cada uma**
 
 - *`commerce.spec.ts`, "fechamento forçado cego".* Defeito desta branch, só nos dados fictícios: eles supunham que quem abre a sessão tem todas as unidades. Corrigido
   em `mocks/official-records/data.ts`. Só apareceu quando esse arquivo entrou na bateria; por isso a lista do Chrome foi rodada inteira.
+- *Lista em 768 px, só na CI.* No Linux a letra ocupa um pouco mais, e a lista passava da tela. A medição de 320 a 1440 px, de 8 em 8, achou o mesmo em 1024 px
+  em qualquer máquina: a data nunca quebrava. Agora quebra, e a largura de 1024 px entrou no teste.
 - *`stock.spec.ts`, "Aplicador corrige leitura fora da faixa", no escuro a 375 px.* Falhou uma vez na primeira bateria e passou nas duas seguintes. É de uma tela que
   esta branch não tocou, e a causa não foi investigada.
-- *Cinco testes da API por tempo esgotado, na primeira bateria.* Passaram sozinhos, sem a máquina ocupada. No código final, os 2.603 passaram.
+- *Testes da API por tempo esgotado, com o computador ocupado.* Cinco na primeira bateria e quatro na última; todos passaram ao repetir. Um dos quatro não era de tempo:
+  a contenção de `isolation.e2e` acusou três diferenças. A explicação mais provável é o teste anterior do arquivo, que estourou o limite e continuou mexendo nos mesmos dados. Sozinho, o arquivo
+  passa inteiro (10 de 10), e o teste que estourou leva 51 s dos 180 s que tem.
 - *Abrir a correção no catálogo.* A ficha e a janela do código, montadas juntas, escondiam uma à outra do leitor de tela. A janela agora abre depois da ficha.
 
 ## 5. Revisões independentes
@@ -122,6 +128,12 @@ fontes oficiais antes de corrigir. Todos foram corrigidos nesta branch, menos o 
 | 12. Nome acessível do botão de atualizar | baixa | Leva a hora da última leitura |
 | 13. O nome do menu muda com a chave desligada | baixa | Documentado (seção 1) |
 
+**Depois das duas revisões**, ao comparar esta branch com a da Central de Vacinação (T-0105):
+
+| Achado | Gravidade | Destino e prova |
+|---|---|---|
+| Dose confirmada, estornada e aplicada de novo: o registro novo saía com o anterior ainda na RNDS, e a pessoa ficava com a dose em dobro | alta | O novo espera o anterior sair, ou a decisão de uma pessoa. Vale também quando o anterior é de antes do início do envio. O teste falhou antes da correção (dois envios) e passa depois. 08f, 08g e `tests/official-records` |
+
 **Conferido e certo pelas duas:** rede sempre da sessão; RLS nas tabelas novas; outra unidade ou rede recebe 404; token só na memória; CPF e CNS mascarados; busca fora
 da URL; volta por lista fechada, sem redirecionamento aberto; a fila só mexe nas tabelas do envio e na auditoria.
 
@@ -140,7 +152,21 @@ executado: não há chave configurada.
 - **Volta de versão.** O código da `develop`, rodando no banco já migrado, passa nos testes de aplicação e de pacote, menos um: o estorno de dose confirmada pede a
   exclusão remota sozinho, e o banco agora recusa. É a trava desejada. Por isso, voltar a versão pede `RNDS_PROVIDER=disabled` (`ATIVACAO.md`, seção 5).
 
-## 7. Arquivos
+## 7. Junção com a Central de Vacinação (T-0105)
+
+O escopo dela é o resto de `modules/applications` e de `features/applications`. Esta branch mexeu ali só no que o envio exige:
+
+- `applications.service.ts`: os trechos da fila (registro, estorno, contexto e a situação do envio na resposta) e, fora deles, o campo `ria` das opções da
+  aplicação (o que a tela já pode preencher e a pergunta que só a BCG tem).
+- `flow.tsx`: oito linhas, para usar os campos do contexto que agora vivem em `ria-context.tsx`.
+- `contracts/applications.ts`: campos opcionais do envio e `leprosyContact`.
+
+**A correção de registro da Central** estorna a dose e cria outra aplicação, com outro registro na fila. Com a trava da seção 5, uma dose já aceita não fica em dobro: o
+registro corrigido espera a decisão sobre o anterior. O caminho oficial para lote, data ou dose errados é a **substituição** (`relatesTo`), não a exclusão, que a
+NT 9/2021 só admite para pessoa errada ou duplicidade. Ligar a correção da Central à substituição (`replace`) fica para depois da junção, porque depende do
+`rectifies_id`, que só existe lá.
+
+## 8. Arquivos
 
 - **Contratos:** `official-records-workspace.ts`, `rnds-private-doses.ts`, `rnds-terminology.ts`, `applications.ts`, `official-records.ts`, `audit.ts`, `problems.ts`.
 - **API:** `src/modules/official-records/**` (montagem do documento, transmissor, canal, fila, tela e configuração), `modules/applications`,
@@ -151,7 +177,7 @@ executado: não há chave configurada.
 - **Infra e CI:** `OFFICIAL_RECORDS_REDESIGN_UNITS` em `supervise.sh` e no job `telas-novas`.
 - **Documentação:** `docs/envio-datasus/**`, ADR-0066, `DEVELOPMENT_STATUS.md` e `ROADMAP.md`.
 
-## 8. O que não foi validado
+## 9. O que não foi validado
 
 - **Homologação na RNDS.** Depende da credencial de cada unidade e do certificado, que só o proprietário pode usar. O roteiro está em `ROTEIRO-INTEGRADOR.md`.
 - **Validador oficial em Java.** Precisa de um programa que não está nesta máquina. O documento foi conferido por um recorte dos perfis 1.0.0.
@@ -159,7 +185,7 @@ executado: não há chave configurada.
 - Aparelhos de verdade e leitores de tela reais: só o navegador em cada largura e o axe.
 - Dados reais das duas unidades: nenhum foi lido.
 
-## 9. Decisões do proprietário e do responsável técnico
+## 10. Decisões do proprietário e do responsável técnico
 
 Todas em `docs/envio-datasus/PENDENCIAS.md`, com a recomendação de cada uma. As que travam o começo: quem desliga o envio do sistema anterior e quando, qual unidade
 começa, e o código da dose anual de influenza.
