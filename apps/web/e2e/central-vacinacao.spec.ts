@@ -30,10 +30,20 @@ const evidence = async (page: Page, name: string) => {
   await settled(page);
   await page.screenshot({ path: join(process.env.CCA_EVIDENCE, `${name}.png`), animations: "disabled" });
 };
-const fits = async (page: Page, name: string) =>
-  expect
-    .soft(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `rolagem lateral: ${name}`)
-    .toBeLessThanOrEqual(0);
+const fits = async (page: Page, name: string) => {
+  const over = await page.evaluate(() => ({
+    page: document.documentElement.scrollWidth - innerWidth,
+    // A tabela também não passa da borda do quadro em que está: a página não rola, mas o botão ficaria para fora.
+    table: Math.max(
+      0,
+      ...[...document.querySelectorAll("main table")].map(
+        (t) => t.getBoundingClientRect().right - t.parentElement!.getBoundingClientRect().right,
+      ),
+    ),
+  }));
+  expect.soft(over.page, `rolagem lateral: ${name}`).toBeLessThanOrEqual(0);
+  expect.soft(over.table, `tabela fora do quadro: ${name}`).toBeLessThanOrEqual(1);
+};
 const accessible = async (page: Page, name: string) => {
   const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
   expect
@@ -124,6 +134,27 @@ for (const [device, width, height] of volumes)
     await expect(page.getByText("Nenhuma dose encontrada para estes filtros")).toBeVisible();
     await evidence(page, `${device}-sala-vazia`);
   });
+
+test("a tabela cabe no quadro em toda largura de janela, para a administração e para a recepção", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(90_000);
+  for (const profile of ["admin", "recepcao"] as const) {
+    await signIn(context, profile);
+    await world(context, { many: 40 });
+    const views =
+      profile === "admin" ? (["sala", "retornos", "historico", "reacoes"] as const) : (["sala", "retornos"] as const);
+    for (const view of views) {
+      await page.goto(`/aplicacoes?aba=${view}&periodo=all${view === "retornos" ? "&ver=all" : ""}`);
+      await settled(page);
+      for (const width of [1600, 1440, 1366, 1280, 1152, 1024, 900, 768, 600, 480, 375]) {
+        await page.setViewportSize({ width, height: 900 });
+        await fits(page, `${profile}, ${view}, ${width} px`);
+      }
+    }
+  }
+});
 
 test("cenário 1: fila vazia, busca sem resultado, falha e falta de acesso têm mensagens e saídas próprias", async ({
   page,

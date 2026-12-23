@@ -75,7 +75,7 @@
 }
 
 /* Tablet: a origem e o pagamento ficam atrás de "Detalhes", e o resto continua numa linha só. */
-@container (max-width: 55.99rem) {
+@container (max-width: 65.99rem) {
   .table,
   .table tbody {
     display: block;

@@ -140,6 +140,8 @@ export function createCenterStore({ many = 0, empty = false }: { many?: number; 
     lot(52, CENTER.hexa, "HEXA-B2", 400, 8),
     lot(53, CENTER.flu, "GRIPE-A1", 60, 4),
     lot(54, CENTER.zoster, "ZOSTER-A1", 200, 1),
+    // Com a fila cheia, um lote de número comprido: a etiqueta tem de caber na linha.
+    ...(many ? [lot(55, CENTER.flu, "GRIPE-NUMERO-COMPRIDO-26A", 300, 1)] : []),
   ];
   const dose = (
     entitlementId: string,
@@ -205,6 +207,7 @@ export function createCenterStore({ many = 0, empty = false }: { many?: number; 
       dose(centerId(2000 + i), p.personId, CENTER.flu, {
         ...booked(3000 + i, today, "10:00", "scheduled"),
         saleNumber: 5000 + i,
+        reservedLotId: i === 0 ? centerId(55) : null,
       }),
     );
   }

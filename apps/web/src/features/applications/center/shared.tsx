@@ -119,7 +119,12 @@ export function DoseSituation({
       ) : (
         <Chip>Sem horário</Chip>
       )}
-      {dose.reservedLot && <Chip tone="success">Lote {dose.reservedLot} reservado</Chip>}
+      {dose.reservedLot && (
+        <Chip tone="success">
+          {/* O número do lote pode ser comprido: a etiqueta quebra, para não empurrar o botão para fora do quadro. */}
+          <span className="wrap-anywhere whitespace-normal">Lote {dose.reservedLot} reservado</span>
+        </Chip>
+      )}
       {dose.overdue && <Chip tone="danger">Atrasada</Chip>}
     </span>
   );
