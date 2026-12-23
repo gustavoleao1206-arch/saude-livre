@@ -12,9 +12,10 @@ const iso = (date: Date) => date.toISOString().slice(0, 10);
 /** Data de nascimento de quem tem hoje `months` meses completos (com folga de alguns dias). */
 export function bornMonthsAgo(months: number): string {
   const date = new Date();
-  date.setUTCDate(1);
-  date.setUTCMonth(date.getUTCMonth() - months - 1);
-  date.setUTCDate(20);
+  // O dia 28 existe em todo mês; três dias antes, o mês já está completo em qualquer fuso.
+  date.setUTCDate(Math.min(date.getUTCDate(), 28));
+  date.setUTCMonth(date.getUTCMonth() - months);
+  date.setUTCDate(date.getUTCDate() - 3);
   return iso(date);
 }
 const child = (fullName: string, birthDate: string, rest: Partial<C.PatientCreateRequest> = {}) =>
