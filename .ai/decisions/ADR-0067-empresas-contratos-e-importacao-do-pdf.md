@@ -25,7 +25,7 @@ unidade só e nenhum documento. No contrato ativo nada muda, nem por aditivo. Pa
 5. **A importação é um registro próprio e retomável** (`company_contract_imports`), com os documentos (`company_contract_documents`), a leitura de cada um e as
    correções da pessoa em separado. Reler, trocar ou anexar um arquivo refaz a junção e preserva as correções.
 6. **Confirmar é uma transação só:** empresa (nova ou vinculada), contrato, unidades, condições, tabela de preços e documentos. O contrato nasce
-   **rascunho**. A ativação segue como hoje, com as mesmas travas. Repetir a confirmação devolve o mesmo resultado.
+   **rascunho**. A ativação mantém as travas de antes e passa a pedir outra pessoa (item 27). Repetir a confirmação devolve o mesmo resultado.
 7. **O mesmo arquivo não entra duas vezes** (SHA-256 por rede): o reenvio devolve a importação que já existe ou o contrato criado por ela.
 8. **O preço tem vigência** (`company_contract_price_tables` e `company_contract_price_items`). Cada tabela é um retrato completo: aditivo parcial copia o que não
    mudou. A lista antiga (`company_contract_prices`) continua valendo como a tabela inicial do cadastro manual. Vale a tabela aprovada mais nova que
@@ -61,6 +61,14 @@ unidade só e nenhum documento. No contrato ativo nada muda, nem por aditivo. Pa
 25. **A fila do reconhecimento de imagem é a mesma de Contas a pagar.** Uma página por vez, para não pesar no servidor. O arquivo trocado, retirado ou descartado
     para de ser lido na hora.
 26. **A chave do aviso visto aceita `companies:`.** A regra antiga do banco recusava o lote inteiro quando havia um aviso de contrato no meio.
+27. **Ativar o contrato também é de outra pessoa** (decisão do proprietário, 23/12/2026). Quem lançou ou alterou o rascunho não ativa: conta quem criou o contrato, à mão ou pela
+    importação, e todos que editaram, mesmo que outra pessoa tenha mexido depois. É a mesma regra dos pedidos de compra.
+    - A lista de quem editou (`editor_ids`) só cresce. A API recusa com `contract.self_approval`, e um gatilho do banco recusa também.
+    - Mudar a retenção na fonte ou o responsável pelos avisos não conta como edição: não muda preço nem condição.
+    - Vale na tela nova e na anterior, nas duas unidades, sem depender de `COMPANIES_REDESIGN_UNITS`. Contrato já ativo não muda.
+    - Alternativa recusada: deixar o administrador da rede ativar o próprio contrato quando está sozinho. O contrato muda o que é cobrado, e a exceção tiraria o sentido da regra.
+    - Custo: a rede precisa de duas pessoas ativas com o papel Administrador da rede ou Financeiro. Com só duas, quem confere não corrige: pede a correção a quem lançou. A tela avisa
+      antes de salvar.
 
 ## 3. O que a importação não faz
 
