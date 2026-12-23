@@ -103,6 +103,7 @@ export * from './addresses.js';
 export * from './sales-desk.js';
 
 export * from './catalog-search.js';
+export * from './receipt-match.js';
 export * from './catalog-workspace.js';
 export * from './catalog-rules.js';
 export * from './package-offers.js';

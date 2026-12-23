@@ -166,7 +166,15 @@ export function commercialUnitFromText(text: string): CommercialUnit | null {
 export const NfeDraftItemSchema = z
   .object({
     itemNumber: z.number().int().min(1),
+    /** O GTIN da embalagem comercial (`cEAN`). O da unidade tributável só entra aqui quando ela é a mesma da comercial. */
     gtin: z.string().nullable(),
+    /** (0.93.0, ADR-0070) O código de barras como veio, quando não é um GTIN válido ("SEM GTIN" e vazio não contam). */
+    invalidGtin: z.string().nullable().optional(),
+    /** (0.93.0) A unidade tributável da nota, quando difere da comercial: serve de pista, nunca de identificação. */
+    taxable: z
+      .object({ gtin: z.string().nullable(), unitText: z.string(), quantity: z.string() })
+      .nullable()
+      .optional(),
     /**
      * (0.51.0, ADR-0045 etapa 2) Código do produto no fornecedor (`cProd`), NCM e CFOP, quando a leitura traz (o XML
      * traz; a leitura da DANFE, ainda não).

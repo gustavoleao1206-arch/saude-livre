@@ -872,6 +872,8 @@ model VaccineProduct {
   openVialHours        Int?      @map("open_vial_hours")
   storageMinC          Decimal   @default(2) @map("storage_min_c") @db.Decimal(4, 1)
   storageMaxC          Decimal   @default(8) @map("storage_max_c") @db.Decimal(4, 1)
+  /// (0.93.0, ADR-0070) Volume do frasco ou da seringa, só para reconhecer a caixa: nunca entra na conta das doses
+  volumeMl             Decimal?  @map("volume_ml") @db.Decimal(6, 3)
   firstUsedAt          DateTime? @map("first_used_at") @db.Timestamptz(6)
   /// active | inactive
   status               String    @default("active")
@@ -1656,18 +1658,22 @@ model StockScheduledReport {
 }
 
 model StockSupplierCode {
-  tenantId       String   @map("tenant_id") @db.Uuid
-  id             String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  supplierId     String   @map("supplier_id") @db.Uuid
-  code           String
-  productId      String   @map("product_id") @db.Uuid
+  tenantId           String   @map("tenant_id") @db.Uuid
+  id                 String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  supplierId         String   @map("supplier_id") @db.Uuid
+  code               String
+  productId          String   @map("product_id") @db.Uuid
   /// pack | vial | dose
-  commercialUnit String   @map("commercial_unit")
-  confirmedBy    String   @map("confirmed_by") @db.Uuid
-  confirmedAt    DateTime @default(now()) @map("confirmed_at") @db.Timestamptz(6)
-  lastReceiptId  String?  @map("last_receipt_id") @db.Uuid
-  lastUsedAt     DateTime @default(now()) @map("last_used_at") @db.Timestamptz(6)
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  commercialUnit     String   @map("commercial_unit")
+  confirmedBy        String   @map("confirmed_by") @db.Uuid
+  confirmedAt        DateTime @default(now()) @map("confirmed_at") @db.Timestamptz(6)
+  lastReceiptId      String?  @map("last_receipt_id") @db.Uuid
+  lastUsedAt         DateTime @default(now()) @map("last_used_at") @db.Timestamptz(6)
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// (0.93.0, ADR-0070) Como a nota veio na última confirmação; nulos nos vínculos de antes
+  invoiceDescription String?  @map("invoice_description")
+  invoiceGtin        String?  @map("invoice_gtin") @db.VarChar(14)
+  invoiceUnit        String?  @map("invoice_unit")
 
   supplier    Supplier       @relation(fields: [tenantId, supplierId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   product     VaccineProduct @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
@@ -1864,15 +1870,18 @@ model StockReceiptItemLot {
 
 /// Recusa na porta: o que a nota trouxe e não entrou (não gera movimento).
 model StockReceiptRefusal {
-  tenantId       String  @map("tenant_id") @db.Uuid
-  id             String  @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  receiptId      String  @map("receipt_id") @db.Uuid
-  productId      String  @map("product_id") @db.Uuid
-  commercialUnit String  @map("commercial_unit")
-  quantity       Int
+  tenantId          String  @map("tenant_id") @db.Uuid
+  id                String  @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  receiptId         String  @map("receipt_id") @db.Uuid
+  productId         String  @map("product_id") @db.Uuid
+  commercialUnit    String  @map("commercial_unit")
+  quantity          Int
   /// damaged | temperature | divergence | expired | other
-  reason         String
-  note           String?
+  reason            String
+  note              String?
+  /// (0.93.0, ADR-0070) O item da nota e as doses recusadas; nulos nas recusas soltas
+  invoiceItemNumber Int?    @map("invoice_item_number")
+  doses             Int?
 
   receipt StockReceipt   @relation(fields: [tenantId, receiptId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   product VaccineProduct @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)

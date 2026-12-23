@@ -10,6 +10,7 @@ import {
   UuidSchema,
 } from './common.js';
 import { MoneyValueSchema, UnitPriceValueSchema } from './money.js';
+import { RECEIPT_GTIN_STATUSES, RECEIPT_REVIEW_CODES } from './receipt-match.js';
 import { IsoDateSchema } from './patients.js';
 import {
   StockBlockOriginSchema,
@@ -156,6 +157,10 @@ export const StockReceiptMatchRequestSchema = z
           gtin: z.string().max(20).nullable().default(null),
           anvisaCode: z.string().max(20).nullable().default(null),
           description: z.string().max(500).default(''),
+          /** (0.93.0, ADR-0070) A unidade comercial como veio na nota ("CX"). */
+          commercialUnitText: z.string().max(20).nullable().default(null),
+          /** (0.93.0) O GTIN da unidade tributável, quando ela difere da comercial. Só sugere. */
+          taxableGtin: z.string().max(20).nullable().default(null),
         }),
       )
       // (0.81.0) 100: vacinas e insumos da mesma nota são procurados juntos; cada um tem até 50 na entrada.
@@ -179,6 +184,11 @@ const MatchProductSchema = z.object({
   manufacturer: z.string(),
   vaccineName: z.string(),
 });
+/** (0.93.0) A sugestão com o motivo e com o que não combina, em pt-BR. */
+const MatchSuggestionSchema = MatchProductSchema.extend({
+  reasons: z.array(z.string()).optional(),
+  cautions: z.array(z.string()).optional(),
+});
 
 export const StockReceiptMatchSchema = z
   .object({
@@ -196,7 +206,15 @@ export const StockReceiptMatchSchema = z
         /** O código memorizado aponta uma apresentação e o GTIN ou o registro, outra. */
         conflict: z.boolean(),
         /** Sugestões para a pessoa escolher (nome parecido ou os lados do conflito). Nunca escolhidas sozinhas. */
-        suggestions: z.array(MatchProductSchema),
+        suggestions: z.array(MatchSuggestionSchema),
+        /** (0.93.0, ADR-0070) O GTIN da nota: válido, ausente ("SEM GTIN") ou inválido. */
+        gtinStatus: z.enum(RECEIPT_GTIN_STATUSES).optional(),
+        /** (0.93.0) O que mudou ou não combina: a tela pede confirmação antes de usar `productId`. */
+        review: z.array(z.object({ code: z.enum(RECEIPT_REVIEW_CODES), message: z.string() })).optional(),
+        /** (0.93.0) Apresentações desativadas com o mesmo código: citadas, nunca escolhidas. */
+        inactive: z.array(MatchProductSchema.extend({ matchedBy: StockMatchMethodSchema })).optional(),
+        /** (0.93.0) Quando o código do fornecedor foi confirmado pela última vez. */
+        linkConfirmedAt: IsoDateTimeSchema.nullable().optional(),
         /** (0.70.0) O item é um insumo já conhecido, pelo código do fornecedor ou pelo GTIN; nulo se é vacina ou novo. */
         consumable: z
           .object({ id: UuidSchema, unitsPerPackage: z.number().int().min(1).nullable() })

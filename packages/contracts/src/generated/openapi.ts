@@ -14025,6 +14025,12 @@ export interface components {
     NfeDraftItem: {
       itemNumber: number;
       gtin: string | null;
+      invalidGtin?: string | null;
+      taxable?: {
+        gtin: string | null;
+        unitText: string;
+        quantity: string;
+      } | null;
       supplierCode?: string | null;
       ncm?: string | null;
       cfop?: string | null;
@@ -14159,6 +14165,10 @@ export interface components {
         anvisaCode: string | null;
         /** @default  */
         description: string;
+        /** @default null */
+        commercialUnitText: string | null;
+        /** @default null */
+        taxableGtin: string | null;
       }[];
     };
     StockReceiptMatch: {
@@ -14179,7 +14189,28 @@ export interface components {
           tradeName: string;
           manufacturer: string;
           vaccineName: string;
+          reasons?: string[];
+          cautions?: string[];
         }[];
+        /** @enum {string} */
+        gtinStatus?: 'valid' | 'missing' | 'invalid';
+        review?: {
+          /** @enum {string} */
+          code:
+            'gtin_differs' | 'volume_differs' | 'volume_changed' | 'unit_changed' | 'pack_changed' | 'audience_differs';
+          message: string;
+        }[];
+        inactive?: {
+          /** Format: uuid */
+          id: string;
+          tradeName: string;
+          manufacturer: string;
+          vaccineName: string;
+          /** @enum {string} */
+          matchedBy: 'supplier_code' | 'gtin' | 'anvisa';
+        }[];
+        /** Format: date-time */
+        linkConfirmedAt?: string | null;
         /** @default null */
         consumable: {
           /** Format: uuid */
@@ -14415,6 +14446,12 @@ export interface components {
       items: {
         itemNumber: number;
         gtin: string | null;
+        invalidGtin?: string | null;
+        taxable?: {
+          gtin: string | null;
+          unitText: string;
+          quantity: string;
+        } | null;
         supplierCode?: string | null;
         ncm?: string | null;
         cfop?: string | null;
@@ -14496,6 +14533,21 @@ export interface components {
           holdReason: string | null;
           checkedSignature: string | null;
         }[];
+        /** @enum {string|null} */
+        identifiedBy?: 'supplier_code' | 'gtin' | 'anvisa' | 'box' | 'person' | 'registered' | null;
+        conferredSignature?: string | null;
+        refused?: boolean;
+        refusedDoses?: number | null;
+        refusalReason?: ('damaged' | 'temperature' | 'divergence' | 'expired' | 'other') | '';
+        refusalNote?: string | null;
+        rememberSupplierCode?: boolean;
+        boxReading?: {
+          gtin: string | null;
+          lotNumber: string | null;
+          expiresOn: string | null;
+          /** @enum {string} */
+          decision: 'pending' | 'ignored' | 'box';
+        } | null;
       }[];
       consumables: {
         sourceNumber: number | null;
@@ -14803,6 +14855,8 @@ export interface components {
         /** @enum {string} */
         reason: 'damaged' | 'temperature' | 'divergence' | 'expired' | 'other';
         note: string | null;
+        invoiceItemNumber?: number | null;
+        doses?: number | null;
       }[];
       /** @default [] */
       consumables: {
@@ -14963,8 +15017,18 @@ export interface components {
           doses: number;
           holdReason?: string | null;
         }[];
+        refusal?: {
+          doses: number;
+          /** @enum {string} */
+          reason: 'damaged' | 'temperature' | 'divergence' | 'expired' | 'other';
+          note?: string | null;
+        } | null;
         /** @default false */
         confirmShortExpiry: boolean;
+        /** @default true */
+        rememberSupplierCode: boolean;
+        invoiceDescription?: string | null;
+        invoiceUnit?: string | null;
       }[];
       refusals?: {
         /** Format: uuid */
@@ -15047,6 +15111,12 @@ export interface components {
       }[];
       /** @default [] */
       installments: components['schemas']['StockReceiptInstallment'][];
+      /** @default null */
+      draft: {
+        /** Format: uuid */
+        id: string;
+        version: number;
+      } | null;
     };
     StockReceiptInstallment: {
       number: string;
@@ -23660,6 +23730,7 @@ export interface components {
       openVialHours: number | null;
       storageMinC: number;
       storageMaxC: number;
+      volumeMl?: number | null;
       locked: boolean;
       /** @enum {string} */
       status: 'active' | 'inactive';
@@ -23693,6 +23764,8 @@ export interface components {
       vialsPerPack: number;
       /** @default null */
       openVialHours: number | null;
+      /** @default null */
+      volumeMl: number | null;
       /** @default 2 */
       storageMinC: number;
       /** @default 8 */
@@ -23731,6 +23804,7 @@ export interface components {
       dosesPerVial?: number;
       vialsPerPack?: number;
       openVialHours?: number | null;
+      volumeMl?: number | null;
       storageMinC?: number;
       storageMaxC?: number;
     };

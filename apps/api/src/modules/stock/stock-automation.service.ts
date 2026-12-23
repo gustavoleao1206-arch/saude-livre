@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import {
   APPOINTMENT_ACTIVE_STATUSES,
   gtin14,
+  matchReceiptItem,
   normalizeLotNumber,
   parseGs1,
   priceVariancePercent,
@@ -16,8 +17,8 @@ import {
   StockLossReasonSchema,
   unitPriceToTicks,
   type CommercialUnit,
+  type ReceiptMatchCandidate,
   type StockBlockOrigin,
-  type StockMatchMethod,
   type StockOutflow,
   type StockOutflowPage,
   type StockOutflowsQueryParsed,
@@ -74,7 +75,7 @@ const PRODUCT_SELECT = {
 } as const satisfies Prisma.VaccineProductSelect;
 type ProductRow = Prisma.VaccineProductGetPayload<{ select: typeof PRODUCT_SELECT }>;
 
-const matchProduct = (p: ProductRow) => ({
+const matchProduct = (p: Pick<ProductRow, 'id' | 'tradeName' | 'manufacturer'> & { vaccine: { name: string } }) => ({
   id: p.id,
   tradeName: p.tradeName,
   manufacturer: p.manufacturer,
@@ -84,16 +85,6 @@ const matchProduct = (p: ProductRow) => ({
 /** As grafias de um GTIN-14 que o cadastro pode guardar (8, 12, 13 ou 14 dígitos). */
 function gtinSpellings(gtin: string): string[] {
   return [14, 13, 12, 8].filter((n) => /^0*$/.test(gtin.slice(0, 14 - n))).map((n) => gtin.slice(14 - n));
-}
-
-/** Texto comparável: sem acento, minúsculo, só letras e números separados por espaço. */
-function words(text: string): string[] {
-  return text
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((w) => w.length >= 2);
 }
 
 /** Data (AAAA-MM-DD) com `days` dias somados. */
@@ -293,40 +284,72 @@ export class StockAutomationService {
         });
         if (body.items.length === 0 && !body.invoiceKey) return { items: [], ...checks };
       }
+      // (ADR-0070) O catálogo inteiro: a desativada com o mesmo código é citada, e nunca escolhida.
       const products = await tx.vaccineProduct.findMany({
-        where: { status: 'active' },
-        select: PRODUCT_SELECT,
+        select: {
+          ...PRODUCT_SELECT,
+          dosesPerVial: true,
+          volumeMl: true,
+          vaccine: {
+            select: { id: true, name: true, abbreviation: true, status: true, aliases: { select: { alias: true } } },
+          },
+        },
         orderBy: [{ tradeName: 'asc' }, { id: 'asc' }],
       });
       const productOf = new Map(products.map((p) => [p.id, p]));
+      const candidates = products.map((p): ReceiptMatchCandidate => ({
+        id: p.id,
+        tradeName: p.tradeName,
+        manufacturer: p.manufacturer,
+        vaccineName: p.vaccine.name,
+        vaccineAliases: [
+          ...(p.vaccine.abbreviation ? [p.vaccine.abbreviation] : []),
+          ...p.vaccine.aliases.map((a) => a.alias),
+        ],
+        gtin: p.gtin,
+        anvisaRegistration: p.anvisaRegistration,
+        dosesPerVial: p.dosesPerVial,
+        volumeMl: p.volumeMl === null ? null : Number(p.volumeMl),
+        active: p.status === 'active' && p.vaccine.status === 'active',
+      }));
       const wanted = [...new Set(body.items.map((i) => i.supplierCode).filter((c): c is string => !!c))];
       const links =
         supplier && wanted.length
           ? await tx.stockSupplierCode.findMany({
               where: { supplierId: supplier.id, code: { in: wanted } },
-              select: { code: true, productId: true, commercialUnit: true, lastUsedAt: true },
+              select: {
+                code: true,
+                productId: true,
+                commercialUnit: true,
+                lastUsedAt: true,
+                confirmedAt: true,
+                invoiceDescription: true,
+                invoiceGtin: true,
+                invoiceUnit: true,
+              },
             })
           : [];
       const linkOf = new Map(links.map((l) => [l.code, l]));
       const consumableOf = await this.consumableMatcher(tx, supplier?.id ?? null, body.items);
-      const named = products.map((p) => ({ product: p, words: new Set(words(`${p.tradeName} ${p.vaccine.name}`)) }));
 
       const items = body.items.map((item): StockReceiptMatch['items'][number] => {
         const link = item.supplierCode ? linkOf.get(item.supplierCode) : undefined;
-        const byCode = link && productOf.has(link.productId) ? link.productId : null;
-        const gtin = gtin14(item.gtin);
-        const byGtin = gtin ? products.filter((p) => gtin14(p.gtin) === gtin) : [];
-        const anvisa = (item.anvisaCode ?? '').replace(/\D/g, '');
-        const byAnvisa = anvisa ? products.filter((p) => p.anvisaRegistration === anvisa) : [];
-
-        // Cada método que aponta uma só apresentação vota; dois votos diferentes não escolhem.
-        const votes: [StockMatchMethod, string][] = [];
-        if (byCode) votes.push(['supplier_code', byCode]);
-        if (byGtin.length === 1) votes.push(['gtin', byGtin[0]!.id]);
-        if (byAnvisa.length === 1) votes.push(['anvisa', byAnvisa[0]!.id]);
-        const distinct = [...new Set(votes.map(([, id]) => id))];
+        const out = matchReceiptItem(
+          { ...item, unitText: item.commercialUnitText },
+          candidates,
+          link
+            ? {
+                productId: link.productId,
+                commercialUnit: link.commercialUnit as CommercialUnit,
+                description: link.invoiceDescription,
+                gtin: link.invoiceGtin,
+                unitText: link.invoiceUnit,
+              }
+            : null,
+        );
+        const linked = !!link && out.inactive.every((i) => i.matchedBy !== 'supplier_code');
         // (ADR-0054 §11) O insumo conhecido pelo código (o vínculo usado por último vale) ou, sem nenhuma vacina, pelo GTIN.
-        const consumable = consumableOf(item, byCode ? link!.lastUsedAt : null, distinct.length > 0);
+        const consumable = consumableOf(item, linked ? link.lastUsedAt : null, out.known);
         if (consumable) {
           return {
             productId: null,
@@ -335,58 +358,26 @@ export class StockAutomationService {
             commercialUnit: null,
             conflict: false,
             suggestions: [],
+            gtinStatus: out.gtinStatus,
             consumable,
           };
         }
-        if (distinct.length === 1) {
-          const [method] = votes[0]!;
-          return {
-            productId: distinct[0]!,
-            matchedBy: method,
-            commercialUnit: method === 'supplier_code' ? (link!.commercialUnit as CommercialUnit) : null,
-            conflict: false,
-            suggestions: [],
-            consumable: null,
-          };
-        }
-        if (distinct.length > 1) {
-          return {
-            productId: null,
-            matchedBy: null,
-            commercialUnit: null,
-            conflict: true,
-            suggestions: distinct.map((id) => matchProduct(productOf.get(id)!)),
-            consumable: null,
-          };
-        }
-        // GTIN ou registro repetido em mais de uma apresentação: as candidatas viram sugestão.
-        const ambiguous = [...byGtin, ...byAnvisa];
-        if (ambiguous.length > 0) {
-          return {
-            productId: null,
-            matchedBy: null,
-            commercialUnit: null,
-            conflict: false,
-            suggestions: [...new Map(ambiguous.map((p) => [p.id, matchProduct(p)])).values()],
-            consumable: null,
-          };
-        }
-        // O nome só sugere: as apresentações com pelo menos metade das palavras na descrição, as mais parecidas antes.
-        const description = new Set(words(item.description));
-        const scored = named
-          .map(({ product, words: w }) => {
-            const shared = [...w].filter((x) => description.has(x)).length;
-            return { product, score: w.size > 0 ? shared / w.size : 0 };
-          })
-          .filter((s) => s.score >= 0.5)
-          .sort((a, b) => b.score - a.score || a.product.tradeName.localeCompare(b.product.tradeName, 'pt-BR'))
-          .slice(0, 5);
         return {
-          productId: null,
-          matchedBy: null,
-          commercialUnit: null,
-          conflict: false,
-          suggestions: scored.map((s) => matchProduct(s.product)),
+          productId: out.productId,
+          matchedBy: out.matchedBy,
+          commercialUnit: out.commercialUnit,
+          conflict: out.conflict,
+          suggestions: out.suggestions.map(({ productId, ...why }) => ({
+            ...matchProduct(productOf.get(productId)!),
+            ...why,
+          })),
+          gtinStatus: out.gtinStatus,
+          review: out.review,
+          inactive: out.inactive.map(({ productId, matchedBy }) => ({
+            ...matchProduct(productOf.get(productId)!),
+            matchedBy,
+          })),
+          linkConfirmedAt: out.matchedBy === 'supplier_code' ? link!.confirmedAt.toISOString() : null,
           consumable: null,
         };
       });

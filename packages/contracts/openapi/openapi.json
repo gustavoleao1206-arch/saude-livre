@@ -92634,6 +92634,32 @@
             "nullable": true,
             "type": "string"
           },
+          "invalidGtin": {
+            "nullable": true,
+            "type": "string"
+          },
+          "taxable": {
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "gtin": {
+                "nullable": true,
+                "type": "string"
+              },
+              "unitText": {
+                "type": "string"
+              },
+              "quantity": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "gtin",
+              "unitText",
+              "quantity"
+            ],
+            "additionalProperties": false
+          },
           "supplierCode": {
             "nullable": true,
             "type": "string"
@@ -93165,6 +93191,18 @@
                   "default": "",
                   "type": "string",
                   "maxLength": 500
+                },
+                "commercialUnitText": {
+                  "default": null,
+                  "nullable": true,
+                  "type": "string",
+                  "maxLength": 20
+                },
+                "taxableGtin": {
+                  "default": null,
+                  "nullable": true,
+                  "type": "string",
+                  "maxLength": 20
                 }
               }
             }
@@ -93241,6 +93279,18 @@
                       },
                       "vaccineName": {
                         "type": "string"
+                      },
+                      "reasons": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "cautions": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
                       }
                     },
                     "required": [
@@ -93251,6 +93301,85 @@
                     ],
                     "additionalProperties": false
                   }
+                },
+                "gtinStatus": {
+                  "type": "string",
+                  "enum": [
+                    "valid",
+                    "missing",
+                    "invalid"
+                  ]
+                },
+                "review": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "enum": [
+                          "gtin_differs",
+                          "volume_differs",
+                          "volume_changed",
+                          "unit_changed",
+                          "pack_changed",
+                          "audience_differs"
+                        ]
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "message"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "inactive": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "tradeName": {
+                        "type": "string"
+                      },
+                      "manufacturer": {
+                        "type": "string"
+                      },
+                      "vaccineName": {
+                        "type": "string"
+                      },
+                      "matchedBy": {
+                        "type": "string",
+                        "enum": [
+                          "supplier_code",
+                          "gtin",
+                          "anvisa"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "tradeName",
+                      "manufacturer",
+                      "vaccineName",
+                      "matchedBy"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "linkConfirmedAt": {
+                  "nullable": true,
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                 },
                 "consumable": {
                   "default": null,
@@ -94233,6 +94362,36 @@
                   "type": "string",
                   "maxLength": 20
                 },
+                "invalidGtin": {
+                  "nullable": true,
+                  "type": "string",
+                  "maxLength": 30
+                },
+                "taxable": {
+                  "nullable": true,
+                  "type": "object",
+                  "properties": {
+                    "gtin": {
+                      "nullable": true,
+                      "type": "string",
+                      "maxLength": 20
+                    },
+                    "unitText": {
+                      "type": "string",
+                      "maxLength": 20
+                    },
+                    "quantity": {
+                      "type": "string",
+                      "maxLength": 24
+                    }
+                  },
+                  "required": [
+                    "gtin",
+                    "unitText",
+                    "quantity"
+                  ],
+                  "additionalProperties": false
+                },
                 "supplierCode": {
                   "nullable": true,
                   "type": "string",
@@ -94655,6 +94814,94 @@
                     ],
                     "additionalProperties": false
                   }
+                },
+                "identifiedBy": {
+                  "nullable": true,
+                  "type": "string",
+                  "enum": [
+                    "supplier_code",
+                    "gtin",
+                    "anvisa",
+                    "box",
+                    "person",
+                    "registered"
+                  ]
+                },
+                "conferredSignature": {
+                  "nullable": true,
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "refused": {
+                  "type": "boolean"
+                },
+                "refusedDoses": {
+                  "nullable": true,
+                  "type": "number"
+                },
+                "refusalReason": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "damaged",
+                        "temperature",
+                        "divergence",
+                        "expired",
+                        "other"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        ""
+                      ]
+                    }
+                  ]
+                },
+                "refusalNote": {
+                  "nullable": true,
+                  "type": "string",
+                  "maxLength": 500
+                },
+                "rememberSupplierCode": {
+                  "type": "boolean"
+                },
+                "boxReading": {
+                  "nullable": true,
+                  "type": "object",
+                  "properties": {
+                    "gtin": {
+                      "nullable": true,
+                      "type": "string",
+                      "maxLength": 14
+                    },
+                    "lotNumber": {
+                      "nullable": true,
+                      "type": "string",
+                      "maxLength": 60
+                    },
+                    "expiresOn": {
+                      "nullable": true,
+                      "type": "string",
+                      "maxLength": 20
+                    },
+                    "decision": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "ignored",
+                        "box"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "gtin",
+                    "lotNumber",
+                    "expiresOn",
+                    "decision"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -96042,6 +96289,18 @@
                 "note": {
                   "nullable": true,
                   "type": "string"
+                },
+                "invoiceItemNumber": {
+                  "nullable": true,
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "doses": {
+                  "nullable": true,
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
                 }
               },
               "required": [
@@ -96500,7 +96759,6 @@
                   ]
                 },
                 "lots": {
-                  "minItems": 1,
                   "maxItems": 20,
                   "type": "array",
                   "items": {
@@ -96541,9 +96799,54 @@
                     ]
                   }
                 },
+                "refusal": {
+                  "nullable": true,
+                  "type": "object",
+                  "properties": {
+                    "doses": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1000000
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "damaged",
+                        "temperature",
+                        "divergence",
+                        "expired",
+                        "other"
+                      ]
+                    },
+                    "note": {
+                      "nullable": true,
+                      "type": "string",
+                      "minLength": 3,
+                      "maxLength": 500
+                    }
+                  },
+                  "required": [
+                    "doses",
+                    "reason"
+                  ]
+                },
                 "confirmShortExpiry": {
                   "default": false,
                   "type": "boolean"
+                },
+                "rememberSupplierCode": {
+                  "default": true,
+                  "type": "boolean"
+                },
+                "invoiceDescription": {
+                  "nullable": true,
+                  "type": "string",
+                  "maxLength": 500
+                },
+                "invoiceUnit": {
+                  "nullable": true,
+                  "type": "string",
+                  "maxLength": 20
                 }
               },
               "required": [
@@ -96767,6 +97070,27 @@
             "items": {
               "$ref": "#/components/schemas/StockReceiptInstallment"
             }
+          },
+          "draft": {
+            "default": null,
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "id",
+              "version"
+            ]
           }
         },
         "required": [
@@ -128263,6 +128587,10 @@
             "minimum": -90,
             "maximum": 60
           },
+          "volumeMl": {
+            "nullable": true,
+            "type": "number"
+          },
           "locked": {
             "type": "boolean"
           },
@@ -128390,6 +128718,13 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 720
+          },
+          "volumeMl": {
+            "default": null,
+            "nullable": true,
+            "type": "number",
+            "minimum": 0.01,
+            "maximum": 100
           },
           "storageMinC": {
             "default": 2,
@@ -128535,6 +128870,12 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 720
+          },
+          "volumeMl": {
+            "nullable": true,
+            "type": "number",
+            "minimum": 0.01,
+            "maximum": 100
           },
           "storageMinC": {
             "type": "number",
