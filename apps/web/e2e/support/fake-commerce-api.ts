@@ -36,6 +36,8 @@ import type { DocumentReadingData } from "../../src/features/finance/document-re
 import { createFiscalMock, getFiscalStore } from "../../src/mocks/fiscal/data";
 import { runFiscalDistributionMock } from "../../src/mocks/fiscal/distribution";
 import { createSalesMock } from "../../src/mocks/commerce/sales";
+import type { OfficialRecordsData } from "../../src/features/official-records/data";
+import { createOfficialRecordsMock } from "../../src/mocks/official-records/data";
 import type { PackagesData } from "../../src/features/packages/data";
 import type { CrmData } from "../../src/features/crm/data";
 import { createCrmMock } from "../../src/mocks/crm/data";
@@ -59,6 +61,7 @@ interface Apis {
   packages: PackagesData;
   terms: PackageTermData;
   crm: CrmData;
+  records: OfficialRecordsData;
 }
 type Query = Record<string, string>;
 type Handler = (api: Apis, ids: string[], query: Query, body: never) => Promise<unknown>;
@@ -728,6 +731,22 @@ const ROUTES = [
     (a, [id], _q, b) => a.fiscal.restoreIbpt(id!, b as never),
     IDEM,
   ),
+  // 0.88.0 (ADR-0066): a tela nova do Envio ao DATASUS. A anterior fica no E2E contra a API real.
+  route("POST", "official-records/overview", 200, (a, _i, _q, b) => a.records.overview(b)),
+  route("POST", "official-records/applications/search", 200, (a, _i, _q, b) => a.records.search(b)),
+  route("GET", "official-records/applications/:id", 200, (a, [id]) => a.records.detail(id!)),
+  route(
+    "POST",
+    "official-records/applications/:id/resume",
+    200,
+    (a, [id], _q, b) => a.records.resume(id!, (b as { mode: "retry" | "check" }).mode),
+    IDEM,
+  ),
+  route("POST", "official-records/applications/:id/decision", 200, (a, [id], _q, b) => a.records.decide(id!, b), IDEM),
+  route("POST", "official-records/external", 200, (a, _i, _q, b) => a.records.markExternal(b), IDEM),
+  route("GET", "official-records/settings", 200, (a) => a.records.settings()),
+  route("PUT", "official-records/settings/:id", 200, (a, [id], _q, b) => a.records.saveSettings(id!, b), IDEM),
+  route("POST", "official-records/settings/:id/test", 200, (a, [id]) => a.records.testConnection(id!), IDEM),
 ];
 
 /** Mesmo formato aceito pela API real (8–255 caracteres ASCII visíveis). */
@@ -783,6 +802,7 @@ export function createFakeCommerceApi(tenantOf: (world: string) => string) {
       packages: createPackagesMock(scoped),
       terms: createPackageTermMock(scoped),
       crm: createCrmMock(scoped),
+      records: createOfficialRecordsMock(scoped),
     };
     const ids = found.match!.slice(1).filter((v): v is string => v !== undefined);
     const query = Object.fromEntries(request.search);

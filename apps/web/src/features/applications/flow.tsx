@@ -6,7 +6,7 @@ import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ProblemError, problemFromCode, problemFieldErrors, problemMessage } from "@/lib/api/problem";
-import { RiaContextFields } from "./ria-context";
+import { RiaContextFields, useRiaContext } from "./ria-context";
 import { ApplicationRecord } from "./record";
 import { date, dateTime, ErrorNotice, Field, LoadState, Modal, selectClass, useApplications, useLoad } from "./shared";
 const unavailableLabels: Record<NonNullable<C.ApplicationOptions["lotUnavailability"]>[number], string> = {
@@ -95,9 +95,7 @@ function FlowForm({
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<Record<string, C.ScreeningAnswer>>({});
   const [guardianId, setGuardian] = useState("");
-  const [group, setGroup] = useState("");
-  const [maternal, setMaternal] = useState("");
-  const ria = C.RiaClinicalContextSchema.safeParse({ group, maternal });
+  const { parsed: ria, fields: riaFields } = useRiaContext(o.ria?.leprosyContact, o.ria?.maternalNotApplicable);
   const [lotId, setLot] = useState(o.lots[0]?.lotId ?? "");
   const [scanMessage, setScanMessage] = useState("");
   const [verified, setVerified] = useState(false);
@@ -318,7 +316,7 @@ function FlowForm({
             <p className="rounded-lg bg-info-soft p-3 text-sm text-info">
               Lista inicial de perguntas: a validar pelo responsável técnico. Versão {o.screening.version}.
             </p>
-            <RiaContextFields group={group} maternal={maternal} setGroup={setGroup} setMaternal={setMaternal} />
+            <RiaContextFields {...riaFields} />
             <div
               id="screening"
               aria-describedby={errors.screening ? "screening-error" : undefined}

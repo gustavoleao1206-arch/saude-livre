@@ -70,6 +70,8 @@ export function useList<T extends { id: string }>(loader: (cursor?: string) => P
     error: same ? state.error : undefined,
     busy: !same || state.busy,
     more: () => void more(),
+    /** Busca de novo sem avisar "carregando": para a tela que se atualiza sozinha. */
+    refresh: useCallback(() => setRevision((r) => r + 1), []),
     reload: useCallback(() => {
       setState((s) => ({ ...s, busy: true, error: undefined }));
       setRevision((r) => r + 1);

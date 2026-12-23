@@ -1,19 +1,50 @@
 "use client";
+import { useState } from "react";
 import * as C from "@sl/contracts";
 import { Field, selectClass } from "./shared";
+
+/**
+ * O que a RNDS pede e só quem aplicou sabe. `value` fica pronto quando tudo o que se aplica foi respondido; o contato com
+ * hanseníase só existe na BCG, e a condição maternal já vem respondida quando não se aplica à pessoa (ADR-0066).
+ */
+export function useRiaContext(asksLeprosy = false, maternalNotApplicable = false) {
+  const [group, setGroup] = useState("");
+  const [maternal, setMaternal] = useState(maternalNotApplicable ? "1" : "");
+  const [leprosy, setLeprosy] = useState("");
+  const parsed = C.RiaClinicalContextSchema.safeParse({
+    group,
+    maternal,
+    ...(asksLeprosy && leprosy ? { leprosyContact: leprosy === "sim" } : {}),
+  });
+  return {
+    reset: () => {
+      setGroup("");
+      setMaternal(maternalNotApplicable ? "1" : "");
+      setLeprosy("");
+    },
+    parsed,
+    value: parsed.success && (!asksLeprosy || leprosy) ? parsed.data : undefined,
+    fields: { group, maternal, setGroup, setMaternal, ...(asksLeprosy ? { leprosy, setLeprosy } : {}) },
+  };
+}
 
 export function RiaContextFields({
   group,
   maternal,
   setGroup,
   setMaternal,
+  leprosy,
+  setLeprosy,
 }: {
   group: string;
   maternal: string;
   setGroup: (group: string) => void;
   setMaternal: (maternal: string) => void;
+  /** Só na BCG: "sim", "nao" ou vazio. */
+  leprosy?: string;
+  setLeprosy?: (value: string) => void;
 }) {
-  const valid = C.RiaClinicalContextSchema.safeParse({ group, maternal }).success;
+  const valid = C.RiaClinicalContextSchema.safeParse({ group, maternal }).success && (!setLeprosy || !!leprosy);
   return (
     <fieldset className="space-y-3 rounded-lg border p-3">
       <legend className="px-1 text-sm font-medium">Registro de rotina na RNDS</legend>
@@ -51,12 +82,21 @@ export function RiaContextFields({
           Consultar grupos oficiais da RNDS
         </a>
       </Field>
+      {setLeprosy && (
+        <Field id="ria-leprosy" label="A pessoa tem contato com hanseníase?">
+          <select id="ria-leprosy" className={selectClass} value={leprosy} onChange={(e) => setLeprosy(e.target.value)}>
+            <option value="">A conferir</option>
+            <option value="nao">Não</option>
+            <option value="sim">Sim</option>
+          </select>
+        </Field>
+      )}
       <p id="ria-help" role="status" className="text-sm text-muted-foreground">
         {valid
-          ? "Grupo e condição maternal informados. Confira antes de salvar."
+          ? "Tudo informado. Confira antes de salvar."
           : group && !C.RNDS_GROUP_CODES.includes(group)
             ? "Código ausente ou inativo. Confira a tabela do PNI."
-            : "Sem os dois campos válidos, a aplicação será preservada e o contexto da RNDS ficará pendente."}
+            : `Sem ${setLeprosy ? "as três respostas" : "os dois campos válidos"}, a aplicação será preservada e o contexto da RNDS ficará pendente.`}
       </p>
     </fieldset>
   );

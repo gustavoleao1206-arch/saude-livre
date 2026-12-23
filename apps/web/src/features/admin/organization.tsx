@@ -1,7 +1,8 @@
 "use client";
 import { TenantLimitNotice, withLimitMessage } from "./limits/notice";
 import { RecordControls } from "@/components/ds/record-controls";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import * as C from "@sl/contracts";
 import type { FieldValues, Path, UseFormReturn } from "react-hook-form";
 import { FormField } from "@/components/ds/form-field";
@@ -60,6 +61,19 @@ function OrganizationList({ kind }: { kind: "units" | "entities" }) {
   const [entity, setEntity] = useState("");
   const [editing, setEditing] = useState<C.Unit | C.LegalEntity | "new">();
   const api = useAdmin();
+  // (ADR-0066) `?unidade=` abre a edição dela: o Envio ao DATASUS traz direto ao CNES que falta.
+  const wanted = useSearchParams().get("unidade");
+  useEffect(() => {
+    if (kind !== "units" || !C.UuidSchema.safeParse(wanted).success) return;
+    let live = true;
+    api.getUnit(wanted!).then(
+      (unit) => live && setEditing((current) => current ?? unit),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, kind, wanted]);
   const options = useLoad(
     useCallback(async () => {
       const items: C.LegalEntity[] = [];

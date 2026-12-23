@@ -28,7 +28,10 @@ vi.mock("@/features/applications/data", async () => {
     },
   };
 });
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
 beforeAll(installBrowserMocks);
 beforeEach(() => {
   resetApplicationsStore();

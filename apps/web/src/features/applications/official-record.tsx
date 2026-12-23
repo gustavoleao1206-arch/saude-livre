@@ -1,7 +1,10 @@
 "use client";
 import { useRef, useState } from "react";
+import Link from "next/link";
 import * as C from "@sl/contracts";
-import { RiaContextFields } from "./ria-context";
+import { RiaContextFields, useRiaContext } from "./ria-context";
+import { useOfficialRecordsView } from "@/features/official-records/rollout";
+import { problemFieldErrors } from "@/lib/api/problem";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { useApplications, Modal, ErrorNotice } from "./shared";
@@ -25,15 +28,17 @@ export function OfficialRecord({
   const [updated, setUpdated] = useState<C.VaccineApplication>();
   const [confirm, setConfirm] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [group, setGroup] = useState("");
-  const [maternal, setMaternal] = useState("");
+  // Só a BCG pergunta o contato com hanseníase: a API diz quando falta.
+  const [asksLeprosy, setAsksLeprosy] = useState(false);
+  const context = useRiaContext(asksLeprosy);
+  const view = useOfficialRecordsView();
   const [reason, setReason] = useState("");
   const latch = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const a = updated ?? application;
   const r = a.officialRecord;
-  const completion = C.RiaContextCompletionSchema.safeParse({ unitId: a.unit.id, ria: { group, maternal }, reason });
+  const completion = C.RiaContextCompletionSchema.safeParse({ unitId: a.unit.id, ria: context.value, reason });
   const can =
     session.networkPermissions.includes("applications.write") ||
     (session.activeUnitId === a.unit.id && session.permissions.includes("applications.write"));
@@ -48,6 +53,20 @@ export function OfficialRecord({
         <p role="alert">
           {r.error.code}: {r.error.message}
         </p>
+      )}
+      {r?.replacement && r.replacement.status !== "skipped" && (
+        <p>
+          Retificação:{" "}
+          {C.officialRecordNeedsReview(r.replacement) ? "A conferir" : C.officialRecordLabel(r.replacement)}
+        </p>
+      )}
+      {r && view.enabled && session.activeUnitId === a.unit.id && session.permissions.includes("applications.read") && (
+        <Link
+          href={`/aplicacoes/envios?dose=${a.id}`}
+          className="inline-flex min-h-6 items-center font-medium text-link underline"
+        >
+          Ver o envio
+        </Link>
       )}
       {r?.cancellation && (
         <div>
@@ -86,8 +105,7 @@ export function OfficialRecord({
           onClose={() => {
             if (!busy) {
               setEditing(false);
-              setGroup("");
-              setMaternal("");
+              context.reset();
               setReason("");
             }
           }}
@@ -95,7 +113,7 @@ export function OfficialRecord({
           <p className="text-sm">
             Confira com o registro original. Os dados serão vinculados a esta aplicação uma única vez.
           </p>
-          <RiaContextFields group={group} maternal={maternal} setGroup={setGroup} setMaternal={setMaternal} />
+          <RiaContextFields {...context.fields} />
           <label className="block space-y-2 text-sm">
             <span>Motivo da complementação (10 a 300 caracteres)</span>
             <Textarea value={reason} onChange={(e) => setReason(e.target.value)} minLength={10} maxLength={300} />
@@ -113,10 +131,10 @@ export function OfficialRecord({
                 setUpdated(await api.completeRiaContext(a.id, completion.data));
                 setEditing(false);
                 setReason("");
-                setGroup("");
-                setMaternal("");
+                context.reset();
                 onReload?.();
               } catch (e) {
+                if (problemFieldErrors(e).some((f) => f.path === "ria.leprosyContact")) setAsksLeprosy(true);
                 setError(e);
               } finally {
                 latch.current = false;
