@@ -15,6 +15,8 @@ export default async function StockLayout({ children }: { children: ReactNode })
       units={enabled(released(process.env.STOCK_CENTRAL_UNITS ?? (process.env.NODE_ENV === "development" ? "*" : "")))}
       // A tela nova (ADR-0061) só aparece com a variável, também no desenvolvimento.
       redesign={enabled(released(process.env.STOCK_REDESIGN_UNITS ?? ""))}
+      // O recebimento novo (ADR-0070) é outra chave, para ligar numa unidade de cada vez.
+      receiving={enabled(released(process.env.RECEIVING_REDESIGN_UNITS ?? ""))}
     >
       {children}
     </WorkspaceProvider>

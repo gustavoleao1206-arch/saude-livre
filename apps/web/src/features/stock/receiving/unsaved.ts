@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useSyncExternalStore } from "react";
-import type { Opened } from "./conference";
+import type { Opened } from "./use-conference";
 
 /**
  * O que a pessoa preencheu e a API ainda não guardou (sem conexão, conflito com outra tela). Fica só na memória desta aba,

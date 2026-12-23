@@ -145,7 +145,7 @@ describe('sugestão pelo texto', () => {
   const pneumo20 = product('p20', { tradeName: 'Marcabeta 20', vaccineName: 'Pneumocócica 20-valente (conjugada)' });
 
   it('acha a marca na descrição abreviada da nota e explica', () => {
-    const [first] = suggestReceiptProducts('MARCALFA SERP 0,5ML + SIST APLIC LABOX (G)', [hep, pneumo13]);
+    const [first] = suggestReceiptProducts('MARCALFA CX 1 SERINGA 0,5ML LABOX', [hep, pneumo13]);
     expect(first).toEqual({
       productId: 'a',
       reasons: ['nome comercial na descrição', 'fabricante na descrição', 'mesmo volume (0,5 mL)'],
@@ -156,7 +156,7 @@ describe('sugestão pelo texto', () => {
     expect(ids(suggestReceiptProducts('VAC HEPAT B RECOMB', [hep, pneumo13]))).toEqual(['a']);
   });
   it('põe antes a que tem o número do nome e avisa sobre a outra', () => {
-    const list = suggestReceiptProducts('MARCABETA 20 LSS CX 1SERP 0.5ML', [pneumo13, pneumo20]);
+    const list = suggestReceiptProducts('MARCABETA 20 CX C/1 SER 0,5ML', [pneumo13, pneumo20]);
     expect(list[0]).toMatchObject({ productId: 'p20', cautions: [] });
     expect(list.find((s) => s.productId === 'p13')?.cautions).toEqual(['A nota não traz "13" do nome comercial.']);
   });

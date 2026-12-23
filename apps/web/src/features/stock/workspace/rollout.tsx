@@ -8,6 +8,7 @@ const rollout = createContext<{
   available: boolean;
   redesignAvailable: boolean;
   redesign: boolean;
+  receiving: boolean;
   toggle: () => void;
   show: (view: StockView) => void;
 }>({
@@ -16,6 +17,8 @@ const rollout = createContext<{
   /** A unidade já tem a tela nova; sem ela, a central continua como estava. */
   redesignAvailable: false,
   redesign: false,
+  /** O recebimento de vacinas novo (ADR-0070), dentro da tela nova do estoque. */
+  receiving: false,
   toggle: () => {},
   show: () => {},
 });
@@ -31,11 +34,14 @@ function listen(onChange: () => void) {
 export function WorkspaceProvider({
   units,
   redesign = [],
+  receiving = [],
   children,
 }: {
   units: string[];
   /** As unidades com a tela nova. Vale só onde a central também está liberada. */
   redesign?: string[];
+  /** As unidades com o recebimento novo. Vale só para quem está na tela nova do estoque. */
+  receiving?: string[];
   children: ReactNode;
 }) {
   const s = useSession();
@@ -55,6 +61,7 @@ export function WorkspaceProvider({
     () => null,
   );
   const enabled = available && chosen !== "classic";
+  const redesigned = enabled && redesignAvailable && chosen !== "central";
   const show = (view: StockView) => {
     try {
       if (view === "classic" || (view === "central" && redesignAvailable)) localStorage.setItem(key, view);
@@ -70,7 +77,8 @@ export function WorkspaceProvider({
         enabled,
         available,
         redesignAvailable,
-        redesign: enabled && redesignAvailable && chosen !== "central",
+        redesign: redesigned,
+        receiving: redesigned && receiving.includes(s.activeUnitId!),
         toggle: () => show(chosen === "classic" ? "redesign" : "classic"),
         show,
       }}

@@ -20,7 +20,7 @@ ADR-0070, T-0107. Migração `20261225090000_estoque_recebimento_por_item`, só 
   a última confirmação), `inactive` (desativadas com o mesmo código), `linkConfirmedAt` e, em cada sugestão, `reasons` e `cautions`.
 - `NfeDraftItem`: `invalidGtin` e `taxable`. `gtin` passa a ser só o da embalagem comercial; o da unidade tributável só vale quando ela é a mesma.
 - `StockReceiptDraftForm`: campos opcionais da conferência por item (`identifiedBy`, `conferredSignature`, recusa, `rememberSupplierCode` e
-  `boxReading`).
+  `boxReading`); nos insumos, só `conferredSignature`.
 
 ### Atenção
 - A sugestão pelo texto mudou para as duas telas: antes, exigia metade das palavras do nome da vacina e quase nunca aparecia.

@@ -95061,6 +95061,11 @@
                   "nullable": true,
                   "type": "string",
                   "maxLength": 20
+                },
+                "conferredSignature": {
+                  "nullable": true,
+                  "type": "string",
+                  "maxLength": 64
                 }
               },
               "required": [

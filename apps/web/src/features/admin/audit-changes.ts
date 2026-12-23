@@ -298,6 +298,7 @@ const CATALOG_KEY_LABELS: Record<string, string> = {
   dosesPerVial: "Doses por frasco",
   vialsPerPack: "Frascos por embalagem",
   openVialHours: "Validade depois de aberto (horas)",
+  volumeMl: "Volume do frasco ou da seringa (mL)",
   storageMinC: "Temperatura mínima (°C)",
   storageMaxC: "Temperatura máxima (°C)",
   rights: "Direito de uso da foto",

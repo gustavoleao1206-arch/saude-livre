@@ -14575,6 +14575,7 @@ export interface components {
         refusalNote: string | null;
         lotNumber: string | null;
         expiresOn: string | null;
+        conferredSignature?: string | null;
       }[];
       refusals: {
         productId: string | null;

@@ -110,6 +110,8 @@ const DraftConsumableSchema = z.object({
   refusalNote: maybe(500),
   lotNumber: maybe(60),
   expiresOn: maybe(20),
+  /** (0.93.0) Como no item de vacina. */
+  conferredSignature: maybe(64).optional(),
 });
 const DraftRefusalSchema = z.object({
   productId: maybe(36),

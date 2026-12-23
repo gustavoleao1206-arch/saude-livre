@@ -1,8 +1,8 @@
 "use client";
 import { RecordControls } from "@/components/ds/record-controls";
-import { useCallback, useId, useState } from "react";
+import { useCallback, useId, useState, type ReactNode } from "react";
 import * as C from "@sl/contracts";
-import { useController, useFormContext, useWatch, type FieldValues } from "react-hook-form";
+import { useController, useFormContext, useFormState, useWatch, type FieldValues } from "react-hook-form";
 import { FormField } from "@/components/ds/form-field";
 import { useSession } from "@/lib/session/session-provider";
 import { Button } from "@/components/ui/button";
@@ -387,7 +387,8 @@ export function VaccineForm({
   onReload,
 }: {
   vaccine?: C.Vaccine;
-  onSaved: () => void;
+  /** Na vacina nova, com o cadastro criado. */
+  onSaved: (saved?: C.Vaccine) => void;
   onReload: () => void;
 }) {
   const { catalog } = useSupplies();
@@ -416,8 +417,8 @@ export function VaccineForm({
             ),
           );
           await catalog.updateVaccine(vaccine.id, { ...changes, version: vaccine.version });
-        } else await catalog.createVaccine(data);
-        onSaved();
+          onSaved();
+        } else onSaved(await catalog.createVaccine(data));
       }}
     >
       <Field name="name" label="Nome da vacina" required />
@@ -429,10 +430,34 @@ export function VaccineForm({
     </SupplyForm>
   );
 }
+export const volumeLabel = "Volume do frasco ou da seringa (mL)";
+export const volumeHelp = "Opcional. Ajuda a reconhecer a caixa na chegada; não entra na conta de doses.";
+const LATER = ["sipniCode", "rndsManufacturerCode", "ncm", "cest", "taxClassCode"];
+/** O que dá para completar depois. Abre sozinho quando um destes campos tem erro: nada fica escondido impedindo salvar. */
+function LaterFields({ children }: { children: ReactNode }) {
+  const { errors } = useFormState();
+  const [open, setOpen] = useState(false);
+  const wrong = LATER.some((name) => name in errors);
+  return (
+    <details
+      open={open || wrong}
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+      className="space-y-4 rounded-lg border px-3 py-2"
+    >
+      <summary className="min-h-8 cursor-pointer py-1 text-sm font-medium text-link">
+        Códigos da RNDS e impostos (opcional, dá para completar depois no catálogo)
+      </summary>
+      {children}
+    </details>
+  );
+}
+
 export function ProductForm({
   product,
   vaccines,
   initial,
+  header,
+  quick,
   onSaved,
   onReload,
 }: {
@@ -440,12 +465,30 @@ export function ProductForm({
   vaccines: C.Vaccine[];
   /** O que a nota já diz da apresentação nova. O que ela não diz (doses, conservação) quem cadastra informa. */
   initial?: FieldValues;
+  /** O que aparece antes dos campos, dentro do formulário: as apresentações parecidas já cadastradas. */
+  header?: ReactNode;
+  /** No meio de outra tarefa: os códigos da RNDS e os impostos ficam recolhidos, para completar depois no catálogo. */
+  quick?: boolean;
   onSaved: (saved?: C.VaccineProduct) => void;
   onReload?: () => void;
 }) {
   const { catalog } = useSupplies();
   const id = product?.id;
   const loadHint = useCallback(() => catalog.productNoteHint(id!), [catalog, id]);
+  const codes = (
+    <>
+      <RndsCodeField
+        name="sipniCode"
+        label="Código no SI-PNI desta apresentação"
+        help="Use quando a apresentação tem código próprio, como hepatite A infantil ou adulto, VSR com ou sem adjuvante e nirsevimabe 0,5 ou 1,0 ml. Sem ele, vale o da vacina."
+      />
+      <RndsCodeField
+        name="rndsManufacturerCode"
+        label="Fabricante na RNDS"
+        help="Escolha o detentor do registro no Brasil ou a fábrica da bula"
+      />
+    </>
+  );
   return (
     <SupplyForm
       preventUnchanged={!!product}
@@ -463,6 +506,7 @@ export function ProductForm({
           dosesPerVial: 1,
           vialsPerPack: 1,
           openVialHours: null,
+          volumeMl: null,
           storageMinC: 2,
           storageMaxC: 8,
           ...initial,
@@ -479,6 +523,7 @@ export function ProductForm({
       }}
     >
       {product?.locked && <Notice>{lockedMessage}</Notice>}
+      {header}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field
           name="vaccineId"
@@ -489,16 +534,7 @@ export function ProductForm({
           )}
           required
         />
-        <RndsCodeField
-          name="sipniCode"
-          label="Código no SI-PNI desta apresentação"
-          help="Use quando a apresentação tem código próprio, como hepatite A infantil ou adulto, VSR com ou sem adjuvante e nirsevimabe 0,5 ou 1,0 ml. Sem ele, vale o da vacina."
-        />
-        <RndsCodeField
-          name="rndsManufacturerCode"
-          label="Fabricante na RNDS"
-          help="Escolha o detentor do registro no Brasil ou a fábrica da bula"
-        />
+        {!quick && codes}
         <Field name="manufacturer" label="Fabricante" required />
         <Field name="tradeName" label="Nome comercial" required />
         <Field
@@ -518,10 +554,18 @@ export function ProductForm({
           disabled={product?.locked}
           help="Obrigatória quando houver mais de uma dose por frasco."
         />
+        <Field name="volumeMl" label={volumeLabel} type="number" help={volumeHelp} />
         <Field name="storageMinC" label="Conservação mínima (°C)" type="number" disabled={product?.locked} required />
         <Field name="storageMaxC" label="Conservação máxima (°C)" type="number" disabled={product?.locked} required />
       </div>
-      <TaxFields loadHint={product && loadHint} />
+      {quick ? (
+        <LaterFields>
+          <div className="grid gap-4 sm:grid-cols-2">{codes}</div>
+          <TaxFields loadHint={product && loadHint} />
+        </LaterFields>
+      ) : (
+        <TaxFields loadHint={product && loadHint} />
+      )}
     </SupplyForm>
   );
 }

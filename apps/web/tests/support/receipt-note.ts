@@ -9,6 +9,8 @@ export interface NoteItem {
   readonly code?: string;
   readonly gtin?: string;
   readonly anvisa?: string;
+  /** A unidade tributável, quando é outra que a comercial. */
+  readonly taxable?: { readonly gtin?: string; readonly unit: string; readonly quantity: number };
   readonly lots?: readonly { readonly number: string; readonly quantity: number; readonly expiresOn: string }[];
 }
 export interface Note {
@@ -34,10 +36,13 @@ export function noteXml({ number, items, issuer = NOTE_SUPPLIER, recipient = NOT
         `<rastro><nLote>${l.number}</nLote><qLote>${l.quantity.toFixed(3)}</qLote><dFab>2026-01-10</dFab><dVal>${l.expiresOn}</dVal></rastro>`,
     );
     const med = i.anvisa ? `<med><cProdANVISA>${i.anvisa}</cProdANVISA></med>` : "";
+    const taxable = i.taxable
+      ? `<cEANTrib>${i.taxable.gtin ?? "SEM GTIN"}</cEANTrib><uTrib>${i.taxable.unit}</uTrib><qTrib>${i.taxable.quantity.toFixed(4)}</qTrib>`
+      : "";
     return (
       `<det nItem="${String(n + 1)}"><prod><cProd>${i.code ?? `P-${String(n + 1)}`}</cProd><cEAN>${i.gtin ?? "SEM GTIN"}</cEAN>` +
       `<xProd>${i.name}</xProd><NCM>30024120</NCM><CFOP>5102</CFOP><uCom>${i.unit}</uCom><qCom>${i.quantity.toFixed(4)}</qCom>` +
-      `<vProd>${i.value}</vProd>${lots.join("")}${med}</prod></det>`
+      `<vProd>${i.value}</vProd>${taxable}${lots.join("")}${med}</prod></det>`
     );
   });
   return (

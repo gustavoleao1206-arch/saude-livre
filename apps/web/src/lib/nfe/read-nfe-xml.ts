@@ -14,12 +14,14 @@
 // - (4b) Duplicatas da cobrança: `cobr/dup` (número, vencimento e valor).
 // - Nenhum dado da nota vai para console, storage ou URL.
 import {
+  gtin14,
   MONEY_PATTERN,
   type NfeDraft,
   type NfeDraftItem,
   normalizeCnpj,
   normalizeLotNumber,
   normalizeNfeAccessKey,
+  readReceiptGtin,
 } from "@sl/contracts";
 
 export const NFE_XML_MAX_BYTES = 2 * 1024 * 1024;
@@ -83,13 +85,34 @@ function detailsOf(imposto: Element | null) {
 const dateOf = (value: string | null): string | null =>
   value && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : null;
 
-/** GTIN da nota: "SEM GTIN" e vazio viram nulo; só dígitos. */
-function gtinOf(prod: Element | null): string | null {
-  for (const tag of ["cEAN", "cEANTrib"]) {
-    const value = field(prod, tag);
-    if (value && /^\d{8,14}$/.test(value)) return value;
-  }
-  return null;
+/**
+ * (ADR-0070) O código de barras da embalagem comercial (`cEAN`) e, à parte, o da unidade tributável (`cEANTrib`). O segundo
+ * só vale como o da caixa quando a unidade e a quantidade tributáveis são as comerciais. "SEM GTIN" e vazio são ausência; um
+ * código que não fecha o dígito fica em `invalidGtin`, para a tela avisar.
+ */
+function codesOf(prod: Element | null): Pick<NfeDraftItem, "gtin" | "invalidGtin" | "taxable"> {
+  const raw = (tag: string) => field(prod, tag) ?? "";
+  const valid = (tag: string) => (readReceiptGtin(raw(tag)).status === "valid" ? raw(tag) : null);
+  const same =
+    raw("uTrib") !== "" &&
+    raw("uTrib").toLocaleUpperCase("pt-BR") === raw("uCom").toLocaleUpperCase("pt-BR") &&
+    Number(raw("qTrib")) === Number(raw("qCom"));
+  const taxable = valid("cEANTrib");
+  const gtin = valid("cEAN") ?? (same ? taxable : null);
+  const taxableQuantity = raw("qTrib");
+  return {
+    gtin,
+    ...(readReceiptGtin(raw("cEAN")).status === "invalid" ? { invalidGtin: raw("cEAN").slice(0, 30) } : {}),
+    ...(taxable && gtin14(taxable) !== gtin14(gtin)
+      ? {
+          taxable: {
+            gtin: taxable,
+            unitText: raw("uTrib").slice(0, 20),
+            quantity: /^\d{1,12}(?:\.\d{1,4})?$/.test(taxableQuantity) ? taxableQuantity : "",
+          },
+        }
+      : {}),
+  };
 }
 
 /** Código do produto no fornecedor (`cProd`): só o que o recebimento aceita (ASCII visível, até 60). */
@@ -177,7 +200,7 @@ export function readNfeXml(xml: string): NfeDraft {
       throw new NfeXmlError("Preço unitário inválido no XML. Confira a nota original.");
     return {
       itemNumber,
-      gtin: gtinOf(prod),
+      ...codesOf(prod),
       supplierCode: supplierCodeOf(prod),
       ncm: digitsOf(prod, "NCM", 8),
       cfop: digitsOf(prod, "CFOP", 4),

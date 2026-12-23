@@ -303,7 +303,7 @@ jobs:
         run: bash scripts/e2e-fullstack.sh --project=fullstack-pdv --workers=1 --retries=0 --reporter=list
 
   telas-novas:
-    name: Telas novas (Financeiro, cadastro, termo, DATASUS, empresas e Central de Vacinação)
+    name: Telas novas (Financeiro, cadastro, termo, DATASUS, empresas, recebimento e Central de Vacinação)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     # Banco efêmero próprio, ao lado do job do balcão, que já leva de 17 a 25 min.
@@ -398,6 +398,17 @@ jobs:
           COMPANIES_REDESIGN_UNITS: '*'
           SALES_PDV_UNITS: '*'
         run: bash scripts/e2e-fullstack.sh --project=fullstack-companies --workers=1 --retries=0 --reporter=list
+
+      # O recebimento de vacinas novo (ADR-0070) entra desligado: o job do balcão continua conferindo a conferência anterior.
+      - name: Recebimento de vacinas no Chrome e no Firefox
+        env:
+          RECEIVING_REDESIGN_UNITS: '*'
+        run: pnpm --filter @sl/web test:e2e recebimento.spec.ts --project=chromium --project=firefox --workers=1 --retries=0 --reporter=list
+
+      - name: Da nota ao estoque, com API e PostgreSQL de teste
+        env:
+          RECEIVING_REDESIGN_UNITS: '*'
+        run: bash scripts/e2e-fullstack.sh --project=fullstack-receiving --workers=1 --retries=0 --reporter=list
 
       # A Central de Vacinação (ADR-0068) entra desligada: o job e2e continua conferindo a tela Aplicações.
       - name: Central de Vacinação no Chrome e no Firefox

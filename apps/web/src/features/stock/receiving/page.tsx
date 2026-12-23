@@ -12,7 +12,10 @@ import { useStockLocation, validId } from "../center/url";
 import { useActiveUnit } from "@/lib/session/session-provider";
 import { ReceiptFormPage } from "../receipt-form";
 import { useWorkspace } from "../workspace/rollout";
-import { Conference, itemsLeft, type Done, type Opened } from "./conference";
+import { Bench } from "./bench/bench";
+import { Proof } from "./bench/proof";
+import { Conference, itemsLeft } from "./conference";
+import type { Done, Opened } from "./use-conference";
 import { blankReceipt, draftForm, valuesFromDraft, valuesFromNote, type ReceiptValues } from "./form";
 import { linesOf, progressOf } from "./model";
 import { NoteUpload, type ReadNote } from "./note-upload";
@@ -27,7 +30,7 @@ export function NewEntryPage() {
   const view = useWorkspace();
   if (!view.redesign) return <ReceiptFormPage />;
   return (
-    <StockPage title="Nova entrada" permission="stock.receive" ownHeading>
+    <StockPage title={view.receiving ? "Recebimento de vacinas" : "Nova entrada"} permission="stock.receive" ownHeading>
       <ReceivingDesk />
     </StockPage>
   );
@@ -44,6 +47,8 @@ interface FileNote {
 }
 
 function ReceivingDesk() {
+  const { receiving } = useWorkspace();
+  const Screen = receiving ? Bench : Conference;
   const { session, stock, unitId, timezone } = useStock();
   const { params, update } = useStockLocation();
   const registry = useRegistry();
@@ -112,6 +117,7 @@ function ReceivingDesk() {
       fromXml: d.fromXml,
       values: valuesFromDraft(unitId, d.form),
       saved: true,
+      savedAt: d.updated.at,
       warnings: d.source?.warnings ?? [],
     });
   }
@@ -175,6 +181,7 @@ function ReceivingDesk() {
         consumables: dataOf(registry.consumables),
         orders: [],
         today,
+        byItem: receiving,
       });
       const source = C.receiptDraftSource({ ...note, warnings });
       try {
@@ -253,7 +260,7 @@ function ReceivingDesk() {
     return (
       <div className="space-y-3">
         {messages}
-        <Conference
+        <Screen
           key={current.key}
           opened={current}
           registry={registry}
@@ -364,7 +371,21 @@ function ReceivingDesk() {
   return (
     <div className="space-y-4">
       {messages}
-      {done && (
+      {done?.receipt && receiving && (
+        <Proof
+          receipt={done.receipt}
+          done={done}
+          next={
+            others[0]
+              ? () => {
+                  setDone(null);
+                  go(others[0]!.id, "itens");
+                }
+              : null
+          }
+        />
+      )}
+      {done && !(done.receipt && receiving) && (
         <Finished
           done={done}
           next={others[0]}
@@ -380,7 +401,7 @@ function ReceivingDesk() {
           tabIndex={-1}
           className="text-xl font-bold tracking-tight text-primary outline-none sm:text-2xl"
         >
-          Nova entrada
+          {receiving ? "Recebimento de vacinas" : "Nova entrada"}
         </h1>
         <p className="text-sm text-muted-foreground">{unit.name} · o saldo só muda quando a entrada for confirmada</p>
       </header>
@@ -441,7 +462,7 @@ function ReceivingDesk() {
                     go(d.id, "itens");
                   }}
                 >
-                  Continuar conferência
+                  {receiving ? "Retomar conferência" : "Continuar conferência"}
                 </Button>
               ) : (
                 <span className="text-sm text-muted-foreground">Com {d.started.name ?? "outra pessoa"}</span>
