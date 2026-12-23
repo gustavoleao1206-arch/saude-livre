@@ -21,7 +21,7 @@ passa de 15 dias. O aviso não bloqueia o envio.
 | BRViaAdministracao e BRLocalAplicacao | 70 e 24 | 5 e 10 | Só as vias e os locais que a tela de aplicação oferece |
 
 Corrigido nesta entrega: os códigos **68, 73 e 92** estão inativos e deixaram de ser aceitos; entrou o **119** (clesrovimabe). A migração não apaga código já
-gravado no catálogo: a vacina aparece como "código oficial inválido" até alguém escolher o certo.
+gravado no catálogo: a dose fica parada com "A vacina está sem um código ativo do SI-PNI" até alguém escolher o certo.
 
 ## Como conferir de novo
 

@@ -36,7 +36,7 @@ Do cadastro do CRM ao documento oficial. Perfis do pacote `br.gov.saude.ria.fhir
 | Condição maternal | `extension(BRCondicaoMaternal)` | Código | Sim | BRCondicaoMaternal | Escolhida no registro da aplicação | Abre o contexto do registro |
 | Contato com hanseníase | `extension(BRContatoHanseniase)` | Sim ou não | Só na BCG (15) | | Pergunta à parte; nunca presumida | Abre o contexto do registro |
 | (fixo) | `status` | Código | Sim | | `completed` | |
-| Código da vacina, ou o da apresentação | `vaccineCode` | Código | Sim | BRImunobiologico | O da apresentação vence quando existe. Inativo não passa | "Falta o código oficial da vacina" abre o catálogo |
+| Código da vacina, ou o da apresentação | `vaccineCode` | Código | Sim | BRImunobiologico | O da apresentação vence quando existe. Inativo não passa | "A vacina está sem um código ativo do SI-PNI" abre o catálogo, no código |
 | CPF ou CNS do paciente | `patient.identifier` | Identificador | Sim | BRIndividuo-1.0 | O mesmo do documento | |
 | Data da aplicação | `occurrenceDateTime` | Data | Sim | | O dia no fuso da unidade; nunca futura | |
 | (proibido) | `recorded` | | Não vai | | Máximo 0 no perfil | |
@@ -48,7 +48,7 @@ Do cadastro do CRM ao documento oficial. Perfis do pacote `br.gov.saude.ria.fhir
 | Via | `route` | Código | Sim | BRViaAdministracao | Só as vias que o CRM oferece | |
 | CNS de quem aplicou | `performer.actor` | Referência | Sim | | `Practitioner/` e o CNS. Vai também no cabeçalho `Authorization` | "Falta o CNS do aplicador" abre o registro profissional |
 | (fixo) | `protocolApplied.extension(BREstrategiaVacinacao-1.0)` | Código | Sim | BREstrategiaVacinacao | `8`, Serviço Privado | |
-| Dose | `protocolApplied.doseNumberString` | Código | Sim | BRDose | Mesmo significado **e** admitida pelo PNI para aquela vacina no Serviço Privado | "Esta dose não tem código oficial" |
+| Dose | `protocolApplied.doseNumberString` | Código | Sim | BRDose | Mesmo significado **e** admitida pelo PNI para aquela vacina no Serviço Privado | "A tabela do PNI não tem um código para esta dose": o responsável técnico confere |
 
 ## 4. O que o CRM não envia, e por quê
 
