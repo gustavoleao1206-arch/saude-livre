@@ -101,6 +101,7 @@ export function HistoryView() {
       },
       [api, scope.unitId, from, to, status, search, personId, vaccineId, lot, professionalId, origin, payment],
     ),
+    scope.unitId,
   );
   const vaccines = useVaccineOptions(NONE);
   const person = personId ? list.items[0]?.patient.name : undefined;

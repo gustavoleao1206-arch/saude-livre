@@ -48,7 +48,7 @@ const STAGE_TEXT: Record<Stage, { label: string; hint: string; empty: string }> 
   in_service: { label: "Em atendimento", hint: "na sala agora", empty: "Ninguém está em atendimento agora" },
   expected: { label: "A chegar", hint: "previstos para hoje", empty: "Ninguém mais é esperado hoje" },
   applied: { label: "Doses aplicadas", hint: "hoje", empty: "Nenhuma dose foi aplicada hoje" },
-  purchase: { label: "Compras sem chegada", hint: "hoje", empty: "Nenhuma compra de hoje espera a chegada" },
+  purchase: { label: "Compras fora da fila", hint: "hoje", empty: "Nenhuma compra de hoje está fora da fila" },
   started: { label: "Atendimentos iniciados", hint: "no período", empty: "Nenhum atendimento começou neste período" },
 };
 
@@ -67,6 +67,7 @@ export function AttendanceRoom() {
   return doses ? <RoomView consult /> : <DayRoom />;
 }
 
+const isCpf = (text: string) => text.replace(/\D/g, "").length === 11;
 type Unit = C.VaccinationAttendance["unit"];
 type Row = C.VaccinationAttendance & { id: string };
 /** Os filtros da fila, no endereço. A busca fica só na memória da página. */
@@ -122,9 +123,10 @@ function DayRoom() {
       },
       [api, scope.unitId, applied, stage, search, vaccineId, lot, origin, payment, professionalId, from, to],
     ),
+    scope.unitId,
   );
   // Cada consulta pelo CPF conta no limite da hora e fica na auditoria: com ele na busca, a tela não se repete sozinha.
-  const byCpf = search.replace(/\D/g, "").length === 11;
+  const byCpf = isCpf(search);
   useLive(() => {
     if (!byCpf) list.refresh();
   });
@@ -180,6 +182,8 @@ function DayRoom() {
         ]
       : []),
   ];
+  // Quem aplicou ou atendeu só vale na fila de hoje: a consulta por datas é de doses, sem profissional.
+  const allDates = () => update({ periodo: "all", etapa: null, origem: null, profissional: null });
   const show = (next: Stage) => update({ etapa: next === "waiting" ? null : stageParam(next), de: null, ate: null });
   const open = (row: { appointmentId: string | null; unit: Unit }, entitlementId?: string) => {
     if (row.unit.id !== session.activeUnitId)
@@ -292,7 +296,7 @@ function DayRoom() {
                         ] as const,
                     ),
                   ]}
-                  onChange={(v) => v && update({ periodo: v, etapa: null, origem: null })}
+                  onChange={(v) => v && update({ periodo: v, etapa: null, origem: null, profissional: null })}
                 />
                 <Choice
                   label="Situação"
@@ -303,7 +307,9 @@ function DayRoom() {
                       (v) => [v as string, C.VACCINATION_QUEUE_STATUS_LABELS[v]] as const,
                     ),
                   ]}
-                  onChange={(v) => v && update({ situacao: v, periodo: "all", etapa: null, origem: null })}
+                  onChange={(v) =>
+                    v && update({ situacao: v, periodo: "all", etapa: null, origem: null, profissional: null })
+                  }
                 />
               </fieldset>
             </MoreFilters>
@@ -316,14 +322,17 @@ function DayRoom() {
               </Button>
             ) : canAttend ? (
               <NextPatient
-                narrowed={narrowed}
+                narrowed={narrowed || !!typed.trim()}
                 load={async () => {
-                  // A busca por CPF não se repete: vale o que a fila respondeu.
-                  if (byCpf && fresh) return fresh.next;
+                  // Vale o que está escrito, mesmo antes de a lista responder. A busca por CPF não se repete: usa a resposta
+                  // que já veio e, sem ela, trata a pessoa como fora da busca, para a tela perguntar antes de abrir.
+                  const asked = typed.trim();
+                  const cpf = isCpf(asked);
+                  if (cpf && fresh && asked === search) return fresh.next;
                   const page = await api.room({
                     unitId: scope.unitId,
                     stage: "waiting",
-                    search: byCpf ? "" : search,
+                    search: cpf ? "" : asked,
                     vaccineId,
                     lot,
                     origin,
@@ -331,7 +340,7 @@ function DayRoom() {
                     professionalId,
                     limit: 1,
                   });
-                  return page.next;
+                  return page.next && cpf ? { ...page.next, inResults: false } : page.next;
                 }}
                 onOpen={(id) => update({ atendimento: id, entitlementId: null })}
                 onClear={clear}
@@ -375,8 +384,8 @@ function DayRoom() {
         </div>
         {(stage === "waiting" || stage === "expected") && !!meta?.counts?.purchase && !narrowed && (
           <p className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b bg-info-soft px-4 py-1.5 text-sm text-info">
-            {plural(meta.counts.purchase, "pessoa comprou", "pessoas compraram")} hoje para aplicar agora, sem chegada
-            registrada.
+            {plural(meta.counts.purchase, "pessoa comprou", "pessoas compraram")} hoje para aplicar agora, e a dose está
+            fora da fila.
             <button
               type="button"
               onClick={() => show("purchase")}
@@ -392,7 +401,8 @@ function DayRoom() {
             filters={{ search, vaccineId, lot, origin, payment, professionalId }}
             paused={byCpf}
             changes={changes}
-            onAllDates={() => update({ periodo: "all", etapa: null, origem: null })}
+            quiet={kept}
+            onAllDates={allDates}
             onClear={narrowed ? clear : undefined}
           />
         ) : (
@@ -428,9 +438,7 @@ function DayRoom() {
                         : "Confira a escrita, ou procure pelo código da pessoa ou pelo número da venda.",
                       action: (
                         <div className="flex flex-wrap justify-center gap-2">
-                          <Button onClick={() => update({ periodo: "all", etapa: null, origem: null })}>
-                            Procurar em todas as datas
-                          </Button>
+                          <Button onClick={allDates}>Procurar em todas as datas</Button>
                           <Button variant="outline" onClick={clear}>
                             Limpar filtros
                           </Button>
@@ -615,6 +623,7 @@ function AppliedToday({
   today,
   filters: { search, vaccineId, lot, origin, payment, professionalId },
   paused,
+  quiet,
   changes,
   onAllDates,
   onClear,
@@ -624,6 +633,8 @@ function AppliedToday({
     search: string;
   };
   paused: boolean;
+  /** A tela já avisa que a sala inteira não se atualizou. */
+  quiet: boolean;
   changes: number;
   onAllDates: () => void;
   onClear?: () => void;
@@ -657,6 +668,7 @@ function AppliedToday({
       },
       [allowed, api, scope.unitId, today, search, vaccineId, lot, origin, payment, professionalId],
     ),
+    scope.unitId,
   );
   useLive(() => {
     if (!paused) list.refresh();
@@ -675,6 +687,17 @@ function AppliedToday({
     );
   return (
     <>
+      {!!list.error && list.items.length > 0 && !quiet && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 border-b bg-warning-soft px-4 py-2 text-sm text-warning"
+        >
+          <span>Esta lista não foi atualizada agora: pode faltar uma dose registrada há pouco.</span>
+          <Button size="sm" variant="outline" className="h-9 bg-card text-foreground" onClick={list.reload}>
+            Tentar agora
+          </Button>
+        </div>
+      )}
       {list.items.length > 0 && (
         <QueueTable caption="Doses aplicadas hoje" stage="applied">
           {list.items.map((r) => (

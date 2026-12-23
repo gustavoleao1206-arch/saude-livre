@@ -101,7 +101,8 @@ export class VaccinationOverviewService {
         const numbers = (ids: readonly string[]): VaccinationOverviewNumbers => {
           const sum = (of: (id: string) => number) => ids.reduce((total, id) => total + of(id), 0);
           const seen = (allowed: readonly string[], of: (id: string) => number): number | null =>
-            ids.some((id) => allowed.includes(id)) ? sum((id) => (allowed.includes(id) ? of(id) : 0)) : null;
+            // Um total de parte das unidades passaria por total de todas: sem acesso a uma delas, ele não aparece.
+            ids.every((id) => allowed.includes(id)) ? sum(of) : null;
           return {
             waiting: sum((id) => rooms.get(id)?.waiting ?? 0),
             inService: sum((id) => rooms.get(id)?.in_service ?? 0),
@@ -163,8 +164,9 @@ export class VaccinationOverviewService {
       WITH ${attendances(startedBetween(units, input.from, input.to))}
       SELECT r.unit_id, r.professional_id, count(r.arrived_at)::int AS measured,
              coalesce(sum(${minutes(sql`r.arrived_at`, sql`r.started_at`)}), 0)::int AS wait_minutes,
-             (count(*) - count(r.arrived_at))::int AS without_arrival, count(r.completed_at)::int AS finished,
-             coalesce(sum(${minutes(sql`r.started_at`, sql`r.completed_at`)}), 0)::int AS service_minutes
+             (count(*) - count(r.arrived_at))::int AS without_arrival, count(*) FILTER (WHERE ${ENDED_THAT_DAY})::int AS finished,
+             coalesce(sum(${minutes(sql`r.started_at`, sql`r.completed_at`)}) FILTER (WHERE ${ENDED_THAT_DAY}), 0)::int
+               AS service_minutes
         FROM room r WHERE ${only(input)} GROUP BY r.unit_id, r.professional_id`;
   }
 
@@ -239,6 +241,10 @@ export class VaccinationOverviewService {
     );
   }
 }
+
+/** Encerrado por alguém, no dia em que começou: a rotina da noite fecha o esquecido, e a hora dela não mede atendimento. */
+const ENDED_THAT_DAY = sql`r.completed_at IS NOT NULL
+  AND (r.completed_at AT TIME ZONE r.timezone)::date = (r.started_at AT TIME ZONE r.timezone)::date`;
 
 /** A receita reconhecida com uma aplicação: fora os serviços e o que entrou no caixa antes dela. */
 const REVENUE_FROM = sql`

@@ -37,6 +37,8 @@ com a hora do servidor e quem fez. Repetir a chegada é recusado pela situação
 ## 3. Assumir o atendimento
 
 - "Iniciar atendimento" é a operação que já existe (`POST /appointments/:id/start`): trava da linha, situação e versão. Quem perde a corrida vê quem assumiu.
+- **Quem inicia pela sala:** só quem também aplica (`appointments.attend` e `applications.write`). Sem isso, a recepção abriria um atendimento que ela não pode
+  concluir. Ela vê a fila, registra a chegada e a saída, e continua podendo chamar e iniciar pela fila da agenda, como antes.
 - **Retomar** é continuar o próprio atendimento: não grava nada.
 - **Transferir** (`POST /vaccination-center/attendances/:id/transfer`): outra pessoa que atende e aplica na mesma unidade assume, com um motivo da lista. Fica
   em `appointment_service_transfers`, só de inclusão, e na auditoria. O início original não muda. O responsável de agora é o da última transferência.

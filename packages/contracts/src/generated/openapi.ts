@@ -28838,6 +28838,7 @@ export interface components {
         financialResponsible: string | null;
         showsPeople: boolean;
       }[];
+      purchases: components['schemas']['VaccinationAttendanceDose'][];
       arrived: {
         /** Format: date-time */
         at: string;

@@ -38,7 +38,7 @@ export const attendanceCode = (appointmentId: string): string =>
 
 /**
  * As etapas da sala. Na fila: chegou e espera. Em atendimento: iniciado e não encerrado. A chegar: previsto para hoje, sem
- * chegada. `purchase` é a compra de hoje para aplicar na hora sem chegada registrada: ainda não é atendimento, e fica à parte.
+ * chegada. `purchase` é a compra de hoje para aplicar na hora que não está em nenhum atendimento, e fica à parte.
  * `started` são os atendimentos iniciados no período: a lista que justifica a espera média.
  */
 export const VACCINATION_ROOM_STAGES = ['waiting', 'in_service', 'expected', 'purchase', 'started'] as const;
@@ -48,9 +48,14 @@ export const VACCINATION_ROOM_STAGE_LABELS: Record<VaccinationRoomStage, string>
   waiting: 'Na fila',
   in_service: 'Em atendimento',
   expected: 'A chegar',
-  purchase: 'Compras de hoje sem chegada',
+  purchase: 'Compras de hoje fora da fila',
   started: 'Atendimentos iniciados',
 };
+
+/** Até um ano por consulta. */
+export const VACCINATION_OVERVIEW_MAX_DAYS = 366;
+const withinAYear = (from: string, to: string): boolean =>
+  Date.parse(to) - Date.parse(from) < VACCINATION_OVERVIEW_MAX_DAYS * 86_400_000;
 
 export const VaccinationRoomRequestSchema = z
   .object({
@@ -80,6 +85,10 @@ export const VaccinationRoomRequestSchema = z
   .refine((q) => !q.from || !q.to || q.from <= q.to, {
     path: ['to'],
     message: 'A data final não pode ser anterior à inicial',
+  })
+  .refine((q) => !q.from || !q.to || withinAYear(q.from, q.to), {
+    path: ['to'],
+    message: 'Escolha um período de até um ano',
   })
   .meta({ id: 'VaccinationRoomRequest' });
 export type VaccinationRoomRequest = z.input<typeof VaccinationRoomRequestSchema>;
@@ -126,6 +135,7 @@ export const VaccinationAttendanceSchema = z
   .object({
     /** O id do atendimento; na compra sem chegada, a pessoa e a unidade. */
     key: z.string(),
+    /** Na compra: o atendimento que a pessoa já tem hoje nesta unidade, com a situação dele, ou nulo. A dose está fora dele. */
     appointmentId: UuidSchema.nullable(),
     code: z.string().nullable(),
     version: VersionSchema.nullable(),
@@ -141,7 +151,10 @@ export const VaccinationAttendanceSchema = z
     finishedAt: IsoDateTimeSchema.nullable(),
     /** Da chegada ao início ou, sem início, até agora. Nulo sem a hora da chegada. */
     waitMinutes: count.nullable(),
-    /** Do início à conclusão ou até agora: não se mistura com a espera. */
+    /**
+     * Do início à conclusão ou até agora: não se mistura com a espera. Nulo quando ninguém encerrou no dia: a rotina da noite
+     * fecha o atendimento esquecido, e a hora dela não é a de quem atendeu.
+     */
     serviceMinutes: count.nullable(),
     /** Quem está com o atendimento agora (o último a assumir). */
     professional: PersonRefSchema.nullable(),
@@ -228,6 +241,8 @@ export const VaccinationAttendanceDetailSchema = z
         showsPeople: z.boolean(),
       }),
     ),
+    /** O que a pessoa comprou hoje para aplicar agora e não está em nenhum atendimento: a conferência é à parte. */
+    purchases: z.array(VaccinationAttendanceDoseSchema),
     arrived: PersonStampSchema.nullable(),
     started: PersonStampSchema.nullable(),
     transfers: z.array(
@@ -357,8 +372,6 @@ export const VACCINATION_OVERVIEW_METRICS = {
 >;
 export type VaccinationOverviewMetric = keyof typeof VACCINATION_OVERVIEW_METRICS;
 
-/** Até um ano por consulta. */
-export const VACCINATION_OVERVIEW_MAX_DAYS = 366;
 const overviewPeriod = {
   unitId: UuidSchema.nullable(),
   from: z.iso.date({ error: 'Informe o começo do período' }),
@@ -366,8 +379,7 @@ const overviewPeriod = {
   vaccineId: UuidSchema.nullable().default(null),
   professionalId: UuidSchema.nullable().default(null),
 };
-const periodRule = (q: { from: string; to: string }): boolean =>
-  q.from <= q.to && Date.parse(q.to) - Date.parse(q.from) < VACCINATION_OVERVIEW_MAX_DAYS * 86_400_000;
+const periodRule = (q: { from: string; to: string }): boolean => q.from <= q.to && withinAYear(q.from, q.to);
 const PERIOD_ERROR = { path: ['to'], message: 'Escolha um período de até um ano, com o fim depois do começo' };
 
 export const VaccinationOverviewRequestSchema = z
@@ -433,7 +445,7 @@ export const VaccinationOverviewSchema = z
           applied: count,
           /** Pessoas diferentes atendidas. */
           people: count,
-          /** Do início à conclusão, nos atendimentos iniciados no período e já encerrados; nulo sem nenhum. */
+          /** Do início à conclusão, nos atendimentos iniciados no período e encerrados no mesmo dia; nulo sem nenhum. */
           averageServiceMinutes: count.nullable(),
         }),
       )

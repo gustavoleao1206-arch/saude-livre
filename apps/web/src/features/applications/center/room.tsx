@@ -37,6 +37,7 @@ import {
   useCenter,
   useVaccineOptions,
 } from "./shared";
+import { useLive } from "../room/live";
 import { RoomPanels } from "../room/panels";
 import { useRoomView } from "../room/rollout";
 import { scheduleHref } from "./links";
@@ -106,7 +107,12 @@ export function RoomView({ pending = false, consult = false }: { pending?: boole
       },
       [api, scope.unitId, status, period, range, from, to, focus, search, only, vaccineId, lot, origin, payment],
     ),
+    scope.unitId,
   );
+  // Com a sala por atendimento, as doses também se atualizam sozinhas, menos na busca por CPF, que conta no limite da hora.
+  useLive(() => {
+    if (modern && search.replace(/\D/g, "").length !== 11) list.refresh();
+  });
   const seen = useMemo(() => list.items.map((i) => i.vaccine), [list.items]);
   const vaccines = useVaccineOptions(seen);
   const today = meta?.today ?? C.localDateTimeOf(new Date(), scope.timezone).date;

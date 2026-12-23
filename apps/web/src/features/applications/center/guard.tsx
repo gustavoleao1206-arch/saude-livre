@@ -4,21 +4,22 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/features/purchases/shared";
 import { dropStep, holdAddress } from "./url";
 
+const NONE: readonly string[] = [];
 /**
  * Enquanto há algo preenchido e não gravado: o "voltar" do navegador faz a mesma pergunta do "Fechar", em vez de levar
  * embora o que foi escrito; recarregar ou fechar a aba usa a pergunta do próprio navegador.
  *
  * O roteador do Next recebe o "voltar" antes desta tela e não dá para segurá-lo. Por isso a guarda deixa embaixo um passo
- * desta mesma página: o "voltar" cai nele, nada sai do lugar, e a pergunta aparece. `panel` é o parâmetro do endereço que
- * abre o que está sendo guardado, para o passo de baixo não abrir de novo o que a pessoa decidiu largar.
+ * desta mesma página: o "voltar" cai nele, nada sai do lugar, e a pergunta aparece. `panels` são os parâmetros do endereço
+ * que abrem o que está sendo guardado, para o passo de baixo não abrir de novo o que a pessoa decidiu largar.
  */
-export function useLeaveGuard(active: boolean, ask: () => void, panel?: string) {
+export function useLeaveGuard(active: boolean, ask: () => void, panels: readonly string[] = NONE) {
   const onBack = useEffectEvent(ask);
   useEffect(() => {
     if (!active) return;
     const here = window.location.href;
     const below = new URL(here);
-    if (panel) below.searchParams.delete(panel);
+    for (const panel of panels) below.searchParams.delete(panel);
     window.history.replaceState(null, "", below.href);
     window.history.pushState(null, "", here);
     holdAddress(new URL(here).search);
@@ -41,7 +42,7 @@ export function useLeaveGuard(active: boolean, ask: () => void, panel?: string) 
       // O passo da guarda sai do histórico, para o próximo "voltar" não parecer sem efeito.
       if (window.location.href === below.href) dropStep();
     };
-  }, [active, panel]);
+  }, [active, panels]);
 }
 
 /** A pergunta antes de descartar. Depois de uma resposta perdida, não diz que nada foi gravado. */

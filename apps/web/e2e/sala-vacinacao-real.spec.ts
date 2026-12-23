@@ -226,7 +226,8 @@ test("da chegada à última dose: três pessoas na sala, um atendimento e duas a
     items: [{ vaccineId: packed.id, doses: 3, intervalDays: 30 }],
   });
   await api("/sale-prices", { itemKind: "package", itemId: pack.id, unitId: null, price: "300.00" });
-  await api("/sale-prices", { itemKind: "vaccine", itemId: single.id, unitId, price: "120.00" });
+  for (const v of [packed, single])
+    await api("/sale-prices", { itemKind: "vaccine", itemId: v.id, unitId, price: "120.00" });
   const term = await api<C.PackageTerm>("/package-terms", { body: "Termo sintético do teste da sala." });
   await api(`/package-terms/${term.id}/publish`, {});
   // Quem repete o teste no mesmo banco já tem o caixa aberto.
@@ -263,6 +264,7 @@ test("da chegada à última dose: três pessoas na sala, um atendimento e duas a
   const packDoses = await rights(sales[0]!);
   const singleDose = (await rights(sales[1]!))[0]!;
   expect(packDoses.map((d) => d.status)).toEqual(["pending", "pending", "pending"]);
+  const stock = { packed: await available(packed.id), single: await available(single.id) };
   const today = C.localDateTimeOf(new Date(), zone).date;
   const { slots } = await api<C.AppointmentAvailability>(`/appointments/availability?unitId=${unitId}&date=${today}`);
   const visit = await api<{ id: string }>("/appointments", {
@@ -271,7 +273,11 @@ test("da chegada à última dose: três pessoas na sala, um atendimento e duas a
     startsAt: slots.find((s) => s.bookable && s.available > 0)!.startsAt,
     items: [{ entitlementId: packDoses[0]!.id }, { entitlementId: singleDose.id }],
   });
-  const stock = { packed: await available(packed.id), single: await available(single.id) };
+  // Marcar reserva as duas doses: elas já saem do disponível aqui, e aplicar não pode descontar de novo.
+  expect({ packed: await available(packed.id), single: await available(single.id) }).toEqual({
+    packed: stock.packed - 1,
+    single: stock.single - 1,
+  });
 
   // --- A recepção e duas aplicadoras, cada uma com o seu papel do sistema.
   const roles = await api<C.RoleList>("/roles");
@@ -363,7 +369,7 @@ test("da chegada à última dose: três pessoas na sala, um atendimento e duas a
   await evidence(first.page, "primeira-dose");
   expect(posts).toBe(1);
   expect((await rights(sales[1]!)).map((d) => d.status)).toEqual(["applied"]);
-  expect((await rights(sales[0]!)).map((d) => d.status)).toEqual(["scheduled", "pending", "pending"]);
+  expect((await rights(sales[0]!)).map((d) => d.status)).toEqual(["reserved", "pending", "pending"]);
   expect(await available(single.id)).toBe(stock.single - 1);
 
   // --- A segunda assume, com o motivo, e termina o atendimento.
@@ -392,11 +398,11 @@ test("da chegada à última dose: três pessoas na sala, um atendimento e duas a
   await admin.goto("/aplicacoes?aba=visao&periodo=hoje");
   await admin.getByRole("combobox", { name: "Vacina" }).selectOption({ label: single.name });
   const period = admin.getByRole("region", { name: "No período" });
-  await expect(period.getByRole("link", { name: /Aplicadas no período/ })).toContainText("1");
+  await expect(period.getByRole("button", { name: /Aplicadas no período/ })).toContainText("1");
   await expect(period.getByRole("button", { name: /Faturamento das doses aplicadas/ })).toContainText("120,00");
   await admin.getByRole("combobox", { name: "Vacina" }).selectOption({ label: packed.name });
   await expect(period.getByRole("button", { name: /Faturamento das doses aplicadas/ })).toContainText("100,00");
-  const { provider } = await api<C.OfficialRecordSummary>("/official-records/summary");
+  const { provider } = await api<C.OfficialRecordSummary>(`/official-records/summary?unitId=${unitId}`);
   if (provider === "disabled")
     await expect(admin.getByRole("region", { name: "Agora" })).toContainText("Envio desligado");
   await evidence(admin, "visao-geral");

@@ -388,7 +388,7 @@ describe('Sala de vacinação por atendimento', () => {
     // Dois envios juntos com chaves diferentes e, depois, a repetição com a primeira chave que passou.
     const juntos = await Promise.all([enviar(k1), enviar(k2)]);
     expect(juntos.map((r) => r.status).sort()).toEqual([201, 409]);
-    const vencedora = juntos[0]!.status === 201 ? k1 : k2;
+    const vencedora = juntos[0].status === 201 ? k1 : k2;
     const criada = juntos.find((r) => r.status === 201)!.body as { id: string };
     const repetida = await enviar(vencedora);
     expectStatus(repetida, 201);
@@ -522,6 +522,71 @@ describe('Sala de vacinação por atendimento', () => {
     }
   });
 
+  it('a compra nova de quem já está na sala aparece com o atendimento dele, sem perder a dose nem criar outra chegada', async () => {
+    const a = await marcar('Voltou Ao Caixa', '09:00');
+    await chegar(a.id);
+    await iniciar(c.aplicadora, a.id);
+    const { direitos } = await vender(a.pessoaId, 1, 'immediate');
+    const compras = await sala(c.aplicadora, { stage: 'purchase' });
+    expect(compras.items.find((i) => i.patient.personId === a.pessoaId)).toMatchObject({
+      appointmentId: a.id,
+      status: 'in_service',
+      stage: 'purchase',
+      doses: [{ entitlementId: direitos[0], status: 'open' }],
+    });
+    // O atendimento avisa que há uma dose fora dele, sem misturar com as que foram marcadas.
+    const ficha = await abrir(c.aplicadora, a.id);
+    expect(ficha.attendance.doses.map((d) => d.entitlementId)).toEqual(a.direitos);
+    expect(ficha.purchases.map((d) => d.entitlementId)).toEqual(direitos);
+    // A conferência direta registra a dose; a do atendimento continua por aplicar.
+    await c.aplicar(c.aplicadora, direitos[0]!, aplicada());
+    const depois = await abrir(c.aplicadora, a.id);
+    expect(depois).toMatchObject({ purchases: [], attendance: { stage: 'in_service', doses: [{ status: 'open' }] } });
+    expect((await sala(c.aplicadora, { stage: 'purchase' })).items.map((i) => i.patient.personId)).not.toContain(
+      a.pessoaId,
+    );
+  });
+
+  it('a dose que está em outro atendimento da pessoa é registrada lá, não no que está aberto', async () => {
+    const a = await marcar('Dois Atendimentos', '09:00');
+    const outro = await c.agendar(a.pessoaId, (await vender(a.pessoaId)).direitos, c.ag.horario(0, '10:00'));
+    const direitoDoOutro = (await abrir(c.gerente, outro.id)).attendance.doses[0]!.entitlementId!;
+    await chegar(a.id);
+    await chegar(outro.id);
+    await iniciar(c.aplicadora, a.id);
+    expectProblem(
+      await c.tentar(c.aplicadora, direitoDoOutro, { ...aplicada(), appointmentId: a.id }),
+      422,
+      'attendance.mismatch',
+    );
+    expect(await desfecho(c.aplicadora, direitoDoOutro)).toMatchObject({ state: 'open' });
+    expect((await abrir(c.gerente, outro.id)).attendance).toMatchObject({ stage: 'waiting' });
+  });
+
+  it('registrar e encerrar no mesmo instante não se travam: um passa e o outro recebe a situação nova', async () => {
+    const corridas = [
+      ['Corrida Um', '09:00'],
+      ['Corrida Dois', '09:30'],
+      ['Corrida Três', '10:00'],
+      ['Corrida Quatro', '10:30'],
+    ] as const;
+    for (const [nome, hora] of corridas) {
+      const a = await marcar(nome, hora, 2);
+      await chegar(a.id);
+      await iniciar(c.aplicadora, a.id);
+      const v = await versao(a.id);
+      const [registro, fim] = await Promise.all([
+        c.tentar(c.aplicadora, a.direitos[0]!, { ...aplicada(), appointmentId: a.id }),
+        c.gerente.post(`/appointments/${a.id}/complete`, { version: v }, naUnidade(c.unidade)),
+      ]);
+      expect(registro.status, JSON.stringify(registro.body)).toBeOneOf([201, 409]);
+      expect(fim.status, JSON.stringify(fim.body)).toBeOneOf([200, 409]);
+      expect([registro.status, fim.status]).not.toEqual([409, 409]);
+      const aplicacoes = await c.db((tx) => tx.vaccineApplication.count({ where: { entitlementId: a.direitos[0]! } }));
+      expect(aplicacoes).toBe(registro.status === 201 ? 1 : 0);
+    }
+  });
+
   it('três doses contratadas contam uma vez cada: marcar e reservar a primeira não a duplica, e aplicar só ela deixa duas', async () => {
     const pessoaId = await c.pessoa({ fullName: 'Três Doses' });
     const { direitos } = await c.venderPacote({ pessoaId, doses: 3 });
@@ -579,7 +644,7 @@ describe('Sala de vacinação por atendimento', () => {
     expect(local.official).toEqual({ enabled: false, pending: 1, errors: 0, review: 0, late: 0 });
     expect(v.professionals).toEqual([
       {
-        professional: { id: c.aplicadoraId, name: expect.any(String) },
+        professional: { id: c.aplicadoraId, name: expect.any(String) as string },
         applied: 1,
         people: 1,
         averageServiceMinutes: 10,
@@ -629,5 +694,24 @@ describe('Sala de vacinação por atendimento', () => {
     const filtrado = (corpo: Record<string, unknown>) => c.historico(c.admin, { unitId: c.unidade, ...corpo });
     expect((await filtrado({ professionalId: c.aplicadoraId, origin: 'package', payment: 'paid' })).total).toBe(1);
     expect((await filtrado({ origin: 'private' })).total).toBe(0);
+
+    // Encerrado em outro dia, como a rotina da noite faz com o esquecido: a hora dela não vira tempo de atendimento.
+    await c.db((tx) =>
+      tx.appointment.update({
+        where: { id: a.id },
+        data: { serviceStartedAt: new Date(c.t.clock.now().getTime() - 2 * DIA), completedAt: c.t.clock.now() },
+      }),
+    );
+    const antiga = addDays(hoje, -2);
+    expect((await visao({ from: antiga })).professionals).toMatchObject([{ averageServiceMinutes: null }]);
+    expect((await sala(c.admin, { stage: 'started', from: antiga, to: hoje })).items).toMatchObject([
+      { appointmentId: a.id, serviceMinutes: null },
+    ]);
+    // Até um ano por consulta: a lista dos iniciados não lê o histórico inteiro.
+    expectProblem(
+      await c.admin.post('/vaccination-center/room/query', { stage: 'started', from: addDays(hoje, -400), to: hoje }),
+      400,
+      'validation_failed',
+    );
   });
 });

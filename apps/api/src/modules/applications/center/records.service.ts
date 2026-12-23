@@ -126,8 +126,15 @@ export class VaccinationRecordsService {
       filters.push(PAYMENT_STATUS[input.payment](sql`s.payment_status`));
       filters.push(sql`e.sold_unit_id = ANY (${[...salesUnits]}::uuid[])`);
     }
-    if (input.from) filters.push(sql`(a.applied_at AT TIME ZONE u.timezone)::date >= ${input.from}::date`);
-    if (input.to) filters.push(sql`(a.applied_at AT TIME ZONE u.timezone)::date <= ${input.to}::date`);
+    // O dia é o da unidade; o limite bruto, com folga de fuso, evita ler o histórico inteiro.
+    if (input.from) {
+      filters.push(sql`a.applied_at >= ${new Date(Date.parse(`${input.from}T00:00:00Z`) - 48 * 3_600_000)}`);
+      filters.push(sql`(a.applied_at AT TIME ZONE u.timezone)::date >= ${input.from}::date`);
+    }
+    if (input.to) {
+      filters.push(sql`a.applied_at < ${new Date(Date.parse(`${input.to}T00:00:00Z`) + 72 * 3_600_000)}`);
+      filters.push(sql`(a.applied_at AT TIME ZONE u.timezone)::date <= ${input.to}::date`);
+    }
     if (input.status) filters.push(sql`${RECORD_STATUS} = ${input.status}`);
     return filters;
   }

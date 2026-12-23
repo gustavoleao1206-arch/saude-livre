@@ -1,5 +1,28 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.97.0 — 2026-12-23 (sala de vacinação por atendimento e Visão geral da gestão)
+
+ADR-0074, T-0111, pedido do proprietário de 23/12/2026. Migração `20261228090000_m08_transferencia_do_atendimento`: uma tabela nova, vazia.
+Nenhuma linha existente muda. A 0.96.0 é da lista de Pacientes (T-0110). Só acréscimos: quem usa a 0.95.0 continua funcionando.
+
+### Novo (`vaccination-room.ts`)
+- `POST /vaccination-center/room/query`: a sala, uma linha por atendimento da agenda, com as doses agrupadas. Etapas `waiting`, `in_service`,
+  `expected`, `purchase` (compra de hoje sem chegada) e `started` (iniciados no período). `counts` são os totais da unidade; `matches`, os da busca e
+  dos filtros; `next`, o primeiro da fila.
+- `GET /vaccination-center/attendances/:id`: o atendimento por inteiro, com permissões, alertas, compras e transferências. Leitura auditada.
+- `POST /vaccination-center/attendances/:id/transfer` (`Idempotency-Key`): outra pessoa assume, com a versão e um motivo da lista.
+- `GET /vaccination-center/doses/:id/outcome?unitId=`: o que houve com uma gravação sem resposta. Só leitura.
+- `GET /vaccination-center/professionals`: as opções do filtro de profissional.
+- `POST /vaccination-center/overview` e `POST /vaccination-center/overview/revenue`: os números da gestão, por unidade, e a lista que justifica o
+  faturamento (`dashboard.management.read`). `VACCINATION_OVERVIEW_METRICS` diz quais filtros mudam cada número.
+- Problemas `attendance.not_in_service` (409), `attendance.taken` (409) e `attendance.mismatch` (422).
+- Auditoria: `vaccination_center.attendance_viewed` e `appointment.service_transferred`.
+
+### Mudou (acréscimos opcionais)
+- `ApplicationCreateRequest.appointmentId`: com ele, a API confere o atendimento, a pessoa, a unidade e o responsável. Sem ele, como antes.
+- `VaccinationQueueRequest.origin` aceita também `private` e `company`; `VaccinationDose.originKind` diz a origem.
+- `VaccinationHistoryRequest` ganha `professionalId`, `origin` e `payment`.
+
 ## 0.95.0 — 2026-12-23 (DATASUS: a correção como retificação oficial e o prazo no sino)
 
 ADR-0072, T-0109. Migrações `20261227090000` (duas colunas vazias em `rnds_outbox`, regras do banco) e `20261227100000` (dois CHECKs da central

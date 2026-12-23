@@ -5,14 +5,14 @@ import { AGENDA_REFRESH_SECONDS } from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { hour } from "../center/shared";
 
-/** A sala se atualiza sozinha: no intervalo da agenda, ao voltar para a aba e quando a conexão volta. */
-export function useLive(refresh: () => void) {
+/** A Central se atualiza sozinha: no intervalo (o da agenda, na sala), ao voltar para a aba e quando a conexão volta. */
+export function useLive(refresh: () => void, seconds: number = AGENDA_REFRESH_SECONDS) {
   const run = useEffectEvent(refresh);
   useEffect(() => {
     const tick = () => {
       if (document.visibilityState !== "hidden") run();
     };
-    const timer = setInterval(tick, AGENDA_REFRESH_SECONDS * 1000);
+    const timer = setInterval(tick, seconds * 1000);
     document.addEventListener("visibilitychange", tick);
     window.addEventListener("online", tick);
     return () => {
@@ -20,7 +20,7 @@ export function useLive(refresh: () => void) {
       document.removeEventListener("visibilitychange", tick);
       window.removeEventListener("online", tick);
     };
-  }, []);
+  }, [seconds]);
 }
 
 /** A hora da última resposta válida, e o aviso quando a atualização parou de chegar. */

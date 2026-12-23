@@ -73,7 +73,7 @@ const HOUR_MS = 3_600_000;
 const minutesBetween = (from: Date | null, to: Date): number | null =>
   from ? Math.max(0, Math.floor((to.getTime() - from.getTime()) / 60_000)) : null;
 
-/** A compra de hoje para aplicar na hora, de quem ainda não tem chegada registrada. */
+/** A compra de hoje para aplicar na hora que não está em nenhum atendimento, mesmo que a pessoa já esteja na sala por outro. */
 const PURCHASE = sql`d.waiting AND d.appointment_id IS NULL AND d.person_id IS NOT NULL`;
 
 /**
@@ -221,51 +221,89 @@ export class VaccinationRoomService {
     const ids = page.items.flatMap((g) => g.ids);
     const rows = ids.length ? await this.openRows(tx, auth.session.tenantId, now, ids) : [];
     const byId = new Map(rows.map((r) => [r.id, r]));
-    const items = page.items.map((g): VaccinationAttendance => {
+    const present = await this.presentToday(
+      tx,
+      now,
+      page.items.map((g) => g.person_id),
+      [...new Set(page.items.map((g) => g.unit_id))],
+    );
+    const items = page.items.flatMap((g): VaccinationAttendance[] => {
       const doses = g.ids.flatMap((id) => byId.get(id) ?? []);
-      const first = doses[0]!;
-      return {
-        key: `${g.person_id}:${g.unit_id}`,
-        appointmentId: null,
-        code: null,
-        version: null,
-        stage: 'purchase',
-        status: null,
-        kind: null,
-        patient: personOf({
-          person_id: g.person_id,
-          person_name: first.person_name ?? '',
-          birth_date: first.birth_date,
-        }),
-        unit: { id: first.unit_id, name: first.unit_name },
-        startsAt: null,
-        arrivedAt: null,
-        startedAt: null,
-        finishedAt: null,
-        waitMinutes: null,
-        serviceMinutes: null,
-        professional: null,
-        mine: false,
-        doses: doses.map((r) => {
-          const dose = toDose(r, (unitId) => salesUnits.includes(unitId));
-          return {
-            entitlementId: dose.entitlementId,
-            vaccine: dose.vaccine,
-            number: dose.number,
-            count: dose.count,
-            origin: originKindOf(r),
-            packageName: r.package_name,
-            saleNumber: dose.saleNumber,
-            status: 'open',
-            applicationId: null,
-            reservedLot: null,
-            block: dose.block,
-            payment: dose.payment,
-          };
-        }),
-      };
+      const first = doses[0];
+      // Aplicada ou cancelada entre uma leitura e a outra: já não é compra em aberto.
+      if (!first) return [];
+      const visit = present.get(`${g.person_id}:${g.unit_id}`);
+      return [
+        {
+          key: `${g.person_id}:${g.unit_id}`,
+          appointmentId: visit?.id ?? null,
+          code: visit ? attendanceCode(visit.id) : null,
+          version: null,
+          stage: 'purchase',
+          status: (visit?.status ?? null) as VaccinationAttendance['status'],
+          kind: null,
+          patient: personOf({
+            person_id: g.person_id,
+            person_name: first.person_name ?? '',
+            birth_date: first.birth_date,
+          }),
+          unit: { id: first.unit_id, name: first.unit_name },
+          startsAt: null,
+          arrivedAt: null,
+          startedAt: null,
+          finishedAt: null,
+          waitMinutes: null,
+          serviceMinutes: null,
+          professional: null,
+          mine: false,
+          doses: doses.map((r) => openDose(r, salesUnits)),
+        },
+      ];
     });
     return { items, nextCursor: page.nextCursor };
+  }
+
+  /** O atendimento que cada pessoa já tem hoje nestas unidades; com mais de um, o que está mais adiantado. */
+  private async presentToday(
+    tx: TenantTransactionClient,
+    now: Date,
+    personIds: readonly string[],
+    units: readonly string[],
+  ): Promise<Map<string, { id: string; status: string }>> {
+    if (personIds.length === 0) return new Map();
+    const rows = await tx.$queryRaw<{ id: string; status: string; person_id: string; unit_id: string }[]>`
+      WITH ${attendances(inRoomNow(now, units))}
+      SELECT DISTINCT ON (r.person_id, r.unit_id) r.id, r.status, r.person_id, r.unit_id FROM room r
+       WHERE r.person_id = ANY (${[...personIds]}::uuid[])
+       ORDER BY r.person_id, r.unit_id, array_position(ARRAY['in_service', 'waiting', 'expected'], r.stage), r.starts_at, r.id`;
+    return new Map(rows.map((r) => [`${r.person_id}:${r.unit_id}`, r]));
+  }
+
+  /** As compras de hoje da pessoa, nesta unidade, que não estão em nenhum atendimento. */
+  private async loosePurchases(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    now: Date,
+    attendance: VaccinationAttendance,
+    salesUnits: readonly string[],
+  ): Promise<VaccinationAttendanceDose[]> {
+    const aliases = await personAliases(tx, attendance.patient.personId);
+    const tenantId = auth.session.tenantId;
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      WITH ${openDoses({
+        tenantId,
+        now,
+        where: sql`e.beneficiary_person_id = ANY (${aliases}::uuid[]) AND ${soldForNow([attendance.unit.id], now)}`,
+      })}
+      SELECT d.id FROM doses d WHERE ${PURCHASE}`;
+    if (rows.length === 0) return [];
+    const open = await this.openRows(
+      tx,
+      tenantId,
+      now,
+      rows.map((r) => r.id),
+    );
+    return open.map((r) => openDose(r, salesUnits));
   }
 
   private openRows(tx: TenantTransactionClient, tenantId: string, now: Date, ids: readonly string[]) {
@@ -306,7 +344,7 @@ export class VaccinationRoomService {
         startedAt: r.started_at?.toISOString() ?? null,
         finishedAt: r.finished_at?.toISOString() ?? null,
         waitMinutes: minutesBetween(r.arrived_at, r.started_at ?? ended),
-        serviceMinutes: minutesBetween(r.started_at, ended),
+        serviceMinutes: closedLater(r) ? null : minutesBetween(r.started_at, ended),
         professional: r.professional_id ? { id: r.professional_id, name: r.professional_name ?? '' } : null,
         mine: r.professional_id === auth.user.id,
         doses: (byAttendance.get(r.id) ?? []).map((d): VaccinationAttendanceDose => {
@@ -426,7 +464,8 @@ export class VaccinationRoomService {
     const unit = allowed.find((u) => u.id === row.unit_id)!;
     const can = (code: string) => hasAt(auth.grants, unit.id, code);
     const clinical = can('applications.read') || can('applications.write');
-    const [attendance] = await this.withDoses(tx, auth, now, [row], idsOf(unitsThat(auth, 'sales.read')));
+    const salesUnits = idsOf(unitsThat(auth, 'sales.read'));
+    const [attendance] = await this.withDoses(tx, auth, now, [row], salesUnits);
     const today = todayIn(unit.timezone, now);
     const birth = isoDateOf(row.birth_date);
     const isMinor = birth !== null && isMinorOn(birth, today);
@@ -460,6 +499,8 @@ export class VaccinationRoomService {
       },
       alerts: clinical ? await this.alerts(tx, row.person_id, attendance!, today) : null,
       sales: await this.sales(tx, auth, attendance!),
+      // Só no dia da visita: um atendimento antigo não mostra a compra de hoje.
+      purchases: dayOfVisit === today ? await this.loosePurchases(tx, auth, now, attendance!, salesUnits) : [],
       arrived: stamp(row.arrived_at, row.arrived_by),
       started: stamp(row.started_at, row.started_by),
       transfers: transfers.map((t) => ({
@@ -677,6 +718,31 @@ export class VaccinationRoomService {
   }
 }
 
+/** Encerrado em outro dia: foi a rotina da noite que fechou o atendimento esquecido. */
+const closedLater = (r: RoomRow): boolean =>
+  r.started_at !== null &&
+  r.finished_at !== null &&
+  todayIn(r.timezone, r.started_at) !== todayIn(r.timezone, r.finished_at);
+
+/** Uma dose em aberto, como ela aparece no atendimento e na compra. */
+function openDose(r: DoseRow, salesUnits: readonly string[]): VaccinationAttendanceDose {
+  const dose = toDose(r, (unitId) => salesUnits.includes(unitId));
+  return {
+    entitlementId: dose.entitlementId,
+    vaccine: dose.vaccine,
+    number: dose.number,
+    count: dose.count,
+    origin: originKindOf(r),
+    packageName: r.package_name,
+    saleNumber: dose.saleNumber,
+    status: 'open',
+    applicationId: null,
+    reservedLot: dose.reservedLot,
+    block: dose.block,
+    payment: dose.payment,
+  };
+}
+
 const stageCounts = (ok: Sql): Sql => sql`json_build_object(
   'waiting', count(*) FILTER (WHERE m.stage = 'waiting' AND ${ok}),
   'in_service', count(*) FILTER (WHERE m.stage = 'in_service' AND ${ok}),
@@ -710,7 +776,12 @@ export function attendanceFilter(
   return joinSql(parts, ' AND ');
 }
 
-/** As compras de hoje sem chegada, uma linha por pessoa e unidade. `matches`: alguma dose passa na busca e nos filtros. */
+/** A venda recente para aplicar na hora, sem horário: o dia certo, no fuso da unidade, é conferido em `PURCHASE`. */
+const soldForNow = (units: readonly string[], now: Date): Sql => sql`
+  e.sold_unit_id = ANY (${[...units]}::uuid[]) AND ap.id IS NULL AND e.intent = 'immediate'
+  AND coalesce(s.confirmed_at, e.created_at) >= ${new Date(now.getTime() - 48 * HOUR_MS)}`;
+
+/** As compras de hoje fora da fila, uma linha por pessoa e unidade. `matches`: alguma dose passa na busca e nos filtros. */
 function purchaseGroups(
   tenantId: string,
   now: Date,
@@ -733,8 +804,7 @@ function purchaseGroups(
     ${openDoses({
       tenantId,
       now,
-      where: sql`e.sold_unit_id = ANY (${[...units]}::uuid[]) AND ap.id IS NULL AND e.intent = 'immediate'
-        AND coalesce(s.confirmed_at, e.created_at) >= ${new Date(now.getTime() - 48 * HOUR_MS)}`,
+      where: soldForNow(units, now),
     })},
     purchases AS (
       SELECT d.person_id, d.unit_id, min(d.sold_at) AS sold_at, array_agg(d.id ORDER BY d.sold_at, d.id) AS ids,

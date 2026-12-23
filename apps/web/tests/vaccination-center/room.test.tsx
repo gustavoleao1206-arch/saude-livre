@@ -51,6 +51,9 @@ vi.mock("@/features/applications/center/data", () => ({
       start: wrap("start", spy.start),
       outcome: wrap("outcome"),
       overview: wrap("overview"),
+      complete: wrap("complete"),
+      history: wrap("history"),
+      summary: wrap("summary"),
     } as Api;
   },
 }));
@@ -102,7 +105,10 @@ const list = async (name: string) =>
     .getAllByRole("row")
     .slice(1);
 const counter = async (name: RegExp) =>
-  within(await screen.findByRole("region", { name: "Situação da sala", hidden: true })).getByRole("button", { name, hidden: true });
+  within(await screen.findByRole("region", { name: "Situação da sala", hidden: true })).getByRole("button", {
+    name,
+    hidden: true,
+  });
 const search = () => screen.getByRole("searchbox", { name: "Buscar na sala" });
 /** A volta para a aba: o mesmo caminho da atualização automática, sem esperar o intervalo. */
 const wake = () => act(() => void document.dispatchEvent(new Event("visibilitychange")));
@@ -294,6 +300,26 @@ describe("atualização automática e falhas", () => {
     expect(await list("Em atendimento")).toHaveLength(2);
     expect(screen.queryByRole("table", { name: "A chegar" })).not.toBeInTheDocument();
   });
+  it("ao trocar a unidade consultada, os números da anterior não ficam sob o nome da nova", async () => {
+    open();
+    await waitFor(async () => expect(await counter(/Na fila/)).toHaveTextContent("4"));
+    spy.over.room = () => new Promise(() => undefined);
+    act(() => {
+      window.history.replaceState(null, "", `/aplicacoes?aba=sala&escopo=${SISTER.id}`);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await waitFor(async () => expect(await counter(/Na fila/)).toHaveTextContent("carregando"));
+    expect(await counter(/Na fila/)).toHaveTextContent("–");
+  });
+  it("se só as doses aplicadas deixam de se atualizar, a lista fica e a tela avisa", async () => {
+    centerStore.records[0]!.application.applied.at = new Date().toISOString();
+    open("/aplicacoes?etapa=aplicadas");
+    await list("Doses aplicadas hoje");
+    spy.over.history = () => Promise.reject(new TypeError("sem conexão"));
+    await wake();
+    expect(await screen.findByText(/pode faltar uma dose registrada há pouco/)).toBeVisible();
+    expect((await list("Doses aplicadas hoje")).length).toBeGreaterThan(0);
+  });
   it("com o CPF na busca, a lista não se repete sozinha", async () => {
     const u = user();
     open();
@@ -331,6 +357,25 @@ describe("ver o próximo", () => {
     await u.click(within(ask).getByRole("button", { name: "Continuar na busca" }));
     expect(search()).toHaveValue("davi");
     expect(new URLSearchParams(window.location.search).has("atendimento")).toBe(false);
+  });
+  it("vale o que está escrito, mesmo antes de a lista responder: outra pessoa nunca abre sem pergunta", async () => {
+    const u = user();
+    for (const text of ["davi", "529.982.247-25"]) {
+      const { unmount } = open();
+      await list("Na fila");
+      // A busca ainda não respondeu quando a pessoa clica.
+      spy.over.room = (next, input: C.VaccinationRoomRequest) =>
+        input.limit === 1 ? next() : new Promise(() => undefined);
+      await u.clear(search());
+      await u.type(search(), text);
+      await u.click(screen.getByRole("button", { name: "Ver próximo" }));
+      expect(await screen.findByRole("dialog", { name: "O próximo da fila não está na sua busca" })).toBeVisible();
+      expect(new URLSearchParams(window.location.search).has("atendimento")).toBe(false);
+      spy.over.room = undefined;
+      await u.click(screen.getByRole("button", { name: "Continuar na busca" }));
+      await u.clear(search());
+      unmount();
+    }
   });
   it("sem ninguém esperando, a ação principal é a agenda, e só uma vez", async () => {
     for (const a of centerStore.attendances) if (a.status === "arrived") a.status = "left";
@@ -401,6 +446,67 @@ describe("o atendimento", () => {
     for (const id of [CENTER.heitorFlu, CENTER.heitorHexa])
       expect(centerStore.doses.find((d) => d.entitlementId === id)!.status).toBe("open");
   });
+  it("a compra nova de quem está na sala abre o atendimento dela e é conferida à parte", async () => {
+    const u = user();
+    const bought = centerId(990);
+    const base = centerStore.doses.find((d) => d.entitlementId === CENTER.joseNow)!;
+    centerStore.doses.push({ ...base, entitlementId: bought, personId: CENTER.heitor });
+    open("/aplicacoes?etapa=compras");
+    const rows = await list("Compras fora da fila");
+    const row = rows.find((r) => r.textContent!.includes("Heitor Exemplo"))!;
+    expect(row).toHaveTextContent("Na sala");
+    // Outra chegada seria recusada: a linha não a oferece.
+    expect(within(row).queryByRole("button", { name: /Registrar chegada/ })).not.toBeInTheDocument();
+    await u.click(within(row).getByRole("button", { name: /^Abrir atendimento: Heitor/ }));
+    const p = await panel("Heitor Exemplo");
+    const loose = within(await within(p).findByRole("region", { name: "Comprou hoje, fora deste atendimento" }));
+    await u.click(loose.getByRole("button", { name: /^Conferir/ }));
+    await conference(u, p);
+    await u.click(within(p).getByRole("button", { name: "Confirmar aplicação" }));
+    expect(await within(p).findByText(/A aplicação foi registrada, e uma dose/)).toBeVisible();
+    expect(spy.apply.mock.calls[0]![0]).toMatchObject({ entitlementId: bought });
+    expect(spy.apply.mock.calls[0]![0]).not.toHaveProperty("appointmentId");
+    // As doses do atendimento continuam por aplicar.
+    expect(within(p).getByText(/Faltam 2 doses/)).toBeVisible();
+    expect(visit(CENTER.heitorVisit).status).toBe("in_service");
+  });
+  it("se o atendimento foi cancelado por outra pessoa, encerrar não vira sucesso", async () => {
+    const u = user();
+    open(`/aplicacoes?atendimento=${CENTER.heitorVisit}`);
+    const p = await panel("Heitor Exemplo");
+    await u.click(await within(p).findByRole("button", { name: "Encerrar atendimento" }));
+    const ask = await screen.findByRole("dialog", { name: "Encerrar o atendimento?" });
+    spy.over.complete = () => {
+      Object.assign(visit(CENTER.heitorVisit), {
+        status: "cancelled",
+        version: 99,
+        finishedAt: new Date().toISOString(),
+      });
+      return Promise.reject(new ProblemError(problemFromCode("appointment.invalid_transition")));
+    };
+    await u.click(within(ask).getByRole("button", { name: "Encerrar atendimento" }));
+    expect(await within(ask).findByRole("alert")).toBeVisible();
+    await waitFor(() => expect(within(ask).getByRole("button", { name: "Encerrar atendimento" })).toBeDisabled());
+    await u.click(within(ask).getAllByRole("button", { name: "Fechar" })[0]!);
+    expect(await within(p).findByText("Este atendimento não está mais aberto")).toBeVisible();
+  });
+  it("com uma dose marcada e ainda não vendida, não diz que o atendimento está concluído", async () => {
+    const u = user();
+    spy.over.attendance = async (next) => {
+      const d = (await next()) as C.VaccinationAttendanceDetail;
+      const [, second] = d.attendance.doses;
+      const missing = { ...second!, entitlementId: null, saleNumber: null, status: "open" as const };
+      return { ...d, attendance: { ...d.attendance, doses: [d.attendance.doses[0]!, missing] } };
+    };
+    open(`/aplicacoes?atendimento=${CENTER.heitorVisit}&entitlementId=${CENTER.heitorFlu}`);
+    const p = await panel("Heitor Exemplo");
+    await conference(u, p);
+    await u.click(within(p).getByRole("button", { name: "Confirmar aplicação" }));
+    expect(await within(p).findByText("Uma dose marcada ainda não foi vendida.")).toBeVisible();
+    expect(within(p).queryByText(/Ele está concluído/)).not.toBeInTheDocument();
+    await u.click(within(p).getByRole("button", { name: "Ver o atendimento" }));
+    expect(await within(p).findByRole("button", { name: "Encerrar atendimento" })).toBeVisible();
+  });
   it("a recepção registra a chegada, mas não inicia nem vê o responsável clínico", async () => {
     const u = user();
     open("/aplicacoes?etapa=chegar", session("recepcao"));
@@ -448,17 +554,65 @@ describe("a gravação sem resposta", () => {
     expect(saved).toContain(CENTER.heitorFlu);
     expect(saved).not.toMatch(/Heitor|Influenza|FLU-/i);
   });
-  it("se não entrou, grava de novo com a mesma chave e registra uma vez", async () => {
+  it("se não entrou, grava de novo com a hora do primeiro envio e registra uma vez", async () => {
     const u = user();
     const p = await start(u);
     spy.over.apply = () => Promise.reject(new TypeError("sem conexão"));
     await u.click(within(p).getByRole("button", { name: "Confirmar aplicação" }));
     const again = await within(p).findByRole("button", { name: "Gravar este registro de novo" });
     spy.over.apply = undefined;
+    const before = new Date().toISOString();
     await u.click(again);
     expect(await screen.findByText(/A aplicação foi registrada, e uma dose/)).toBeVisible();
-    expect(spy.apply.mock.calls[1]).toEqual(spy.apply.mock.calls[0]);
+    const [first, second] = spy.apply.mock.calls.map(([input]) => input as C.ApplicationCreateRequest);
+    expect(second).toEqual({ ...first, appliedAt: expect.any(String) as string });
+    // A dose foi aplicada antes do primeiro envio: a hora não é a da repetição.
+    expect(second!.appliedAt! < before).toBe(true);
     expect(centerStore.records.filter((r) => r.application.entitlementId === CENTER.heitorFlu)).toHaveLength(1);
+  });
+});
+
+describe("a gravação sem resposta que não é de quem enviou", () => {
+  it("se outra pessoa registrou a dose, não vira sucesso: diz quem foi e pede para avisar", async () => {
+    const u = user();
+    open(`/aplicacoes?atendimento=${CENTER.heitorVisit}&entitlementId=${CENTER.heitorFlu}`);
+    const p = await panel("Heitor Exemplo");
+    await conference(u, p);
+    spy.over.apply = () => Promise.reject(new TypeError("sem conexão"));
+    spy.over.outcome = () =>
+      Promise.resolve({
+        entitlementId: CENTER.heitorFlu,
+        state: "applied",
+        application: {
+          id: centerId(991),
+          appliedAt: new Date().toISOString(),
+          recordedAt: new Date().toISOString(),
+          vaccinatorName: "Enfermagem Exemplo",
+          lotNumber: "OUTRO-1",
+          mine: false,
+        },
+      } satisfies C.VaccinationDoseOutcome);
+    await u.click(within(p).getByRole("button", { name: "Confirmar aplicação" }));
+    expect(await within(p).findByText(/Enfermagem Exemplo já registrou esta dose/)).toBeVisible();
+    expect(p).toHaveTextContent(/pode ter recebido duas: avise a gerência/);
+    expect(within(p).queryByText(/A aplicação foi registrada/)).not.toBeInTheDocument();
+    expect(within(p).queryByRole("button", { name: /Gravar|Confirmar aplicação/ })).not.toBeInTheDocument();
+  });
+  it("o aviso leva à conferência a partir de outra visão e só some quando a dose tem resposta nova", async () => {
+    const u = user();
+    const s = session();
+    const at = "2026-12-23T12:00:00.000Z";
+    sessionStorage.setItem(
+      `vaccination-room-pending.${s.tenant.id}.${s.user.id}`,
+      JSON.stringify([{ entitlementId: CENTER.joseNow, unitId: HERE.id, at }]),
+    );
+    open("/aplicacoes?aba=historico", s);
+    await u.click(await screen.findByRole("button", { name: "Conferir a gravação" }));
+    await u.click(await screen.findByRole("button", { name: "Abrir a conferência" }));
+    const p = await screen.findByRole("dialog");
+    expect(new URLSearchParams(window.location.search).get("aba")).toBe("sala");
+    await u.click((await within(p).findAllByRole("button", { name: "Fechar" }))[0]!);
+    expect(await screen.findByRole("list", { name: "Gravações sem resposta" })).toBeVisible();
   });
 });
 
@@ -479,7 +633,8 @@ describe("a Visão geral da gestão", () => {
   it("diz quando o filtro em uso não muda o número, e não mostra zero sem acesso", async () => {
     spy.over.overview = async (next) => {
       const d = (await next()) as C.VaccinationOverview;
-      return { ...d, total: { ...d.total, paidNotApplied: null, revenue: null } };
+      const units = d.units.map((v) => ({ ...v, paidNotApplied: null }));
+      return { ...d, units, total: { ...d.total, paidNotApplied: null, revenue: null } };
     };
     open(`/aplicacoes?aba=visao&profissional=${CENTER.colleague}`);
     const now = within(await screen.findByRole("region", { name: "Agora" }));
@@ -487,9 +642,17 @@ describe("a Visão geral da gestão", () => {
       "Não muda com o filtro de profissional",
     );
     expect(now.getByText("Pagas sem aplicação").parentElement).toHaveTextContent("Sem acesso");
-    expect(
-      within(screen.getByRole("region", { name: "No período" })).getByText(/Faturamento/).parentElement,
-    ).toHaveTextContent("Sem acesso");
+    // Com acesso a parte das unidades, o total não aparece como se fosse de todas.
+    const revenue = within(screen.getByRole("region", { name: "No período" })).getByText(/Faturamento/).parentElement;
+    expect(revenue).toHaveTextContent("Só por unidade");
+    expect(revenue!.closest("button")).toBeNull();
+  });
+  it("se o que pede atenção não carrega, a tela diz, em vez de parecer que não há nada", async () => {
+    spy.over.summary = () => Promise.reject(new ProblemError(problemFromCode("internal_error")));
+    open("/aplicacoes?aba=visao");
+    await screen.findByRole("region", { name: "Agora" });
+    expect(await screen.findByRole("heading", { name: "Pede atenção" })).toBeVisible();
+    expect(await screen.findByRole("alert")).toBeVisible();
   });
   it("quem não é da gestão vê a Visão geral do dia, sem faturamento", async () => {
     const s = session();

@@ -2,6 +2,21 @@
 
 _Atualizado em 23/12/2026 pelo Claude._
 
+## Em branch própria em 23/12/2026: sala de vacinação por atendimento e Visão geral da gestão (ADR-0074, contratos 0.97.0, T-0111)
+
+Pronta em `feature/claude-central-premium`, a pedido do proprietário. **Desligada; juntar, publicar e ligar dependem do OK dele.**
+
+- **A sala mostra pessoas:** uma linha por atendimento da agenda, com chegada, espera, vacinas e próximo passo. Quatro números que abrem a lista que contam, "Ver
+  próximo", busca no servidor e atualização sozinha a cada 20 segundos.
+- **O atendimento abre ao lado da fila**, em quatro etapas, com uma confirmação por dose. Se a resposta se perder, a tela confere o que houve antes de deixar repetir.
+  Outra pessoa pode assumir, com motivo e auditoria.
+- **Visão geral da gestão:** período, unidade, vacina e profissional; espera média, produtividade e o faturamento das doses aplicadas, com as unidades lado a lado.
+- **Nada foi duplicado:** a fila é a da agenda, a aplicação é a transação de sempre, e o faturamento sai da receita já reconhecida por dose.
+- **Chave por unidade:** `VACCINATION_ROOM_REDESIGN_UNITS`, vazia por padrão, por cima de `VACCINATION_CENTER_UNITS`. A Central anterior e a tela Aplicações continuam.
+- **Migração** `20261228090000_m08_transferencia_do_atendimento`: uma tabela nova, vazia. Nenhuma linha existente muda. Pede backup antes.
+- **O envio ao DATASUS continua desligado**, e a sala escreve isso. Sem responsável técnico, os retornos calculados continuam para revisão.
+- Ligar, homologar e voltar: `docs/central-vacinacao/sala/README.md`. Os 12 critérios: `docs/central-vacinacao/sala/CENARIOS.md`. Parecer: `.ai/reports/T-0111-review.md`.
+
 ## Na `develop` em 23/12/2026: as três entregas juntas (contratos 0.95.0)
 
 - **Juntas com o OK do proprietário ("Pode juntar"), sem publicar:** recebimento de vacinas, boletos nas notas e correção de dose no DATASUS, nos três blocos abaixo.

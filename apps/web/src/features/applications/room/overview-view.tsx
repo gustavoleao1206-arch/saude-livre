@@ -26,6 +26,7 @@ import { OverviewView, Pending, Related } from "../center/overview-view";
 import { addDays, dayAndHour, Note, useCenter, useVaccineOptions } from "../center/shared";
 import { ListState } from "../center/table";
 import { type CenterView, oneOf, useCenterScope, useCenterUrl, validDate, validId, viewHref } from "../center/url";
+import { useLive } from "./live";
 import { minutesText, OriginChip } from "./parts";
 import { stageParam } from "./room-view";
 import styles from "./room.module.css";
@@ -99,6 +100,11 @@ function Management() {
     ),
   );
   const summary = useSummary();
+  // De minuto em minuto: são somas do período, e não a fila.
+  useLive(() => {
+    state.reload();
+    summary.reload();
+  }, 60);
   const vaccines = useVaccineOptions(NONE);
   const people = useLoad(useCallback(() => api.professionals(), [api]));
   const d = state.data;
@@ -243,10 +249,9 @@ function Management() {
             hint="A situação deste momento. O período escolhido não muda estes números."
             items={(["waiting", "appliedToday", "paidNotApplied", "overdue", "open"] as const).map((m) => ({
               metric: m,
-              value: valueOf(m, d.total),
-              when: WHEN[m],
+              ...totalOf(m, d, WHEN[m]),
               note: untouched(m),
-              onOpen: evidence(m, unitId),
+              onOpen: d.total[m] === null ? undefined : evidence(m, unitId),
             }))}
             extra={officialUnits.length > 0 && <OfficialTile units={officialUnits} note={untouched("official")} />}
           />
@@ -255,10 +260,9 @@ function Management() {
             hint={range}
             items={(["applied", "wait", "revenue"] as const).map((m) => ({
               metric: m,
-              value: valueOf(m, d.total),
-              when: detailOf(m, d.total) ?? range,
+              ...totalOf(m, d, detailOf(m, d.total) ?? range),
               note: untouched(m),
-              onOpen: evidence(m, unitId),
+              onOpen: d.total[m] === null ? undefined : evidence(m, unitId),
             }))}
           />
           {scope.many &&
@@ -285,7 +289,27 @@ function Management() {
           />
         </>
       )}
-      {summary.data && <Pending summary={summary.data} />}
+      {summary.data ? (
+        <div className="space-y-2">
+          {!!summary.error && (
+            <Note tone="warning">O que pede atenção não foi atualizado agora e pode ter mudado.</Note>
+          )}
+          <Pending summary={summary.data} />
+          {(active.length > 0 || period !== "hoje") && (
+            <p className="text-xs text-muted-foreground">
+              O que pede atenção é a situação de agora: não muda com o período, a vacina nem o profissional.
+            </p>
+          )}
+        </div>
+      ) : (
+        !!summary.error && (
+          <Panel title="Pede atenção">
+            <div className="p-4">
+              <Problem state={summary} />
+            </div>
+          </Panel>
+        )
+      )}
       <Details title="O que cada número conta">
         <dl className="space-y-3 text-sm">
           {(Object.keys(METRICS) as Metric[]).map((m) => (
@@ -351,6 +375,14 @@ function valueOf(metric: Metric, n: Numbers): React.ReactNode {
       return n[metric] === null ? NO_ACCESS : n[metric].toLocaleString("pt-BR");
   }
 }
+/** Um total de parte das unidades passaria por total de todas: sem acesso a uma delas, a tela manda ver por unidade. */
+const totalOf = (metric: Exclude<Metric, "official">, d: C.VaccinationOverview, when: string | undefined) =>
+  d.total[metric] === null && d.units.some((u) => u[metric] !== null)
+    ? {
+        value: <span className={EMPTY}>Só por unidade</span>,
+        when: "Você não tem acesso a este número em todas as unidades",
+      }
+    : { value: valueOf(metric, d.total), when };
 /** O tamanho da amostra ao lado da média, e as doses ao lado do valor. */
 function detailOf(metric: Metric, n: Numbers): string | null {
   if (metric === "revenue") return n.revenue && plural(n.revenue.doses, "dose", "doses");
@@ -507,8 +539,8 @@ function Compare({
                   <span className="block text-xs font-normal text-muted-foreground">{WHEN[m] ?? range}</span>
                 </th>
                 {columns.map((c) => {
-                  const open = evidence(m, c.id);
-                  const value = valueOf(m, c.numbers);
+                  const open = c.numbers[m] === null ? undefined : evidence(m, c.id);
+                  const value = c.id === null ? totalOf(m, d, undefined).value : valueOf(m, c.numbers);
                   return (
                     <td key={c.name}>
                       {open ? (
@@ -640,6 +672,7 @@ function Revenue({
       },
       [api, unitId, from, to, vaccineId, professionalId],
     ),
+    unitId,
   );
   return (
     <Drawer title="Faturamento das doses aplicadas" description={`${title} · ${range}`} onClose={onClose}>

@@ -7,14 +7,17 @@ import { ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { problemMessage } from "@/lib/api/problem";
 import { useSession } from "@/lib/session/session-provider";
-import type { DoseVisit } from "../center/dose-panel";
+import { type DoseVisit, NOT_YOURS } from "../center/dose-panel";
 import { dayAndHour, useCenter } from "../center/shared";
 import { useCenterUrl, zoneOf } from "../center/url";
 
 interface Pending {
   entitlementId: string;
   unitId: string;
+  /** O último envio. */
   at: string;
+  /** O primeiro envio: a dose foi administrada antes dele, e é essa a hora que o registro repetido propõe. */
+  first?: string;
 }
 const changed = "vaccination-room-pending-changed";
 const listen = (onChange: () => void) => {
@@ -58,10 +61,14 @@ export function usePendingWrites() {
     return {
       items: parse(text),
       add: (entitlementId: string, unitId: string) =>
-        save((list) => [
-          ...list.filter((p) => p.entitlementId !== entitlementId),
-          { entitlementId, unitId, at: new Date().toISOString() },
-        ]),
+        save((list) => {
+          const before = list.find((p) => p.entitlementId === entitlementId);
+          const at = new Date().toISOString();
+          return [
+            ...list.filter((p) => p.entitlementId !== entitlementId),
+            { entitlementId, unitId, at, first: before ? (before.first ?? before.at) : at },
+          ];
+        }),
       remove: (entitlementId: string) => save((list) => list.filter((p) => p.entitlementId !== entitlementId)),
     };
   }, [key, text]);
@@ -69,32 +76,39 @@ export function usePendingWrites() {
 /** A parte da conferência que registra o envio e pergunta o resultado. */
 export function useRecovery(): DoseVisit["recovery"] {
   const { api, session } = useCenter();
-  const { add, remove } = usePendingWrites();
+  const { items, add, remove } = usePendingWrites();
   const unitId = session.activeUnitId!;
   return {
     sending: (id) => add(id, unitId),
     answered: remove,
     check: (id) => api.outcome(id, unitId),
+    since: (id) => {
+      const p = items.find((i) => i.entitlementId === id);
+      return p ? (p.first ?? p.at) : null;
+    },
   };
 }
+
+/** Cada envio tem a sua resposta: a de um envio anterior não vale para o que foi repetido depois. */
+const sent = (p: Pending) => `${p.entitlementId}:${p.at}`;
 
 /** A faixa que não deixa uma gravação sem resposta ser esquecida. `skip`: a dose que está aberta no painel cuida de si. */
 export function PendingWrites({ skip }: { skip: string | null }) {
   const { items, remove } = usePendingWrites();
   const { api, session } = useCenter();
-  const { update, go } = useCenterUrl();
+  const { params, update, go } = useCenterUrl();
   const [answers, setAnswers] = useState<Record<string, C.VaccinationDoseOutcome | "busy" | { error: unknown }>>({});
   const shown = items.filter((p) => p.entitlementId !== skip && session.units.some((u) => u.id === p.unitId));
   if (!shown.length) return null;
   const ask = async (p: Pending) => {
-    setAnswers((a) => ({ ...a, [p.entitlementId]: "busy" }));
+    setAnswers((a) => ({ ...a, [sent(p)]: "busy" }));
     const answer = await api.outcome(p.entitlementId, p.unitId).catch((error: unknown) => ({ error }));
-    setAnswers((a) => ({ ...a, [p.entitlementId]: answer }));
+    setAnswers((a) => ({ ...a, [sent(p)]: answer }));
   };
   return (
     <ul aria-label="Gravações sem resposta" className="space-y-2">
       {shown.map((p) => {
-        const answer = answers[p.entitlementId];
+        const answer = answers[sent(p)];
         const zone = zoneOf(session, p.unitId);
         const known = typeof answer === "object" && "state" in answer ? answer : null;
         const failed = typeof answer === "object" && "error" in answer ? answer.error : undefined;
@@ -119,10 +133,13 @@ export function PendingWrites({ skip }: { skip: string | null }) {
                 )}
                 {known?.state === "applied" && (
                   <>
-                    <strong className="block font-semibold">A aplicação foi registrada.</strong>
+                    <strong className="block font-semibold">
+                      {a && !a.mine ? "Outra pessoa registrou esta dose." : "A aplicação foi registrada."}
+                    </strong>
                     {a
                       ? `Aplicada em ${dayAndHour(a.appliedAt, zone)}, lote ${a.lotNumber}, por ${a.vaccinatorName}.`
                       : "O registro é de uma unidade que você não acompanha."}
+                    {a && !a.mine && ` ${NOT_YOURS}`}
                   </>
                 )}
                 {known?.state === "open" && (
@@ -151,8 +168,10 @@ export function PendingWrites({ skip }: { skip: string | null }) {
                   size="sm"
                   className="h-9"
                   onClick={() => {
-                    remove(p.entitlementId);
-                    update({ entitlementId: p.entitlementId, atendimento: null });
+                    // O aviso continua até a dose ter um registro: fechar a conferência sem gravar não o apaga.
+                    const open = { entitlementId: p.entitlementId, atendimento: null };
+                    if (params.get("aba") === "sala") update(open);
+                    else go("sala", open);
                   }}
                 >
                   Abrir a conferência

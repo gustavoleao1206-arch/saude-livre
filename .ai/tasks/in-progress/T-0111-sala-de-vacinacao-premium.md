@@ -17,7 +17,7 @@ Pedido do proprietário de 23/12/2026. Decisões no ADR-0074.
 
 ## Arquivos reservados (trava)
 `packages/contracts/src/vaccination-room.ts`, `apps/api/src/modules/applications/center/room*.ts` e `overview*.ts`, a migração
-`20261228090000_m08_transferencia_do_atendimento`, `apps/web/src/features/applications/room/**`, `apps/web/e2e/sala-de-vacinacao*.spec.ts`,
+`20261228090000_m08_transferencia_do_atendimento`, `apps/web/src/features/applications/room/**`, `apps/web/e2e/sala-vacinacao*.spec.ts`,
 `docs/central-vacinacao/sala/**` e `docs/central-vacinacao/conferencia.sql`. Acréscimos pequenos em `vaccination-center.ts`, `applications.ts` (contratos e
 serviço), no mock da Central, em `center/rollout.tsx`, na CI e na produção.
 

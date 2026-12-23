@@ -52,11 +52,18 @@ export function QueueTable({
 
 const quiet = "block text-xs leading-4 text-muted-foreground";
 
+/** Onde está quem comprou: a compra nova não entra sozinha no atendimento que a pessoa já tem hoje. */
+const PRESENT: Partial<Record<NonNullable<Attendance["status"]>, string>> = {
+  scheduled: "Tem horário",
+  confirmed: "Tem horário",
+  arrived: "Na fila",
+  in_service: "Na sala",
+};
 function When({ a, zone, today }: { a: Attendance; zone: string; today: string }) {
   if (a.stage === "purchase")
     return (
       <>
-        <span className="block font-semibold">Sem chegada</span>
+        <span className="block font-semibold">{(a.status && PRESENT[a.status]) ?? "Sem chegada"}</span>
         <span className={quiet}>Compra de hoje</span>
       </>
     );
@@ -88,7 +95,10 @@ function When({ a, zone, today }: { a: Attendance; zone: string; today: string }
 }
 /** Os minutos são do servidor, da hora em que ele respondeu: não dependem do relógio de quem olha. */
 function Time({ a, asOf }: { a: Attendance; asOf: string }) {
-  if (a.stage === "purchase") return <span className={quiet}>Falta registrar a chegada</span>;
+  if (a.stage === "purchase")
+    return (
+      <span className={quiet}>{a.appointmentId ? "Fora do atendimento de hoje" : "Falta registrar a chegada"}</span>
+    );
   if (a.stage === "expected") {
     if (!a.startsAt) return null;
     const n = Math.floor((Date.parse(a.startsAt) - Date.parse(asOf)) / 60_000);
@@ -144,7 +154,7 @@ export function AttendanceRow({
   repeated: boolean;
   open: boolean;
   onOpen: () => void;
-  /** Compra sem chegada: a conferência é de uma dose. */
+  /** Compra fora da fila: a conferência é de uma dose. */
   onDose: (entitlementId: string) => void;
   onChanged: () => void;
 }) {
@@ -188,11 +198,13 @@ export function AttendanceRow({
   const canArrive =
     here &&
     can("appointments.manage") &&
-    (a.stage === "expected" || (a.stage === "purchase" && !!first?.entitlementId));
+    (a.stage === "expected" || (a.stage === "purchase" && !a.appointmentId && !!first?.entitlementId));
   const direct = a.stage === "purchase" && here && can("applications.write") && !!first?.entitlementId;
   const main =
     a.stage === "purchase"
-      ? null
+      ? a.appointmentId
+        ? "Abrir atendimento"
+        : null
       : a.stage === "waiting"
         ? can("appointments.attend") && can("applications.write")
           ? "Conferir"
@@ -206,11 +218,11 @@ export function AttendanceRow({
               : "Ver";
   const actions: RecordAction[] = [
     ...(a.stage === "expected" && canArrive ? [{ key: "ver", label: "Ver o atendimento", onSelect: onOpen }] : []),
-    ...(direct && canArrive
+    ...(direct && (canArrive || main)
       ? [
           {
             key: "direto",
-            label: "Conferir sem registrar a chegada",
+            label: canArrive ? "Conferir sem registrar a chegada" : "Conferir só esta dose",
             onSelect: () => onDose(first!.entitlementId!),
           },
         ]
@@ -293,7 +305,7 @@ export function AttendanceRow({
               Registrar chegada
             </Button>
           )}
-          {direct && !canArrive && (
+          {direct && !canArrive && !main && (
             <Button
               size="sm"
               className="h-9 px-3"

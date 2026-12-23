@@ -78,6 +78,9 @@ export function createRoomMock(x: RoomContext): RoomApi {
   const holder = (a: MockAttendance) =>
     a.transfers.at(-1)?.to ?? (a.started?.userId ? { id: a.started.userId, name: a.started.name } : null);
   const localDay = (iso: string) => C.localDateTimeOf(new Date(iso), session.units[0]!.timezone).date;
+  /** Encerrado em outro dia, pela rotina da noite: não mede o atendimento. */
+  const endedLater = (a: MockAttendance) =>
+    !!a.started && !!a.finishedAt && localDay(a.started.at) !== localDay(a.finishedAt);
   const stageOf = (a: MockAttendance): C.VaccinationAttendance["stage"] | null =>
     a.status === "arrived"
       ? "waiting"
@@ -111,7 +114,7 @@ export function createRoomMock(x: RoomContext): RoomApi {
       startedAt: a.started?.at ?? null,
       finishedAt: a.finishedAt,
       waitMinutes: minutes(a.arrived?.at, a.started?.at ?? now),
-      serviceMinutes: minutes(a.started?.at, now),
+      serviceMinutes: endedLater(a) ? null : minutes(a.started?.at, now),
       professional: by,
       mine: by?.id === session.user.id,
       doses: a.items.map((i) => {
@@ -165,7 +168,12 @@ export function createRoomMock(x: RoomContext): RoomApi {
       .filter((a) => units.includes(a.unitId) && a.started && localDay(a.started.at) >= from)
       .filter((a) => localDay(a.started!.at) <= to)
       .sort((a, b) => b.started!.at.localeCompare(a.started!.at));
-  /** Compra de hoje para aplicar na hora, sem chegada: uma linha por pessoa e unidade. */
+  /** O atendimento que a pessoa já tem hoje na unidade, o mais adiantado. */
+  const presentToday = (personId: string, unitId: string) =>
+    (["in_service", "waiting", "expected"] as const)
+      .flatMap((stage) => inStage([unitId], stage))
+      .find((a) => a.personId === personId);
+  /** Compra de hoje para aplicar na hora, fora de qualquer atendimento: uma linha por pessoa e unidade. */
   function purchases(units: readonly string[], v: Filters) {
     const groups = new Map<string, MockDose[]>();
     for (const d of db.doses)
@@ -179,26 +187,29 @@ export function createRoomMock(x: RoomContext): RoomApi {
           (d) => doseFits(d, v) && x.matches(x.personView(x.personOf(d.personId)), v.search ?? "", d.saleNumber),
         ),
       )
-      .map(([key, list]): C.VaccinationAttendance => ({
-        key,
-        appointmentId: null,
-        code: null,
-        version: null,
-        stage: "purchase",
-        status: null,
-        kind: null,
-        patient: x.personView(x.personOf(list[0]!.personId)),
-        unit: x.unitRef(list[0]!.soldUnitId),
-        startsAt: null,
-        arrivedAt: null,
-        startedAt: null,
-        finishedAt: null,
-        waitMinutes: null,
-        serviceMinutes: null,
-        professional: null,
-        mine: false,
-        doses: list.map((d) => doseView(d, d.soldUnitId)),
-      }));
+      .map(([key, list]): C.VaccinationAttendance => {
+        const visit = presentToday(list[0]!.personId, list[0]!.soldUnitId);
+        return {
+          key,
+          appointmentId: visit?.id ?? null,
+          code: visit ? C.attendanceCode(visit.id) : null,
+          version: null,
+          stage: "purchase",
+          status: visit?.status ?? null,
+          kind: null,
+          patient: x.personView(x.personOf(list[0]!.personId)),
+          unit: x.unitRef(list[0]!.soldUnitId),
+          startsAt: null,
+          arrivedAt: null,
+          startedAt: null,
+          finishedAt: null,
+          waitMinutes: null,
+          serviceMinutes: null,
+          professional: null,
+          mine: false,
+          doses: list.map((d) => doseView(d, d.soldUnitId)),
+        };
+      });
   }
   const clinical = (units: readonly string[]) =>
     units.filter((id) => x.has("applications.read", id) || x.has("applications.write", id));
@@ -257,6 +268,13 @@ export function createRoomMock(x: RoomContext): RoomApi {
           showsPeople: shows,
         };
       }),
+      purchases:
+        localDay(a.startsAt) === x.today()
+          ? db.doses
+              .filter((v) => v.personId === a.personId && v.soldUnitId === a.unitId)
+              .filter((v) => v.status === "open" && v.immediate && !v.appointment)
+              .map((v) => doseView(v, a.unitId))
+          : [],
       arrived: a.arrived,
       started: a.started,
       transfers: a.transfers,
@@ -442,7 +460,7 @@ export function createRoomMock(x: RoomContext): RoomApi {
         entry.people.add(r.application.patient.personId);
         people.set(userId!, entry);
       }
-      const finished = startedIn(units, v.from, v.to).filter((a) => a.status === "completed");
+      const finished = startedIn(units, v.from, v.to).filter((a) => a.status === "completed" && !endedLater(a));
       return C.VaccinationOverviewSchema.parse({
         asOf: x.nowIso(),
         today: x.today(),

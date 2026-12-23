@@ -146874,6 +146874,12 @@
               "additionalProperties": false
             }
           },
+          "purchases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VaccinationAttendanceDose"
+            }
+          },
           "arrived": {
             "nullable": true,
             "type": "object",
@@ -147030,6 +147036,7 @@
           "patient",
           "alerts",
           "sales",
+          "purchases",
           "arrived",
           "started",
           "transfers",

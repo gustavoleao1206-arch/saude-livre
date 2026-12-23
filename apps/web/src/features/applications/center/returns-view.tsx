@@ -62,6 +62,7 @@ export function ReturnsView() {
       },
       [api, scope.unitId, view, search, vaccineId],
     ),
+    scope.unitId,
   );
   const seen = useMemo(() => list.items.map((i) => i.vaccine), [list.items]);
   const vaccines = useVaccineOptions(seen);

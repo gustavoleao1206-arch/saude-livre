@@ -445,7 +445,14 @@ test("[04] a atualização automática não mexe na busca, no foco, na rolagem n
   await expect(p.getByRole("radio", { name: "Não" }).first()).toBeChecked();
   // Sair com algo preenchido pergunta antes.
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog", { name: "Sair sem registrar?" })).toBeVisible();
+  const ask = page.getByRole("dialog", { name: "Sair sem registrar?" });
+  await expect(ask).toBeVisible();
+  // O que a pessoa largou não volta a abrir com o "voltar" do navegador.
+  await ask.getByRole("button", { name: "Sair sem registrar" }).click();
+  await expect(p).toHaveCount(0);
+  await page.goBack();
+  await page.waitForTimeout(400);
+  await expect(p).toHaveCount(0);
 });
 
 test("[05] duas crianças do mesmo responsável e homônimos: cada um com a sua identificação e as suas doses", async ({
@@ -472,8 +479,8 @@ test("[05] duas crianças do mesmo responsável e homônimos: cada um com a sua 
   await search(page).fill("jose exemplo");
   await page.getByRole("button", { name: "A chegar (1)" }).click();
   await expect(rows(page, "A chegar")).toContainText("06/05/2001");
-  await page.getByRole("button", { name: "Compras sem chegada (1)" }).click();
-  await expect(rows(page, "Compras sem chegada")).toContainText("06/05/1971");
+  await page.getByRole("button", { name: "Compras fora da fila (1)" }).click();
+  await expect(rows(page, "Compras fora da fila")).toContainText("06/05/1971");
   // A carteira de cada criança é a dela.
   await page.goto(`/aplicacoes?aba=carteira&pessoa=${CENTER.davi}`);
   await expect(page.getByRole("region", { name: "Contratadas e ainda não aplicadas" })).toContainText("Hexavalente");
