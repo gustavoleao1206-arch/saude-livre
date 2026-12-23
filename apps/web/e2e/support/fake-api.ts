@@ -556,6 +556,14 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
         unitHeader: header(req, UNIT_HEADER),
         idempotencyKey: header(req, "idempotency-key"),
       });
+      // (ADR-0067) O PDF do contrato: os bytes, como a API real.
+      if (result?.body instanceof Blob) {
+        res.statusCode = result.status;
+        res.setHeader("cache-control", "no-store");
+        res.setHeader("content-type", result.body.type);
+        res.setHeader("x-content-type-options", "nosniff");
+        return void res.end(new Uint8Array(await result.body.arrayBuffer()));
+      }
       if (result) return send(res, result.status, result.body);
     }
     // (T-0053) O painel gerencial: o mock das telas (`src/mocks/dashboard-management`), o mesmo dos testes de componente.
@@ -673,7 +681,7 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
         ? undefined
         : RAW_BODY_PATHS.has(path) || CATALOG_IMAGE_PATH.test(path)
           ? await readRaw(req)
-          : IBPT_IMPORT_PATH.test(path)
+          : IBPT_IMPORT_PATH.test(path) || path === CONTRACT_FILE_PATH
             ? await readNamedFile(req)
             : await readJson(req);
       await route(req, res, method, path, url.searchParams, body);
@@ -728,6 +736,9 @@ const CATALOG_IMAGE_PATH = /\/catalog\/products\/[^/]+\/image$/;
 
 /** (ADR-0049 etapa 2) A tabela CSV do IBPT: o corpo é o arquivo, e o nome dele vem no cabeçalho. */
 const IBPT_IMPORT_PATH = /\/fiscal\/settings\/[^/]+\/ibpt\/import$/;
+
+/** (ADR-0067) O contrato em PDF: o corpo é o arquivo, com o nome no cabeçalho. */
+const CONTRACT_FILE_PATH = "/api/v1/company-contract-imports/files";
 
 async function readNamedFile(req: IncomingMessage): Promise<File> {
   const { bytes, type } = await readRaw(req);
