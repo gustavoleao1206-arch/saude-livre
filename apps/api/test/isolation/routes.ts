@@ -13410,6 +13410,240 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     ),
     contencao: na(SEM_ALVO),
   },
+  // ---------------------------------------------------------------- 0.94.0 (ADR-0071): os boletos vinculados à nota
+  'GET /finance/boleto-drafts': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: `/finance/boleto-drafts?unitId=${rnd()}`, status: [400] }),
+    tenant: listaDaUnidade('GET /finance/boleto-drafts', (unitId) => `/finance/boleto-drafts?unitId=${unitId}`),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/boleto-drafts': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: '/finance/boleto-drafts', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      const abrir = (corpo: object) => atk.admin.post('/finance/boleto-drafts', corpo, chave());
+      await unidadeAlheia(v, 'conferência na unidade de outro tenant', (unitId) => abrir({ unitId }), vic);
+      const res = await comoInexistente(
+        v,
+        'conferência para a conta de outro tenant',
+        (targetId) => abrir({ unitId: atk.unitId, targetId }),
+        vic.comercial.tituloId,
+      );
+      v.problema('conferência para a conta de outro tenant', res, 'resource.not_found');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/boleto-drafts/{id}': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: `/finance/boleto-drafts/${rnd()}`, status: [404] }),
+    tenant: porId(
+      'GET /finance/boleto-drafts/:id',
+      'get',
+      (id) => `/finance/boleto-drafts/${id}`,
+      (vic) => vic.comercial.conferenciaId,
+      undefined,
+      false,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /finance/boleto-drafts/{id}': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: `/finance/boleto-drafts/${rnd()}`, corpo: { version: 1, rows: [] }, status: [404] }),
+    tenant: async (_m, v, atk, vic) => {
+      await semRastro(
+        v,
+        'PUT /finance/boleto-drafts/:id',
+        atk.admin,
+        'put',
+        (id) => `/finance/boleto-drafts/${id}`,
+        vic.comercial.conferenciaId,
+        { version: 1, rows: [] },
+      );
+      // Na própria conferência, a conta de outro tenant como destino é a que não existe.
+      const minha = await atk.admin.get(`/finance/boleto-drafts/${atk.comercial.conferenciaId}`);
+      const { version } = minha.body as { version: number };
+      const res = await comoInexistente(
+        v,
+        'destino da conferência na conta de outro tenant',
+        (targetId) =>
+          atk.admin.put(`/finance/boleto-drafts/${atk.comercial.conferenciaId}`, { version, targetId, rows: [] }),
+        vic.comercial.tituloId,
+      );
+      v.problema('destino da conferência na conta de outro tenant', res, 'resource.not_found');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/boleto-drafts/{id}/files': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: `/finance/boleto-drafts/${rnd()}/files`, corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      const res = await comoInexistente(
+        v,
+        'arquivo na conferência de outro tenant',
+        (id) =>
+          atk.admin.send('post', `/finance/boleto-drafts/${id}/files`, PDF_SINTETICO, {
+            headers: { 'Content-Type': 'application/pdf', 'X-File-Name': 'boletos.pdf', ...chave().headers },
+          }),
+        vic.comercial.conferenciaId,
+      );
+      v.problema('arquivo na conferência de outro tenant', res, 'resource.not_found');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'DELETE /finance/boleto-drafts/{id}/files/{fileId}': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: `/finance/boleto-drafts/${rnd()}/files/${rnd()}?version=1`, status: [404] }),
+    tenant: porId(
+      'DELETE /finance/boleto-drafts/:id/files/:fileId',
+      'delete',
+      (id) => `/finance/boleto-drafts/${id}/files/${rnd()}?version=1`,
+      (vic) => vic.comercial.conferenciaId,
+      undefined,
+      false,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/boleto-drafts/{id}/files/{fileId}/file': {
+    acesso: FIN_ESCREVER,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/finance/boleto-drafts/${rnd()}/files/${rnd()}/file`, status: [404] }),
+    tenant: async (_m, v, atk, vic) => {
+      // O arquivo da outra rede, pela conferência dela e pela própria.
+      for (const conferencia of [vic.comercial.conferenciaId, atk.comercial.conferenciaId]) {
+        const res = await comoInexistente(
+          v,
+          'arquivo da conferência de outro tenant',
+          (fileId) => atk.admin.get(`/finance/boleto-drafts/${conferencia}/files/${fileId}/file`),
+          vic.comercial.arquivoDaConferenciaId,
+        );
+        v.problema('arquivo da conferência de outro tenant', res, 'resource.not_found');
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/boleto-drafts/{id}/discard': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({
+      caminho: `/finance/boleto-drafts/${rnd()}/discard`,
+      corpo: { version: 1 },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /finance/boleto-drafts/:id/discard',
+      'post',
+      (id) => `/finance/boleto-drafts/${id}/discard`,
+      (vic) => vic.comercial.conferenciaId,
+      () => ({ version: 1 }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/boleto-drafts/{id}/confirm': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: `/finance/boleto-drafts/${rnd()}/confirm`, corpo: {}, status: [400], idempotente: true }),
+    tenant: porId(
+      'POST /finance/boleto-drafts/:id/confirm',
+      'post',
+      (id) => `/finance/boleto-drafts/${id}/confirm`,
+      (vic) => vic.comercial.conferenciaId,
+      (atk) => ({ version: 1, planKey: '0'.repeat(64), targetIds: [atk.comercial.tituloId] }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/boleto-targets': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: '/finance/boleto-targets', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const buscar = (corpo: object) => atk.admin.post('/finance/boleto-targets', corpo);
+      await unidadeAlheia(
+        v,
+        'busca de conta na unidade de outro tenant',
+        (unitId) => buscar({ unitId, search: 'compra com boleto' }),
+        vic,
+      );
+      // A mesma busca acha a conta da própria rede e não a da outra.
+      const res = await buscar({ unitId: atk.unitId, search: 'compra com boleto' });
+      semIdsDe(v, 'POST /finance/boleto-targets', res, vic);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/titles/{id}/obligation': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: `/finance/titles/${rnd()}/obligation`, status: [404] }),
+    tenant: porId(
+      'GET /finance/titles/:id/obligation',
+      'get',
+      (id) => `/finance/titles/${id}/obligation`,
+      (vic) => vic.comercial.tituloId,
+      undefined,
+      false,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/titles/{id}/schedule': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: `/finance/titles/${rnd()}/schedule`, corpo: {}, status: [400], idempotente: true }),
+    tenant: porId(
+      'POST /finance/titles/:id/schedule',
+      'post',
+      (id) => `/finance/titles/${id}/schedule`,
+      (vic) => vic.comercial.tituloId,
+      (atk) => ({
+        versions: [{ titleId: atk.comercial.tituloId, version: 1 }],
+        parcels: [
+          { dueOn: '2027-01-10', amount: '25.00' },
+          { dueOn: '2027-02-10', amount: '25.00' },
+        ],
+      }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/title-operations/{id}/undo': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({
+      caminho: `/finance/title-operations/${rnd()}/undo`,
+      corpo: { reason: ISOLAMENTO },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /finance/title-operations/:id/undo',
+      'post',
+      (id) => `/finance/title-operations/${id}/undo`,
+      (vic) => vic.comercial.mudancaId,
+      () => ({ reason: ISOLAMENTO }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/boletos/{id}/removal': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({
+      caminho: `/finance/boletos/${rnd()}/removal`,
+      corpo: { version: 1, reason: ISOLAMENTO },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /finance/boletos/:id/removal',
+      'post',
+      (id) => `/finance/boletos/${id}/removal`,
+      (vic) => vic.comercial.boletoId,
+      () => ({ version: 1, reason: ISOLAMENTO }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/boletos/{id}/replacement': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: `/finance/boletos/${rnd()}/replacement`, corpo: {}, status: [400], idempotente: true }),
+    tenant: porId(
+      'POST /finance/boletos/:id/replacement',
+      'post',
+      (id) => `/finance/boletos/${id}/replacement`,
+      (vic) => vic.comercial.boletoId,
+      () => ({ version: 1, reason: ISOLAMENTO, paymentCode: null, amount: '80.00', dueOn: '2027-01-15' }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
   // ---------------------------------------------------------------- 0.41.0 (ADR-0037, etapa 2): a DANFE do recebimento
   'POST /stock/receipts/read-document': {
     acesso: EST_RECEBER,

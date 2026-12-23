@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto';
+import { parsePaymentCode } from '@sl/contracts';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import type { TestBrowser } from './auth-app.js';
 import { inTenant } from './auth-fixtures.js';
 import { activateAsOther } from './company-contracts.js';
 import { createOwnerClient } from './db.js';
-import { syntheticPdf } from './documents.js';
+import { boletoBarcode, syntheticPdf } from './documents.js';
 import { chave, type Familia } from './patients.js';
 
 /**
@@ -50,6 +52,11 @@ export interface Comercial {
   readonly tituloId: string;
   /** (0.85.0) O arquivo original guardado nessa conta. */
   readonly arquivoDaContaId: string;
+  /** ADR-0071: a conferência aberta, com um arquivo, e a conta com um boleto vinculado. */
+  readonly conferenciaId: string;
+  readonly arquivoDaConferenciaId: string;
+  readonly boletoId: string;
+  readonly mudancaId: string;
   /** (0.16.1) Despesa fixa mensal em rascunho (contraparte em texto, categoria de despesa). */
   readonly despesaFixaId: string;
   /** (Etapa 4b, parte 4) Baixa de um título manual a receber na conta bancária, a linha e uma transferência. */
@@ -63,6 +70,61 @@ async function created<T>(promise: Promise<{ status: number; body: unknown }>, w
   if (res.status !== 201) throw new Error(`${what}: ${res.status} ${JSON.stringify(res.body)}`);
   return res.body as T;
 }
+
+/** ADR-0071: um boleto vinculado à conta e, em outra conferência que fica aberta, um arquivo guardado. */
+async function vincularBoleto(nav: TestBrowser, unitId: string, targetId: string, amount: string, rotulo: 'A' | 'B') {
+  const enviado = async <T>(res: Promise<{ status: number; body: unknown }>, what: string): Promise<T> => {
+    const { status, body } = await res;
+    if (status !== 200) throw new Error(`${what}: ${String(status)} ${JSON.stringify(body)}`);
+    return body as T;
+  };
+  const rascunho = await created<{ id: string; version: number }>(
+    nav.post('/finance/boleto-drafts', { unitId, targetId }, chave()),
+    'conferência de boletos',
+  );
+  const codigo = parsePaymentCode(
+    boletoBarcode('2026-12-31', moneyCents(amount), (rotulo === 'A' ? '5' : '6').repeat(25)),
+    '2026-12-03',
+  );
+  if (!codigo.ok) throw new Error('boleto sintético inválido');
+  const previa = await enviado<{ version: number; planKey: string }>(
+    nav.put(`/finance/boleto-drafts/${rascunho.id}`, {
+      version: rascunho.version,
+      targetId,
+      rows: [{ id: randomUUID(), source: 'typed', code: codigo.digitableLine }],
+    }),
+    'prévia do boleto',
+  );
+  await enviado(
+    nav.post(
+      `/finance/boleto-drafts/${rascunho.id}/confirm`,
+      { version: previa.version, planKey: previa.planKey, targetIds: [targetId] },
+      chave(),
+    ),
+    'vínculo do boleto',
+  );
+  const compra = await enviado<{ parcels: { boleto: { id: string } }[]; operations: { id: string }[] }>(
+    nav.get(`/finance/titles/${targetId}/obligation`),
+    'compra com boleto',
+  );
+  const aberta = await created<{ id: string }>(
+    nav.post('/finance/boleto-drafts', { unitId }, chave()),
+    'conferência aberta',
+  );
+  const comArquivo = await enviado<{ files: { id: string }[] }>(
+    nav.post(`/finance/boleto-drafts/${aberta.id}/files`, syntheticPdf({ lines: [`Boletos ${rotulo}`] }), {
+      headers: { 'Content-Type': 'application/pdf', 'X-File-Name': 'boletos.pdf', ...chave().headers },
+    }),
+    'arquivo da conferência',
+  );
+  return {
+    conferenciaId: aberta.id,
+    arquivoDaConferenciaId: comArquivo.files[0]!.id,
+    boletoId: compra.parcels[0]!.boleto.id,
+    mudancaId: compra.operations[0]!.id,
+  };
+}
+const moneyCents = (amount: string): number => Number(amount.replace('.', ''));
 
 export async function semearComercial(
   nav: TestBrowser,
@@ -168,6 +230,23 @@ export async function semearComercial(
     ),
     'conta a pagar manual',
   );
+  const comBoleto = await created<{ items: { id: string }[] }>(
+    nav.post(
+      '/finance/titles',
+      {
+        direction: 'payable',
+        unitId,
+        counterparty: { kind: 'other', name: `Fornecedor do boleto ${rotulo}` },
+        categoryId: categoria.id,
+        description: `Compra com boleto ${rotulo}`,
+        dueOn: '2026-12-31',
+        amount: '80.00',
+      },
+      chave(),
+    ),
+    'conta a pagar do boleto',
+  );
+  const boletos = await vincularBoleto(nav, unitId, comBoleto.items[0]!.id, '80.00', rotulo);
   const receita = await created<{ id: string }>(
     nav.post('/finance/categories', { direction: 'income', name: `Receitas ${rotulo}` }, chave()),
     'categoria de receita',
@@ -301,6 +380,7 @@ export async function semearComercial(
     documentoContratoId: importado.documentId,
     aditivoContratoId: '',
     tituloId: titulos.items[0]!.id,
+    ...boletos,
     arquivoDaContaId: (
       await created<{ id: string }>(
         nav.post(`/finance/titles/${titulos.items[0]!.id}/attachments`, syntheticPdf({ lines: [`Conta ${rotulo}`] }), {
@@ -396,6 +476,10 @@ export const idsComerciais = (c: Comercial): string[] => [
   c.documentoContratoId,
   c.aditivoContratoId,
   c.tituloId,
+  c.conferenciaId,
+  c.arquivoDaConferenciaId,
+  c.boletoId,
+  c.mudancaId,
   c.despesaFixaId,
   c.baixaId,
   c.linhaBaixaId,

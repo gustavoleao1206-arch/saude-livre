@@ -353,6 +353,12 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'stock_attachments',
       // ADR-0064: o arquivo da conta é só de inclusão.
       'finance_title_attachments',
+      // ADR-0071: a mudança das parcelas é só de inclusão; o boleto só deixa de valer, e na conferência muda só o
+      // preenchimento (privilégio por coluna). O arquivo da conferência sai quando ela termina.
+      'finance_title_operations',
+      'finance_boletos',
+      'finance_boleto_drafts',
+      'finance_boleto_draft_files',
       // ADR-0045 etapa 5: a regra do alerta e a execução da rotina mudam só as colunas delas (privilégio por coluna; a
       // execução encerrada não muda, gatilho); o relatório programado é só de inclusão; nada se apaga.
       'stock_alert_rules',
@@ -383,6 +389,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
           t !== 'held_message_events' &&
           // ADR-0060: trocar a lista de nomes tira os que saíram.
           t !== 'vaccine_aliases' &&
+          // ADR-0071: o arquivo da conferência de boletos sai quando ela termina ou é descartada.
+          t !== 'finance_boleto_draft_files' &&
           // ADR-0061: a conferência sai quando a nota entra ou é descartada.
           t !== 'stock_receipt_drafts',
       ),
@@ -590,9 +598,14 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         finance_categories: 2,
         card_acquirers: 1,
         card_fee_rules: 1,
-        // recebível do cartão (baixado em parte) e o lançamento manual
-        finance_titles: 4,
+        // recebível do cartão (baixado em parte), o lançamento manual e a conta a pagar do boleto
+        finance_titles: 5,
         finance_title_attachments: 1,
+        // ADR-0071: a conferência aberta, o vínculo e o boleto trocado
+        finance_boleto_drafts: 1,
+        finance_boleto_draft_files: 1,
+        finance_title_operations: 1,
+        finance_boletos: 1,
         client_companies: 1,
         // o rascunho da base e o ativo, com aditivo (ADR-0067)
         company_contracts: 2,
@@ -1274,6 +1287,42 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.financeTitleId,
         t.unitId,
+        t.userId,
+      ],
+      // ADR-0071
+      finance_boleto_drafts: (t) => [
+        `INSERT INTO finance_boleto_drafts (tenant_id, unit_id, payload, created_by, updated_by)
+         VALUES ($1::uuid, $2::uuid, '{}', $3::uuid, $3::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.userId,
+      ],
+      finance_boleto_draft_files: (t) => [
+        `INSERT INTO finance_boleto_draft_files (tenant_id, draft_id, file_name, content_type, size_bytes, sha256, pages,
+           pages_read, data, created_by)
+         VALUES ($1::uuid, $2::uuid, 'outro.pdf', 'application/pdf', 4, repeat('1', 64), 1, 0, '\\x25504446', $3::uuid)`,
+        t.tenantId,
+        t.boletoDraftId,
+        t.userId,
+      ],
+      finance_title_operations: (t) => [
+        `INSERT INTO finance_title_operations (tenant_id, unit_id, title_id, kind, before, after, amount_before,
+           amount_after, open_before, open_after, created_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'schedule', '[]', '[]', 40, 40, 40, 40, $4::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.payableTitleId,
+        t.userId,
+      ],
+      // O boleto do fixture já foi trocado: o novo entra na mesma conta.
+      finance_boletos: (t) => [
+        `INSERT INTO finance_boletos (tenant_id, unit_id, title_id, operation_id, open_amount, amount, principal, due_on,
+           source, identification, created_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, false, 40, 40, current_date, 'manual', 'person', $5::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.payableTitleId,
+        t.titleOperationId,
         t.userId,
       ],
       // ADR-0045 etapa 5: outro tipo de alerta, outro período e outro relatório (os do fixture já existem).

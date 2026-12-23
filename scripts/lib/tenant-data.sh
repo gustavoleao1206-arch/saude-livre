@@ -60,6 +60,7 @@ sl_wipe_tenant_data() {
       "finance_balances", "finance_movements", "bank_statement_imports", "bank_statement_lines",
       "bank_reconciliations", "bank_reconciliation_items", "finance_transfers", "finance_openings", "finance_unit_settings",
       "finance_categories", "card_acquirers", "card_fee_rules", "finance_titles", "finance_title_attachments",
+      "finance_boletos", "finance_title_operations", "finance_boleto_draft_files", "finance_boleto_drafts",
       "client_companies", "company_contracts", "company_contract_prices", "company_contract_units", "company_contract_terms",
       "company_contract_imports", "company_contract_amendments", "company_contract_documents",
       "company_contract_price_tables", "company_contract_price_items", "finance_settlement_batches",

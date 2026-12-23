@@ -3032,6 +3032,133 @@ model FinanceTitleAttachment {
   @@map("finance_title_attachments")
 }
 
+/// ADR-0071: conferência de boletos em andamento. Não movimenta nada até a confirmação.
+model FinanceBoletoDraft {
+  tenantId      String   @map("tenant_id") @db.Uuid
+  id            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId        String   @map("unit_id") @db.Uuid
+  targetTitleId String?  @map("target_title_id") @db.Uuid
+  payload       Json
+  /// open | done | discarded
+  status        String   @default("open")
+  version       Int      @default(1)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy     String   @map("created_by") @db.Uuid
+  updatedAt     DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy     String   @map("updated_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  // Índice parcial das abertas (`finance_boleto_drafts_open_idx`), só na migração.
+  @@index([tenantId, targetTitleId], map: "finance_boleto_drafts_target_idx")
+  @@index([tenantId, unitId], map: "finance_boleto_drafts_unit_purge_idx")
+  @@index([tenantId, createdBy], map: "finance_boleto_drafts_created_by_purge_idx")
+  @@index([tenantId, updatedBy], map: "finance_boleto_drafts_updated_by_purge_idx")
+  @@map("finance_boleto_drafts")
+}
+
+/// ADR-0071: arquivo da conferência. Passa para a conta na confirmação.
+model FinanceBoletoDraftFile {
+  tenantId    String   @map("tenant_id") @db.Uuid
+  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  draftId     String   @map("draft_id") @db.Uuid
+  fileName    String   @map("file_name")
+  contentType String   @map("content_type")
+  sizeBytes   Int      @map("size_bytes")
+  sha256      String   @db.Char(64)
+  pages       Int
+  pagesRead   Int      @map("pages_read")
+  data        Bytes
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy   String   @map("created_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, draftId, sha256], map: "finance_boleto_draft_files_once")
+  @@index([tenantId, createdBy], map: "finance_boleto_draft_files_created_by_purge_idx")
+  @@map("finance_boleto_draft_files")
+}
+
+/// ADR-0071: vínculo, parcelamento, troca e desfazimento, com a foto de antes e depois. Só inclusão.
+model FinanceTitleOperation {
+  tenantId       String   @map("tenant_id") @db.Uuid
+  id             String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId         String   @map("unit_id") @db.Uuid
+  titleId        String   @map("title_id") @db.Uuid
+  draftId        String?  @map("draft_id") @db.Uuid
+  /// link | schedule | replace | remove | undo
+  kind           String
+  identification String?
+  reason         String?
+  boletos        Int      @default(0)
+  before         Json
+  after          Json
+  amountBefore   Decimal  @map("amount_before") @db.Decimal(14, 2)
+  amountAfter    Decimal  @map("amount_after") @db.Decimal(14, 2)
+  openBefore     Decimal  @map("open_before") @db.Decimal(14, 2)
+  openAfter      Decimal  @map("open_after") @db.Decimal(14, 2)
+  undoesId       String?  @map("undoes_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy      String   @map("created_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, undoesId], map: "finance_title_operations_undoes_once")
+  @@index([tenantId, titleId, createdAt(sort: Desc)], map: "finance_title_operations_title_idx")
+  @@index([tenantId, draftId], map: "finance_title_operations_draft_idx")
+  @@index([tenantId, unitId], map: "finance_title_operations_unit_purge_idx")
+  @@index([tenantId, createdBy], map: "finance_title_operations_created_by_purge_idx")
+  @@map("finance_title_operations")
+}
+
+/// ADR-0071: o boleto de cada parcela, com a leitura, os acréscimos e o histórico.
+model FinanceBoleto {
+  tenantId         String    @map("tenant_id") @db.Uuid
+  id               String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId           String    @map("unit_id") @db.Uuid
+  titleId          String    @map("title_id") @db.Uuid
+  operationId      String    @map("operation_id") @db.Uuid
+  /// active | replaced | undone
+  status           String    @default("active")
+  paymentCode      String?   @map("payment_code")
+  barcode          String?   @db.Char(44)
+  openAmount       Boolean   @map("open_amount")
+  amount           Decimal   @db.Decimal(14, 2)
+  principal        Decimal   @db.Decimal(14, 2)
+  interest         Decimal   @default(0) @db.Decimal(14, 2)
+  fine             Decimal   @default(0) @db.Decimal(14, 2)
+  discount         Decimal   @default(0) @db.Decimal(14, 2)
+  withheld         Decimal   @default(0) @db.Decimal(14, 2)
+  differenceReason String?   @map("difference_reason")
+  dueOn            DateTime  @map("due_on") @db.Date
+  previousDueOn    DateTime? @map("previous_due_on") @db.Date
+  bankCode         String?   @map("bank_code") @db.Char(3)
+  nossoNumero      String?   @map("nosso_numero")
+  documentRef      String?   @map("document_ref")
+  parcelLabel      String?   @map("parcel_label")
+  beneficiaryName  String?   @map("beneficiary_name")
+  beneficiaryCnpj  String?   @map("beneficiary_cnpj") @db.Char(14)
+  payerCnpj        String?   @map("payer_cnpj") @db.Char(14)
+  attachmentId     String?   @map("attachment_id") @db.Uuid
+  page             Int?
+  /// text | image | barcode | typed | manual
+  source           String
+  identification   String
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy        String    @map("created_by") @db.Uuid
+  endedAt          DateTime? @map("ended_at") @db.Timestamptz(6)
+  endedBy          String?   @map("ended_by") @db.Uuid
+  endReason        String?   @map("end_reason")
+
+  @@unique([tenantId, id])
+  // Índices parciais do boleto que vale (`finance_boletos_title_once` e `finance_boletos_barcode_once`), só na migração.
+  @@index([tenantId, barcode], map: "finance_boletos_barcode_idx")
+  @@index([tenantId, titleId], map: "finance_boletos_title_idx")
+  @@index([tenantId, operationId], map: "finance_boletos_operation_idx")
+  @@index([tenantId, attachmentId], map: "finance_boletos_attachment_purge_idx")
+  @@index([tenantId, unitId], map: "finance_boletos_unit_purge_idx")
+  @@index([tenantId, createdBy], map: "finance_boletos_created_by_purge_idx")
+  @@index([tenantId, endedBy], map: "finance_boletos_ended_by_purge_idx")
+  @@map("finance_boletos")
+}
+
 /// Despesa fixa mensal (decisão 37, M06-revisao-financeiro 4.5): o modelo aprovado gera o título de cada mês.
 model FinanceRecurringPayable {
   tenantId          String    @map("tenant_id") @db.Uuid

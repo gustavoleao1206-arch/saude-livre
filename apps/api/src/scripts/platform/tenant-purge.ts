@@ -218,6 +218,11 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['unit_schedule_settings'],
   ['consent_terms'],
   ['finance_settlement_batches'],
+  // ADR-0071: o boleto aponta a mudança, a parcela e o arquivo; a mudança aponta a conferência; todos apontam a conta.
+  ['finance_boletos'],
+  ['finance_title_operations'],
+  ['finance_boleto_draft_files'],
+  ['finance_boleto_drafts'],
   // ADR-0064: o arquivo aponta a conta.
   ['finance_title_attachments'],
   ['finance_titles', 'sale_payments', 'sale_refunds', 'sale_requests'],

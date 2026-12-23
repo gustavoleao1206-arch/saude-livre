@@ -1,0 +1,734 @@
+import { randomUUID } from 'node:crypto';
+import { type BoletoDraft, FinanceObligationSchema, FinanceTitlePageSchema } from '@sl/contracts';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { createUser, expectNoInternalFields, systemRoleIds } from '../support/admin.js';
+import { expectProblem, expectStatus } from '../support/auth-app.js';
+import {
+  boletoLine,
+  BoletoWorld,
+  freeDigits,
+  OTHER_SUPPLIER_CNPJ,
+  rowInput,
+  SUPPLIER_CNPJ,
+} from '../support/boletos.js';
+import { createOwnerClient } from '../support/db.js';
+import { chave } from '../support/patients.js';
+
+/**
+ * ADR-0071: os boletos vinculados à nota que já está em Contas a pagar. Os testes de aceite 01 a 12 do pedido do proprietário,
+ * com fornecedor, notas e códigos SINTÉTICOS. Regra central: uma compra é uma obrigação só, e vincular distribui o saldo.
+ */
+describe('ADR-0071: boletos vinculados à nota (sl_test)', () => {
+  let owner: PrismaClient;
+  let w: BoletoWorld;
+
+  const THREE = [105_493, 105_493, 105_494];
+  const three = (number = '4521', base = 1) =>
+    THREE.map((cents, i) => ({ dueOn: w.due(20 + 30 * i), cents, free: freeDigits(base + i), number }));
+  const issues = (d: BoletoDraft) =>
+    [...d.rows.flatMap((r) => r.issues), ...d.groups.flatMap((g) => g.issues)].map((i) => i.code);
+  const amounts = (list: readonly { title: { amount: string } }[]) => list.map((p) => p.title.amount);
+
+  beforeAll(() => {
+    owner = createOwnerClient();
+  });
+  beforeEach(async () => {
+    w = await BoletoWorld.open(owner);
+  });
+  afterEach(async () => {
+    expect((await w.ledger()).divergences).toEqual([]);
+    expectNoInternalFields(w.admin.responses);
+    await w.t.close();
+  });
+  afterAll(async () => {
+    await owner.$disconnect();
+  });
+
+  it('01 e 02: três boletos na nota certa, uma obrigação, o mesmo saldo e as outras contas intactas', async () => {
+    const [note, second, third] = [
+      await w.note(4521, '3164.80'),
+      await w.note(4522, '14169.46'),
+      await w.note(4523, '19919.07'),
+    ];
+    const before = await w.summary();
+    expect(before.open).toEqual({ count: 3, amount: '37253.33' });
+    expect(before.due.no_due).toEqual({ count: 3, amount: '37253.33' });
+    const ledger = await w.ledger();
+
+    const draft = await w.addFile((await w.draft()).id, w.pdf(three()));
+    expect(draft.totals).toMatchObject({ codes: 3, pages: 3, pagesRead: 3, ready: 3, identified: '3164.80' });
+    expect(draft.unassigned).toEqual([]);
+    expect(draft.groups).toHaveLength(1);
+    expect(draft.groups[0]).toMatchObject({
+      target: { id: note.id, documentNumber: '4521', openAmount: '3164.80' },
+      identification: 'supplier_number',
+      state: 'ready',
+      openBefore: '3164.80',
+      openAfter: '3164.80',
+      newAmount: '3164.80',
+      withoutBoleto: '0.00',
+      difference: '0.00',
+      approval: 'pending',
+    });
+    // A prévia não grava nada.
+    expect(await w.title(note.id)).toEqual(note);
+
+    const done = await w.confirm(draft);
+    expect(done.status).toBe('done');
+    expect(done.rows).toEqual([]);
+    expect(done.outcomes).toMatchObject([
+      {
+        target: { id: note.id, amount: '3164.80' },
+        boletos: 3,
+        balance: '3164.80',
+        withoutBoleto: '0.00',
+        approval: 'pending',
+      },
+    ]);
+
+    const after = await w.obligation(note.id);
+    expect(after.summary).toMatchObject({
+      id: note.id,
+      amount: '3164.80',
+      openAmount: '3164.80',
+      parcels: 3,
+      parcelsWithBoleto: 3,
+    });
+    expect(amounts(after.parcels)).toEqual(['1054.93', '1054.93', '1054.94']);
+    expect(after.parcels.map((p) => p.title.dueOn)).toEqual([w.due(20), w.due(50), w.due(80)]);
+    expect(after.parcels.map((p) => [p.title.installment, p.title.installments])).toEqual([
+      [1, 3],
+      [2, 3],
+      [3, 3],
+    ]);
+    expect(new Set(after.parcels.map((p) => p.title.documentNumber))).toEqual(new Set(['4521']));
+    expect(after.parcels[0]!.title.id).toBe(note.id);
+    expect(after.parcels.map((p) => p.boleto?.page)).toEqual([1, 2, 3]);
+    expect(new Set(after.parcels.map((p) => p.boleto?.attachmentId)).size).toBe(1);
+
+    const summary = await w.summary();
+    expect(summary.open).toEqual({ count: 5, amount: '37253.33' });
+    expect(summary.accounts).toBe(3);
+    expect(summary.due.no_due).toEqual({ count: 2, amount: '34088.53' });
+    expect([await w.title(second.id), await w.title(third.id)]).toEqual([second, third]);
+    expect(await w.ledger()).toEqual(ledger);
+
+    // Quem lançou e vinculou não aprova; outra pessoa aprova.
+    expectProblem(await w.approve(note.id, w.admin), 403, 'finance.self_approval');
+    for (const p of after.parcels) expectStatus(await w.approve(p.title.id), 200);
+    expect((await w.obligation(note.id)).summary.status).toBe('approved');
+
+    const audit = await w.inT((tx) => tx.auditEvent.findMany({ where: { action: 'finance.boletos_linked' } }));
+    expect(audit).toHaveLength(1);
+    const text = JSON.stringify(audit);
+    for (const b of three()) expect(text).not.toContain(boletoLine(b.dueOn, b.cents, b.free));
+    expect(text).not.toContain(SUPPLIER_CNPJ);
+    expect(audit[0]!.changes).toMatchObject({
+      identification: 'supplier_number',
+      boletos: 3,
+      before: { amount: '3164.80', open: '3164.80', parcels: 1 },
+      after: { amount: '3164.80', open: '3164.80', parcels: 3 },
+    });
+  });
+
+  it('03: a busca separa a prova da sugestão, e o valor igual nunca vincula sozinho', async () => {
+    const [a, b] = [await w.note(5001, '500.00'), await w.note(5002, '500.00')];
+    // Só o valor: as duas aparecem, e nenhuma é escolhida.
+    let draft = await w.draft();
+    draft = await w.save(draft, { rows: [w.typed(boletoLine(w.due(15), 50_000, freeDigits(10)))] });
+    expect(draft.groups).toEqual([]);
+    expect(new Set(draft.unassigned[0]!.candidates.map((c) => c.target.id))).toEqual(new Set([a.id, b.id]));
+    expect(draft.unassigned[0]!.candidates[0]!.reasons).toContain('sum_is_balance');
+    // Fornecedor e valor, sem o número: continua sugestão.
+    draft = await w.save(draft, { rows: [{ ...rowInput(draft.rows[0]!), beneficiaryCnpj: SUPPLIER_CNPJ }] });
+    expect(draft.groups).toEqual([]);
+    // O número junto prova.
+    draft = await w.save(draft, { rows: [{ ...rowInput(draft.rows[0]!), documentRef: 'NF-e 005.002' }] });
+    expect(draft.groups).toMatchObject([{ target: { id: b.id }, identification: 'supplier_number', state: 'ready' }]);
+    // A pessoa escolhe outra: vale a escolha, com a divergência de número à vista.
+    draft = await w.save(draft, { rows: [{ ...rowInput(draft.rows[0]!), targetId: a.id }] });
+    expect(draft.groups).toMatchObject([{ target: { id: a.id }, identification: 'person', state: 'confirm' }]);
+    expect(issues(draft)).toContain('reference_differs');
+    expectProblem(await w.confirmRaw(draft), 422, 'finance.boleto_pending');
+
+    const search = async (text: string) => {
+      const res = await w.admin.post('/finance/boleto-targets', { unitId: w.unit, search: text });
+      expectStatus(res, 200);
+      return (res.body as { items: { target: { id: string } }[] }).items.map((i) => i.target.id);
+    };
+    expect(await search('5002')).toEqual([b.id]);
+    expect(await search('500,00')).toEqual(expect.arrayContaining([a.id, b.id]));
+    expect(await search('11.444.777/0001-61')).toEqual(expect.arrayContaining([a.id, b.id]));
+    expect(await search('distribuidora ficticia')).toEqual(expect.arrayContaining([a.id, b.id]));
+    expect(await search('nota que não existe')).toEqual([]);
+  });
+
+  it('04: a leitura incompleta se completa à mão, com a IA e o reconhecimento desligados, e o rascunho se retoma', async () => {
+    const note = await w.note(4521, '3164.80');
+    let draft = await w.addFile((await w.draft(note.id)).id, w.pdf(['blank', 'blank', 'blank']));
+    expect(draft.imageReading).toBe(false);
+    expect(draft.rows).toEqual([]);
+    expect(draft.files).toHaveLength(1);
+    const fileId = draft.files[0]!.id;
+
+    // O navegador leu os três códigos; um deles repetido em outra página do mesmo arquivo.
+    const lines = [
+      boletoLine(w.due(20), 105_493, freeDigits(1)),
+      boletoLine(w.due(50), 0, freeDigits(2)),
+      boletoLine(w.due(80), 105_494, freeDigits(3)),
+    ];
+    const scanned = (code: string, page: number) => ({
+      id: randomUUID(),
+      source: 'barcode' as const,
+      code,
+      fileId,
+      page,
+    });
+    draft = await w.save(draft, {
+      rows: [scanned(lines[0]!, 1), scanned(lines[1]!, 2), scanned(lines[2]!, 3), scanned(lines[0]!, 3)],
+    });
+    expect(draft.rows).toHaveLength(3);
+    expect(draft.rows[0]!.pages).toEqual([1, 3]);
+    // O código sem valor não ganha valor inventado: aparece como falta, e a soma é só a do que se sabe.
+    expect(draft.rows[1]).toMatchObject({ effectiveAmount: null, effectiveDueOn: w.due(50), state: 'pending' });
+    expect(draft.totals).toMatchObject({ codes: 3, identified: '2109.87', missingAmount: 1, ready: 2 });
+    expect(draft.groups[0]!.state).toBe('blocked');
+    expectProblem(await w.confirmRaw(draft), 422, 'finance.boleto_pending');
+
+    // Fecha a tela; outra pessoa do Financeiro continua de onde parou, sem nenhum movimento financeiro.
+    expect(await w.title(note.id)).toEqual(note);
+    const list = await w.approver.get(`/finance/boleto-drafts?unitId=${w.unit}`);
+    expect((list.body as { items: unknown[] }).items).toMatchObject([
+      { id: draft.id, boletos: 3, files: 1, targetId: note.id },
+    ]);
+    const again = await w.draft(note.id, w.approver);
+    expect(again.id).toBe(draft.id);
+    expect(again.rows).toEqual(draft.rows);
+    expect((await w.obligation(note.id)).drafts).toMatchObject([{ id: draft.id }]);
+
+    draft = await w.save(again, {
+      rows: again.rows.map((r) => (r.effectiveAmount === null ? { ...rowInput(r), amount: '1054.93' } : rowInput(r))),
+    });
+    expect(draft.totals).toMatchObject({ identified: '3164.80', missingAmount: 0, ready: 3 });
+    const done = await w.confirm(draft);
+    expect(done.outcomes[0]).toMatchObject({ balance: '3164.80', boletos: 3 });
+    expect((await w.obligation(note.id)).parcels.map((p) => p.boleto?.source)).toEqual([
+      'barcode',
+      'barcode',
+      'barcode',
+    ]);
+    // A conferência antiga não grava de novo.
+    expectProblem(
+      await w.admin.put(`/finance/boleto-drafts/${draft.id}`, { version: draft.version, rows: [] }),
+      409,
+      'finance.boleto_draft_closed',
+    );
+  });
+
+  it('05: parcelas antes dos boletos, boleto único e boletos que chegam aos poucos', async () => {
+    const note = await w.note(6001, '3000.00');
+    const o = await w.obligation(note.id);
+    const versions = (x: typeof o) => x.parcels.map((p) => ({ titleId: p.title.id, version: p.title.version }));
+    const schedule = (x: typeof o, parcels: object[]) =>
+      w.admin.post(`/finance/titles/${x.summary.id}/schedule`, { versions: versions(x), parcels }, chave());
+    // Um centavo a menos não passa.
+    const wrong = await schedule(o, [
+      { dueOn: w.due(10), amount: '1000.00' },
+      { dueOn: w.due(40), amount: '1999.99' },
+    ]);
+    expectProblem(wrong, 422, 'finance.schedule_total');
+    const res = await schedule(o, [
+      { dueOn: w.due(10), amount: '1000.00' },
+      { dueOn: w.due(40), amount: '1000.00' },
+      { dueOn: w.due(70), amount: '1000.00' },
+    ]);
+    expectStatus(res, 200);
+    const planned = FinanceObligationSchema.parse(res.body);
+    expect(planned).toMatchObject({
+      withoutBoleto: '3000.00',
+      withBoleto: '0.00',
+      summary: { openAmount: '3000.00', parcels: 3 },
+    });
+    // A prévia antiga não vale mais.
+    expectProblem(await schedule(o, [{ dueOn: null, amount: '3000.00' }]), 409, 'finance.preview_changed');
+
+    // Chega só o segundo boleto: liga à parcela da mesma data, sem mudar valor nem aprovação.
+    const ids = planned.parcels.map((p) => p.title.id);
+    expectStatus(await w.approve(ids[1]!), 200);
+    let draft = await w.save(await w.draft(note.id), {
+      rows: [w.typed(boletoLine(w.due(40), 100_000, freeDigits(20)))],
+    });
+    expect(draft.groups[0]).toMatchObject({
+      mode: 'attach',
+      state: 'ready',
+      approval: 'kept',
+      withoutBoleto: '2000.00',
+    });
+    await w.confirm(draft);
+    let now = await w.obligation(note.id);
+    expect(now.parcels.map((p) => p.state)).toEqual(['without_boleto', 'with_boleto', 'without_boleto']);
+    expect(now.parcels.map((p) => p.title.id)).toEqual(ids);
+    expect(now).toMatchObject({ withBoleto: '1000.00', withoutBoleto: '2000.00', summary: { openAmount: '3000.00' } });
+    expect((await w.title(ids[1]!)).status).toBe('approved');
+
+    // Os outros dois juntos.
+    draft = await w.save(await w.draft(note.id), {
+      rows: [
+        w.typed(boletoLine(w.due(70), 100_000, freeDigits(21))),
+        w.typed(boletoLine(w.due(10), 100_000, freeDigits(22))),
+      ],
+    });
+    await w.confirm(draft);
+    now = await w.obligation(note.id);
+    expect(now).toMatchObject({
+      withoutBoleto: '0.00',
+      canLink: false,
+      summary: { parcelsWithBoleto: 3, openAmount: '3000.00' },
+    });
+
+    // Boleto único: completa a própria conta.
+    const single = await w.note(6002, '800.00');
+    draft = await w.save(await w.draft(single.id), { rows: [w.typed(boletoLine(w.due(25), 80_000, freeDigits(23)))] });
+    await w.confirm(draft);
+    expect(await w.title(single.id)).toMatchObject({ dueOn: w.due(25), amount: '800.00', installments: 1 });
+
+    // Um boleto de 2/3 do saldo: o resto continua visível, contado uma vez, depois que a pessoa confirma.
+    const staged = await w.note(6003, '900.00');
+    draft = await w.save(await w.draft(staged.id), { rows: [w.typed(boletoLine(w.due(25), 60_000, freeDigits(24)))] });
+    expect(draft.groups[0]).toMatchObject({ state: 'confirm', difference: '300.00', withoutBoleto: '300.00' });
+    draft = await w.save(draft, {
+      targets: [{ targetId: staged.id, acknowledged: [], confirmedRemainder: '300.00', reason: null }],
+    });
+    await w.confirm(draft);
+    now = await w.obligation(staged.id);
+    expect(now).toMatchObject({
+      withBoleto: '600.00',
+      withoutBoleto: '300.00',
+      summary: { amount: '900.00', openAmount: '900.00' },
+    });
+    expect(now.parcels.map((p) => p.title.dueOn)).toEqual([w.due(25), null]);
+  });
+
+  it('06: o pagamento parcial fica como está e só o saldo se distribui', async () => {
+    const note = await w.note(7001, '1000.00');
+    expectStatus(await w.approve(note.id), 200);
+    const bank = await w.bank();
+    expectStatus(await w.pay(bank, note.id, '300.00'), 201);
+    const ledger = await w.ledger();
+    let draft = await w.save(await w.draft(note.id), {
+      rows: [
+        w.typed(boletoLine(w.due(20), 35_000, freeDigits(30))),
+        w.typed(boletoLine(w.due(50), 35_000, freeDigits(31))),
+      ],
+    });
+    expect(draft.groups[0]).toMatchObject({
+      openBefore: '700.00',
+      openAfter: '700.00',
+      newAmount: '700.00',
+      difference: '0.00',
+    });
+    expect(draft.groups[0]!.parcels.map((p) => [p.state, p.amount])).toEqual([
+      ['paid', '300.00'],
+      ['new_boleto', '350.00'],
+      ['new_boleto', '350.00'],
+    ]);
+    draft = await w.confirm(draft);
+    const after = await w.obligation(note.id);
+    expect(after.summary).toMatchObject({
+      amount: '1000.00',
+      settledAmount: '300.00',
+      openAmount: '700.00',
+      status: 'partially_settled',
+    });
+    expect(after.parcels.map((p) => [p.state, p.title.amount, p.title.status])).toEqual([
+      ['paid', '300.00', 'settled'],
+      ['with_boleto', '350.00', 'open'],
+      ['with_boleto', '350.00', 'open'],
+    ]);
+    expect(await w.ledger()).toEqual(ledger);
+    const paid = await w.title(note.id);
+    expect(paid.settlements).toHaveLength(1);
+    expect(paid.settlements[0]).toMatchObject({ principal: '300.00', reversed: null });
+    // A baixa continua estornável, e a parcela volta a dever só o que foi pago nela.
+    expectStatus(
+      await w.approver.post(
+        `/finance/settlements/${paid.settlements[0]!.id}/reversal`,
+        { reason: 'Lançada errado' },
+        chave(),
+      ),
+      200,
+    );
+    expect((await w.obligation(note.id)).summary).toMatchObject({ amount: '1000.00', openAmount: '1000.00' });
+  });
+
+  it('07: o mesmo boleto não entra duas vezes, por nenhum caminho', async () => {
+    const note = await w.note(4521, '3164.80');
+    const other = await w.note(4599, '1054.93');
+    const file = w.pdf([...three(), three()[0]!]);
+    let draft = await w.addFile((await w.draft()).id, file);
+    // A página repetida conta uma vez.
+    expect(draft.rows).toHaveLength(3);
+    expect(draft.rows[0]!.pages).toEqual([1, 4]);
+    expect(draft.totals.identified).toBe('3164.80');
+    // O mesmo PDF, com outro nome, na mesma conferência.
+    draft = await w.addFile(draft.id, file, 'segunda via.pdf');
+    expect(draft.files).toHaveLength(1);
+    expect(draft.rows).toHaveLength(3);
+    await w.confirm(draft);
+    const linked = await w.obligation(note.id);
+
+    // De novo, em outra conferência, com outro nome: já vinculado, sem nada a confirmar.
+    draft = await w.addFile((await w.draft()).id, file, 'renomeado.pdf');
+    expect(draft.rows.map((r) => r.state)).toEqual(['linked', 'linked', 'linked']);
+    expect(draft.rows[0]!.linkedTo?.obligationId).toBe(note.id);
+    expect(draft.files[0]!.storedIn?.obligationId).toBe(note.id);
+    expect(draft.groups).toEqual([]);
+
+    // Digitado em outra conta: avisa e não muda de lugar.
+    const line = boletoLine(three()[0]!.dueOn, 105_493, three()[0]!.free);
+    draft = await w.save(await w.draft(other.id), { rows: [w.typed(line)] });
+    expect(issues(draft)).toEqual(expect.arrayContaining(['linked_elsewhere']));
+    expect(draft.groups).toEqual([]);
+
+    // Pelo lançamento de sempre, pela edição da conta e pelo vínculo da tela anterior.
+    const create = await w.admin.post(
+      '/finance/titles',
+      {
+        direction: 'payable',
+        unitId: w.unit,
+        counterparty: { kind: 'supplier', supplierId: w.suppliers.get(SUPPLIER_CNPJ) },
+        categoryId: w.categoryId,
+        documentNumber: '4521',
+        description: 'A mesma nota de novo',
+        dueOn: w.due(20),
+        amount: '3164.80',
+      },
+      chave(),
+    );
+    const duplicate = expectProblem(create, 409, 'finance.possible_duplicate');
+    expect(linked.parcels.map((p) => p.title.id)).toContain(duplicate.existingId);
+    const { version } = await w.title(other.id);
+    expectProblem(
+      await w.admin.patch(`/finance/titles/${other.id}`, { version, paymentCode: line }),
+      409,
+      'finance.payment_code_in_use',
+    );
+    expect(await w.obligation(note.id)).toEqual(linked);
+  });
+
+  it('08: a divergência para o vínculo e diz o que é', async () => {
+    const note = await w.note(8001, '1000.00');
+    const line = (cents: number, n: number) => boletoLine(w.due(20), cents, freeDigits(n));
+    let draft = await w.draft(note.id);
+    // Um centavo a mais.
+    draft = await w.save(draft, { rows: [w.typed(line(100_001, 40))] });
+    expect(draft.groups[0]).toMatchObject({ state: 'blocked', difference: '-0.01' });
+    expect(issues(draft)).toContain('exceeds_balance');
+    // O centavo a mais só passa declarado como acréscimo, com o motivo; o saldo da compra não muda.
+    draft = await w.save(draft, { rows: [{ ...rowInput(draft.rows[0]!), interest: '0.01' }] });
+    expect(issues(draft)).toContain('adjustment_reason');
+    draft = await w.save(draft, {
+      rows: [{ ...rowInput(draft.rows[0]!), differenceReason: 'Arredondamento do banco' }],
+    });
+    expect(draft.groups[0]).toMatchObject({ state: 'ready', newAmount: '1000.00', difference: '0.00' });
+
+    // Código com dígito errado, sem invenção.
+    draft = await w.save(draft, { rows: [w.typed(line(100_000, 41).replace(/^.{5}/, (h) => `${h.slice(0, 4)}8`))] });
+    expect(draft.rows[0]).toMatchObject({ codeState: 'invalid', effectiveAmount: null });
+    expect(draft.groups[0]!.state).toBe('blocked');
+
+    // Outro beneficiário: pede a conferência e o motivo, e a conta volta para a aprovação de outra pessoa.
+    draft = await w.save(draft, {
+      rows: [w.typed(line(100_000, 42), { beneficiaryCnpj: OTHER_SUPPLIER_CNPJ, beneficiaryName: 'Outra Empresa' })],
+    });
+    expect(issues(draft)).toContain('beneficiary_differs');
+    expect(draft.groups[0]!.state).toBe('confirm');
+    draft = await w.save(draft, {
+      rows: [{ ...rowInput(draft.rows[0]!), acknowledged: ['beneficiary_differs'] }],
+    });
+    expect(draft.groups[0]!.state).toBe('confirm');
+    draft = await w.save(draft, {
+      targets: [
+        { targetId: note.id, acknowledged: [], confirmedRemainder: null, reason: 'O fornecedor cedeu o título' },
+      ],
+    });
+    expect(draft.groups[0]).toMatchObject({ state: 'ready', approval: 'pending' });
+
+    // Duas datas: a do código e a impressa.
+    const two = await w.addFile(
+      (await w.draft()).id,
+      w.pdf([{ dueOn: w.due(20), cents: 100_000, free: freeDigits(43), number: '8001', printedDue: w.due(22) }]),
+    );
+    expect(two.rows[0]!.issues).toMatchObject([
+      { code: 'due_conflict', level: 'confirm', detail: expect.stringMatching(/Impresso.*Código/) as unknown },
+    ]);
+
+    // Conta paga e conta cancelada aparecem, mas não recebem boleto.
+    expectStatus(await w.approve(note.id), 200);
+    const bank = await w.bank();
+    expectStatus(await w.pay(bank, note.id, '1000.00'), 201);
+    draft = await w.save(await w.draft(note.id), { rows: [w.typed(line(100_000, 44))] });
+    expect(issues(draft)).toContain('target_settled');
+    expect(draft.groups[0]!.state).toBe('blocked');
+    const manual = await w.admin.post(
+      '/finance/titles',
+      {
+        direction: 'payable',
+        unitId: w.unit,
+        counterparty: { kind: 'other', name: 'Fornecedor avulso' },
+        categoryId: w.categoryId,
+        documentNumber: 'NF 88',
+        description: 'Compra cancelada',
+        dueOn: w.due(20),
+        amount: '50.00',
+      },
+      chave(),
+    );
+    expectStatus(manual, 201);
+    const cancelled = (manual.body as { items: { id: string; version: number }[] }).items[0]!;
+    expectStatus(
+      await w.approver.post(
+        `/finance/titles/${cancelled.id}/cancel`,
+        { version: cancelled.version, reason: 'Não veio' },
+        chave(),
+      ),
+      200,
+    );
+    draft = await w.save(await w.draft(cancelled.id), {
+      rows: [w.typed(boletoLine(w.due(20), 5_000, freeDigits(45)))],
+    });
+    expect(issues(draft)).toContain('target_cancelled');
+    expectProblem(await w.confirmRaw(draft), 422, 'finance.boleto_pending');
+    expect((await w.title(cancelled.id)).status).toBe('cancelled');
+  });
+
+  it('09: um arquivo com boletos de duas notas e um sem destino', async () => {
+    const [a, b] = [await w.note(9001, '700.00'), await w.note(9002, '350.00')];
+    const file = w.pdf([
+      { dueOn: w.due(20), cents: 35_000, free: freeDigits(50), number: '9001-1' },
+      { dueOn: w.due(50), cents: 35_000, free: freeDigits(51), number: '9001-2' },
+      { dueOn: w.due(20), cents: 35_000, free: freeDigits(52), number: '9002' },
+      { dueOn: w.due(20), cents: 12_345, free: freeDigits(53), number: '77777' },
+    ]);
+    let draft = await w.addFile((await w.draft()).id, file);
+    expect(draft.groups.map((g) => [g.target.documentNumber, g.rowIds.length, g.state])).toEqual([
+      ['9001', 2, 'ready'],
+      ['9002', 1, 'ready'],
+    ]);
+    expect(draft.unassigned).toHaveLength(1);
+    expect(draft.unassigned[0]!.rowIds).toEqual([draft.rows[3]!.id]);
+    draft = await w.confirm(draft);
+    // O que ficou sem destino continua guardado para conferir.
+    expect(draft).toMatchObject({ status: 'open', rows: [{ documentRef: '77777' }], groups: [] });
+    expect(draft.outcomes.map((x) => [x.target.documentNumber, x.balance])).toEqual([
+      ['9001', '700.00'],
+      ['9002', '350.00'],
+    ]);
+    expect(amounts((await w.obligation(a.id)).parcels)).toEqual(['350.00', '350.00']);
+    expect(amounts((await w.obligation(b.id)).parcels)).toEqual(['350.00']);
+    expect((await w.summary()).open.amount).toBe('1050.00');
+  });
+
+  it('10: duas pessoas, resposta perdida, falha no meio e pagamento durante a prévia', async () => {
+    const note = await w.note(4521, '3164.80');
+    const ledger = await w.ledger();
+    const file = w.pdf(three());
+    const first = await w.addFile((await w.draft()).id, file);
+    const second = await w.addFile((await w.draft(note.id)).id, file);
+    expect(second.id).not.toBe(first.id);
+    const [key, results] = [chave(), []] as [ReturnType<typeof chave>, unknown[]];
+    // As duas conferências e um clique duplo ao mesmo tempo: uma só vincula.
+    const answers = await Promise.all([w.confirmRaw(first, key), w.confirmRaw(second), w.confirmRaw(first, chave())]);
+    results.push(...answers.map((r) => r.status));
+    expect(answers.filter((r) => r.status === 200).length).toBeGreaterThanOrEqual(1);
+    for (const r of answers.filter((x) => x.status !== 200)) {
+      expect(r.status).toBe(409);
+      expect(['finance.preview_changed', 'finance.payment_code_in_use']).toContain((r.body as { code: string }).code);
+    }
+    const after = await w.obligation(note.id);
+    expect(after.operations).toHaveLength(1);
+    expect(amounts(after.parcels)).toEqual(['1054.93', '1054.93', '1054.94']);
+    expect(await w.ledger()).toEqual(ledger);
+    // A resposta se perdeu: a mesma chave devolve o que já foi feito.
+    const winner = answers[0].status === 200 ? first : second;
+    if (winner === first) {
+      const again = await w.confirmRaw(first, key);
+      expectStatus(again, 200);
+      expect((again.body as BoletoDraft).outcomes).toHaveLength(1);
+    }
+
+    // Falha no segundo vínculo (o código entrou em outra conta depois da prévia): nada da conferência é gravado.
+    const [a, b] = [await w.note(9101, '400.00'), await w.note(9102, '500.00')];
+    const intruder = await w.note(9103, '500.00');
+    let draft = await w.save(await w.draft(), {
+      rows: [
+        w.typed(boletoLine(w.due(20), 40_000, freeDigits(60)), { targetId: a.id }),
+        w.typed(boletoLine(w.due(20), 50_000, freeDigits(61)), { targetId: b.id }),
+      ],
+    });
+    expect(draft.groups.map((g) => g.state)).toEqual(['ready', 'ready']);
+    const { version } = await w.title(intruder.id);
+    expectStatus(
+      await w.admin.patch(`/finance/titles/${intruder.id}`, {
+        version,
+        paymentCode: boletoLine(w.due(20), 50_000, freeDigits(61)),
+      }),
+      200,
+    );
+    expectProblem(await w.confirmRaw(draft), 409, 'finance.preview_changed');
+    expect(await w.title(a.id)).toMatchObject({ dueOn: null, paymentCode: null });
+
+    // Pagamento durante a prévia: a confirmação para, e a prévia nova mostra o saldo de agora.
+    draft = await w.save(await w.draft(a.id), { rows: [w.typed(boletoLine(w.due(20), 40_000, freeDigits(62)))] });
+    expectStatus(await w.approve(a.id), 200);
+    const bank = await w.bank();
+    expectStatus(await w.pay(bank, a.id, '100.00'), 201);
+    expectProblem(await w.confirmRaw(draft), 409, 'finance.preview_changed');
+    draft = await w.reopen(draft.id);
+    expect(draft.groups[0]).toMatchObject({ openBefore: '300.00', state: 'blocked' });
+  });
+
+  it('11: troca o boleto vencido, desfaz o vínculo errado e não mexe em parcela paga', async () => {
+    const note = await w.note(4521, '3164.80');
+    const original = await w.obligation(note.id);
+    await w.confirm(await w.addFile((await w.draft()).id, w.pdf(three())));
+    let o = await w.obligation(note.id);
+
+    // Troca: o boleto novo cobra juros, e a parcela não muda de valor.
+    const target = o.parcels[0]!;
+    const replacement = (body: object, id = target.boleto!.id) =>
+      w.admin.post(
+        `/finance/boletos/${id}/replacement`,
+        { version: target.title.version, dueOn: w.due(35), reason: 'Segunda via', ...body },
+        chave(),
+      );
+    const newLine = boletoLine(w.due(35), 106_493, freeDigits(70));
+    expectProblem(await replacement({ paymentCode: newLine }), 400, 'validation_failed');
+    const replaced = await replacement({ paymentCode: newLine, interest: '10.00' });
+    expectStatus(replaced, 200);
+    o = FinanceObligationSchema.parse(replaced.body);
+    expect(o.summary).toMatchObject({ amount: '3164.80', openAmount: '3164.80' });
+    expect(o.parcels[0]).toMatchObject({
+      title: { amount: '1054.93', dueOn: w.due(35) },
+      boleto: { amount: '1064.93', interest: '10.00', principal: '1054.93' },
+    });
+    expect(o.endedBoletos).toMatchObject([{ status: 'replaced', ended: { reason: 'Segunda via' } }]);
+
+    // Desfaz a troca: volta o boleto anterior.
+    const undo = (id: string, b = w.admin) =>
+      b.post(`/finance/title-operations/${id}/undo`, { reason: 'Engano' }, chave());
+    const [swap, link] = o.operations;
+    expect(o.operations.map((x) => x.canUndo)).toEqual([true, false]);
+    expectProblem(await undo(link!.id), 409, 'finance.operation_not_last');
+    expectStatus(await undo(swap!.id), 200);
+    o = await w.obligation(note.id);
+    expect(o.parcels[0]).toMatchObject({
+      title: { dueOn: w.due(20) },
+      boleto: { amount: '1054.93', status: 'active' },
+    });
+    expectProblem(await undo(swap!.id), 409, 'finance.operation_undone');
+
+    // Desfaz o vínculo inteiro: uma conta só, sem vencimento, com o mesmo valor; o histórico fica.
+    expectStatus(await undo(link!.id), 200);
+    o = await w.obligation(note.id);
+    expect(o.summary).toMatchObject({ ...original.summary, status: o.summary.status });
+    expect(o.parcels).toHaveLength(1);
+    expect(o.parcels[0]).toMatchObject({
+      state: 'without_boleto',
+      title: { id: note.id, dueOn: null, amount: '3164.80' },
+    });
+    expect(o.endedBoletos.every((b) => b.status !== 'active')).toBe(true);
+    expect(o.operations).toHaveLength(4);
+
+    // Vincula de novo (o boleto já desvinculado pede confirmação), paga uma parcela e tenta mexer nela.
+    let draft = await w.addFile((await w.draft()).id, w.pdf(three()));
+    expect(issues(draft)).toContain('previously_replaced');
+    draft = await w.save(draft, {
+      rows: draft.rows.map((r) => ({ ...rowInput(r), acknowledged: ['previously_replaced'] })),
+    });
+    await w.confirm(draft);
+    o = await w.obligation(note.id);
+    const paid = o.parcels[0]!;
+    expectStatus(await w.approve(paid.title.id), 200);
+    const bank = await w.bank();
+    expectStatus(await w.pay(bank, paid.title.id, '1054.93'), 201);
+    o = await w.obligation(note.id);
+    expect(o.operations[0]!.canUndo).toBe(false);
+    expectProblem(await undo(o.operations[0]!.id), 409, 'finance.boleto_paid');
+    const paidNow = o.parcels[0]!;
+    expectProblem(
+      await w.admin.post(
+        `/finance/boletos/${paidNow.boleto!.id}/removal`,
+        { version: paidNow.title.version, reason: 'Engano' },
+        chave(),
+      ),
+      409,
+      'finance.boleto_paid',
+    );
+    // A parcela ainda sem pagamento pode perder o boleto errado e continua devendo o mesmo.
+    const open = o.parcels[1]!;
+    const removed = await w.admin.post(
+      `/finance/boletos/${open.boleto!.id}/removal`,
+      { version: open.title.version, reason: 'Boleto de outra compra' },
+      chave(),
+    );
+    expectStatus(removed, 200);
+    expect(FinanceObligationSchema.parse(removed.body)).toMatchObject({
+      withoutBoleto: '1054.93',
+      summary: { amount: '3164.80', openAmount: '2109.87' },
+    });
+  });
+
+  it('12: quem não lança na unidade não vê nem vincula, e a lista e os filtros continuam certos', async () => {
+    const note = await w.note(4521, '3164.80');
+    const draft = await w.addFile((await w.draft()).id, w.pdf(three()));
+    const roles = await systemRoleIds(owner, w.net.tenantId);
+    const elsewhere = w.net.units.find((u) => u.id !== w.unit)!.id;
+    // Quem lança no financeiro, mas em outra unidade.
+    const role = await w.admin.post('/roles', {
+      name: 'Financeiro de uma unidade',
+      scope: 'unit',
+      permissions: ['finance.read', 'finance.write'],
+    });
+    expectStatus(role, 201);
+    const { browser: outsider } = await createUser(
+      w.t,
+      w.admin,
+      { memberships: [{ roleId: (role.body as { id: string }).id, unitId: elsewhere }] },
+      { login: true },
+    );
+    expectProblem(await outsider!.get(`/finance/boleto-drafts/${draft.id}`), 404, 'resource.not_found');
+    expectProblem(
+      await outsider!.get(`/finance/boleto-drafts/${draft.id}/files/${draft.files[0]!.id}/file`),
+      404,
+      'resource.not_found',
+    );
+    expectProblem(await w.confirmRaw(draft, chave(), outsider!), 404, 'resource.not_found');
+    expectProblem(await outsider!.get(`/finance/titles/${note.id}/obligation`), 404, 'resource.not_found');
+    expectProblem(
+      await outsider!.post(
+        `/finance/titles/${note.id}/schedule`,
+        { versions: [{ titleId: note.id, version: 1 }], parcels: [{ dueOn: null, amount: '3164.80' }] },
+        chave(),
+      ),
+      404,
+      'resource.not_found',
+    );
+    const { browser: reader } = await createUser(
+      w.t,
+      w.admin,
+      { memberships: [{ roleId: roles.auditor, unitId: null }] },
+      { login: true },
+    );
+    expectStatus(await reader!.get(`/finance/titles/${note.id}/obligation`), 200);
+    expectProblem(await w.confirmRaw(draft, chave(), reader!), 403, 'access.forbidden');
+
+    await w.confirm(draft);
+    const page = async (query: string) =>
+      FinanceTitlePageSchema.parse((await w.admin.get(`/finance/titles?direction=payable&${query}`)).body).items;
+    expect(await page('openOnly=true&limit=50')).toHaveLength(3);
+    const file = (await w.obligation(note.id)).parcels[0]!.boleto!.attachmentId!;
+    expectStatus(await w.admin.get(`/finance/titles/attachments/${file}/file`), 200);
+  });
+});
