@@ -17774,6 +17774,7 @@ export interface components {
       )[];
       overdue: boolean;
       approvalRequired: boolean;
+      approvalNeedsOther: boolean;
       postReviewed: {
         /** Format: date-time */
         at: string;
@@ -17886,6 +17887,7 @@ export interface components {
       )[];
       overdue: boolean;
       approvalRequired: boolean;
+      approvalNeedsOther: boolean;
       postReviewed: {
         /** Format: date-time */
         at: string;
