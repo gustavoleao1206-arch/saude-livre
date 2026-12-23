@@ -15,7 +15,8 @@ pedido, em [`CENARIOS.md`](./CENARIOS.md).
 
 ## Antes e depois
 
-Imagens com pessoas, vendas e lotes fictícios, em [`capturas/`](./capturas). O sufixo diz o tamanho da tela; sem sufixo, 1073 × 817 com o menu aberto.
+Imagens com pessoas, vendas e lotes fictícios, em [`capturas/`](./capturas). As de tablet têm 768 × 1024; as de celular, 390 × 844;
+`sala-1366`, `visao-geral-1366`, `todas-as-unidades` e `recepcao`, 1366 × 768; as outras, 1073 × 817 com o menu aberto.
 
 | | Antes | Depois |
 |---|---|---|
@@ -26,6 +27,13 @@ Imagens com pessoas, vendas e lotes fictícios, em [`capturas/`](./capturas). O 
 | A lista envelhecida | Recarregar a página | Atualiza sozinha e mostra a hora: [`sem-conexao.png`](./capturas/sem-conexao.png) |
 | A resposta que não chegou | Aviso e nova tentativa | O sistema confere antes: [`gravacao-sem-resposta.png`](./capturas/gravacao-sem-resposta.png) |
 | Gestão | Números de hoje | Período, vacina, profissional, espera, produtividade e faturamento: [`visao-geral-1366.png`](./capturas/visao-geral-1366.png) |
+
+As outras imagens:
+
+- **O atendimento, passo a passo:** `atendimento-1-identidade`, `atendimento-2-doses`, `atendimento-3-lote`, `atendimento-3-resumo`, `atendimento-4-concluir` e `atendimento-celular`.
+- **As listas:** `em-atendimento`, `compras-fora-da-fila`, `todas-as-unidades`, `recepcao` (sem registrar dose), `sala-tablet` e `sala-celular`.
+- **Os estados:** `sala-vazia`, `falha` (traço, e não zero), `sem-conexao`, `gravacao-sem-resposta` e `gravacao-conferida`.
+- **Quem está com o atendimento e como ele termina:** `atendimento-de-outra-pessoa` e `encerrar-com-doses`.
 
 ## Antes de ligar
 

@@ -34,22 +34,24 @@ simulados.
 
 ## 4. Verificações executadas
 
-Tudo com dados fictícios, na versão final do código, salvo quando a linha diz outra coisa.
+Tudo com dados fictícios. As linhas com ¹ rodaram antes de juntar a T-0110 e a T-0112 e de corrigir a busca por nome; a CI repete todas na versão final, e o resultado dela está na
+nota de entrega.
 
 | O quê | Resultado |
 |---|---|
-| API com PostgreSQL: Central, aplicações e agenda | @@API1@@ |
-| API com PostgreSQL: pacotes, vendas e caixa, estoque, painel, relatórios, CRM e avisos | 580 de 580 |
-| API com PostgreSQL: isolamento entre redes, permissões e eliminação da rede | 1.092 de 1.092 |
-| Contratos | 799 de 799 |
-| Telas (componentes), site inteiro | 4.876 de 4.876 |
-| Os 12 cenários e o DATASUS, montagem de produção, Chrome e Firefox | @@PROD@@ |
-| O mesmo roteiro com a API e o banco de verdade | @@REAL@@ |
-| Aplicações, agenda, vendas, pacotes, estoque e DATASUS no navegador, com a sala **desligada** | 213 passaram, 33 pulados pelo próprio teste, 3 falhas explicadas abaixo |
-| Os mesmos, com a sala **ligada** | 198 passaram, 33 pulados pelo próprio teste, nenhuma falha |
+| API com PostgreSQL: Central, aplicações, agenda e pacientes | 216 de 216 (uma falha isolada, explicada abaixo) |
+| API com PostgreSQL: pacotes, vendas e caixa, estoque, painel, relatórios, CRM e avisos ¹ | 554 de 554 |
+| API com PostgreSQL: isolamento entre redes, permissões e eliminação da rede ¹ | 1.092 de 1.092 |
+| Contratos | 801 de 801 |
+| Telas (componentes), site inteiro | 4.897 de 4.897 |
+| Os 12 cenários e o DATASUS, montagem de produção, Chrome e Firefox | 80 de 80 |
+| Os 12 cenários e a tela da matriz (T-0112), as duas ligadas, Chrome e Firefox | 70 de 70, depois do ajuste explicado abaixo |
+| Da chegada à última dose, com a API e o banco de teste | 20 de 20 |
+| Aplicações, agenda, vendas, pacotes, estoque e DATASUS no navegador, com a sala **desligada** ¹ | 213 passaram, 33 pulados pelo próprio teste, 3 falhas explicadas abaixo |
+| Os mesmos, com a sala **ligada** ¹ | 198 passaram, 33 pulados pelo próprio teste, nenhuma falha |
 | Acessibilidade (axe), nas telas e nos painéis novos | sem violação |
 | Tipos, estilo e formatação | sem erro |
-| Memória da montagem do site | passa com 1.800 MB (o limite é 2.048) |
+| Memória da montagem do site, como na imagem de produção | passa com 1.800 MB e falha com 1.700, igual à `develop` sem esta entrega (o limite é 2.048) |
 | Migração: retrato de antes e de depois, e a volta numa cópia restaurada | 112 vínculos idênticos |
 | Segredos no repositório (gitleaks) | nenhum |
 
@@ -68,6 +70,10 @@ Tudo com dados fictícios, na versão final do código, salvo quando a linha diz
 - **A busca por nome na sala dava erro com muitos pacientes.** Achada pela medição, e não pelos testes, que usam poucas pessoas. O banco comparava todos os cadastros entre si: 9
   segundos por consulta, e a operação era cortada aos 15. Corrigida em `person-search.ts`, que as outras listas da Central também usam. O resultado da busca é o mesmo, e
   `queue.e2e` ganhou o caso do cadastro repetido.
+- O cenário 8 de `envio-matriz.spec.ts` (T-0112) procurava o atalho do DATASUS na primeira tela. Com a sala ligada, `/aplicacoes` abre na fila, e o atalho fica na Visão geral e no
+  menu. O teste passou a abrir a Visão geral, e passa com a sala ligada e desligada.
+- `rnds-scenarios.e2e`, caso 08c (estorno e exclusão no DATASUS), falhou uma vez em cinco, com a máquina carregada, e não se repetiu. Não achei a causa. Esta entrega não toca na fila de
+  envios, que está desligada em produção; fica como observação para quem a homologar.
 - `isolation.e2e` passou do tempo com quatro baterias ao mesmo tempo na máquina. Sozinho, 10 de 10.
 - `envio-datasus.spec.ts` falhou uma vez porque faltava ligar o catálogo no meu ambiente, como a CI faz. Com ele, passa.
 - `stock.spec.ts:335` (menu "Ações" do lote) falha de vez em quando: 1 em 24 com esta entrega e 1 em 24 com a `develop`. **É anterior a esta entrega** e não foi mexido.
@@ -133,8 +139,8 @@ Dois agentes só de leitura, um para o servidor e outro para as telas, leram o d
 
 ## 9. Integração
 
-- Conflitos previstos, todos em listas: `DEVELOPMENT_STATUS.md`, `ROADMAP.md`, `app/(app)/layout.tsx`, `playwright.config.ts`, `ci.yml`, `supervise.sh`, README da produção,
-  `.env.example`, `CHANGELOG.md`, `index.ts` e a versão dos contratos (com a T-0110 e a T-0112). Depois de juntar, regenerar o OpenAPI.
+- A branch já traz a `develop` com a lista de Pacientes (T-0110) e o Envio ao DATASUS da matriz (T-0112). Os conflitos foram só em listas e estão resolvidos, com o OpenAPI
+  regenerado. Se a `develop` avançar de novo, eles voltam a ser em `DEVELOPMENT_STATUS.md`, `ROADMAP.md`, `CHANGELOG.md` e `app/(app)/layout.tsx`.
 - Um pedido de aplicação enviado **antes** da publicação e repetido **depois** dela, com a mesma chave, é recusado com "conflito" em vez de devolver a resposta guardada. Não duplica
   a dose. Basta publicar fora do horário de aplicação.
 - Publicar com `VACCINATION_ROOM_REDESIGN_UNITS` vazia, com backup. Ligar primeiro numa unidade.
