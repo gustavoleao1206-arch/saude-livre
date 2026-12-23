@@ -40,6 +40,7 @@ const BOLETOS_REAL_SPEC = /boletos-real\.spec\.ts$/;
 // ADR-0066 (T-0103): a dose aplicada até a fila do Envio ao DATASUS, com a conta do administrador.
 const DATASUS_REAL_SPEC = /envio-datasus-real\.spec\.ts$/;
 const TERM_REAL_SPEC = /cadastro-termo-real\.spec\.ts$/;
+const PATIENTS_LIST_REAL_SPEC = /pacientes-lista-real\.spec\.ts$/;
 // ADR-0067 (T-0104): do contrato em PDF ao preço na venda, com a API real. No job das telas novas, num passo próprio.
 const COMPANIES_REDESIGN_REAL_SPEC = /empresas-real\.spec\.ts$/;
 // ADR-0068 (T-0105): a Central de Vacinação, da venda à reação, com a API real. No job das telas novas, num passo próprio.
@@ -85,6 +86,7 @@ if (process.env.SALES_PDV_UNITS === "*") FIREFOX_SPECS.push(/pdv\.spec\.ts$/);
 if (process.env.FINANCE_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/financeiro\.spec\.ts$/);
 if (process.env.BOLETO_LINKING_UNITS === "*") FIREFOX_SPECS.push(/boletos\.spec\.ts$/);
 if (process.env.PATIENTS_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/cadastro-termo\.spec\.ts$/);
+if (process.env.PATIENTS_LIST_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/pacientes-lista\.spec\.ts$/);
 if (process.env.OFFICIAL_RECORDS_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/envio-datasus\.spec\.ts$/);
 if (process.env.COMPANIES_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/empresas\.spec\.ts$/);
 if (process.env.VACCINATION_CENTER_UNITS === "*") FIREFOX_SPECS.push(/central-vacinacao\.spec\.ts$/);
@@ -225,6 +227,17 @@ export default defineConfig({
               {
                 name: "fullstack-term",
                 testMatch: TERM_REAL_SPEC,
+                dependencies: ["fullstack-admin"],
+                retries: 0,
+                use: { ...devices["Desktop Chrome"] },
+              },
+            ]
+          : []),
+        ...(process.env.PATIENTS_LIST_REDESIGN_UNITS === "*"
+          ? [
+              {
+                name: "fullstack-patients-list",
+                testMatch: PATIENTS_LIST_REAL_SPEC,
                 dependencies: ["fullstack-admin"],
                 retries: 0,
                 use: { ...devices["Desktop Chrome"] },
@@ -389,6 +402,7 @@ export default defineConfig({
             PRICES_REAL_SPEC,
             PDV_REAL_SPEC,
             TERM_REAL_SPEC,
+            PATIENTS_LIST_REAL_SPEC,
             DATASUS_REAL_SPEC,
             COMPANIES_REDESIGN_REAL_SPEC,
             CENTER_REAL_SPEC,

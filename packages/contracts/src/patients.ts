@@ -159,6 +159,10 @@ export const PatientPendingIssueCodeSchema = z.enum(PENDING_CODES);
 export const PATIENT_PENDING_ISSUE_LABELS = Object.fromEntries(
   PATIENT_PENDING_ISSUES.map((p) => [p.code, p.label]),
 ) as Record<PatientPendingIssueCode, string>;
+export const PatientPendingIssueSchema = z
+  .object({ code: PatientPendingIssueCodeSchema, label: z.string() })
+  .meta({ id: 'PatientPendingIssue' });
+export type PatientPendingIssue = z.infer<typeof PatientPendingIssueSchema>;
 
 // ---------------------------------------------------------------- datas e idade
 
@@ -674,6 +678,74 @@ export const PatientPageSchema = z
   .meta({ id: 'PatientPage' });
 export type PatientPage = z.infer<typeof PatientPageSchema>;
 
+// ---------------------------------------------------------------- a lista com a busca junto (ADR-0073)
+
+/**
+ * `POST /patients/directory` (`patients.read`) → `PatientDirectoryPage`: a lista e a busca numa consulta só. O termo vai
+ * no CORPO, nunca na URL (2.4.8), e procura também pelo responsável com vínculo ativo.
+ *
+ * - Com `patients.list` na unidade: o termo é opcional, com todas as páginas e o total.
+ * - Só com `patients.read`: o termo é obrigatório, com até `PATIENT_SEARCH_MAX_RESULTS`, sem página seguinte (decisão 7
+ *   do M02: quem não tem a lista não percorre a base).
+ */
+export const PatientDirectoryRequestSchema = z
+  .object({
+    ...PatientListQuerySchema.shape,
+    /** Nome, CPF, CNS ou telefone da pessoa ou do responsável. Em branco = sem termo. */
+    query: searchText(100).optional(),
+  })
+  .superRefine((q, ctx) => {
+    if (typeof q.query === 'string' && q.query.length > 0 && classifyPatientQuery(q.query).kind === 'invalid') {
+      ctx.addIssue({ code: 'custom', path: ['query'], message: PATIENT_QUERY_HINT });
+    }
+  })
+  .meta({ id: 'PatientDirectoryRequest' });
+export type PatientDirectoryRequest = z.input<typeof PatientDirectoryRequestSchema>;
+export type PatientDirectoryRequestParsed = z.output<typeof PatientDirectoryRequestSchema>;
+
+/**
+ * Por que a pessoa apareceu quando o termo não é dela: o responsável com vínculo ativo (`guardian`) ou o nome da mãe
+ * escrito na ficha do menor (`mother_on_record`), que não é vínculo nem autoriza nada.
+ */
+export const PatientGuardianMatchSchema = z
+  .discriminatedUnion('source', [
+    z.object({
+      source: z.literal('guardian'),
+      displayName: z.string(),
+      relationship: GuardianRelationshipSchema,
+      isLegal: z.boolean(),
+    }),
+    z.object({ source: z.literal('mother_on_record'), displayName: z.string() }),
+  ])
+  .meta({ id: 'PatientGuardianMatch' });
+export type PatientGuardianMatch = z.infer<typeof PatientGuardianMatchSchema>;
+
+export const PatientDirectoryItemSchema = PatientListItemSchema.extend({
+  /** As pendências do CADASTRO, com o texto. Nunca pendência clínica. */
+  pendingIssues: z.array(PatientPendingIssueSchema),
+  /**
+   * `false`: alguma conferência não foi feita neste cadastro (o responsável legal de um menor inativo). Sem pendência e
+   * sem a conferência completa, a tela mostra "Não informado", e não "Sem pendências".
+   */
+  pendingIssuesChecked: z.boolean(),
+  /** Nulo quando o termo é da própria pessoa, ou sem termo. */
+  guardianMatch: PatientGuardianMatchSchema.nullable(),
+}).meta({ id: 'PatientDirectoryItem' });
+export type PatientDirectoryItem = z.infer<typeof PatientDirectoryItemSchema>;
+
+export const PatientDirectoryPageSchema = z
+  .object({
+    items: z.array(PatientDirectoryItemSchema),
+    /** Total com o termo e os filtros pedidos, da mesma consulta da página. Com `truncated`, só os que vieram. */
+    total: z.number().int().min(0),
+    page: z.number().int().min(1),
+    pageSize: z.number().int().min(1),
+    /** Sem `patients.list`: havia mais que o limite da busca. Refine o termo. */
+    truncated: z.boolean(),
+  })
+  .meta({ id: 'PatientDirectoryPage' });
+export type PatientDirectoryPage = z.infer<typeof PatientDirectoryPageSchema>;
+
 export const DUPLICATE_REASONS = [
   'cpf',
   'cns',
@@ -953,11 +1025,6 @@ export function motherMatch(
     child.guardianIds.length >= PATIENT_GUARDIANS_MAX;
   return blocked ? { outcome: 'not_eligible', motherId: null } : { outcome: 'linkable', motherId: mother.id };
 }
-
-export const PatientPendingIssueSchema = z
-  .object({ code: PatientPendingIssueCodeSchema, label: z.string() })
-  .meta({ id: 'PatientPendingIssue' });
-export type PatientPendingIssue = z.infer<typeof PatientPendingIssueSchema>;
 
 export const PatientInactivationSchema = z
   .object({

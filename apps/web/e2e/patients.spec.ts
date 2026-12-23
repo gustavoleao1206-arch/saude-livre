@@ -4,6 +4,8 @@ import { formatCpf } from "@sl/contracts";
 import { generatedCpf, patientId } from "../src/mocks/patients/store";
 import { useProfile } from "./support/env";
 
+const NEW_LIST = process.env.PATIENTS_LIST_REDESIGN_UNITS === "*";
+
 test.beforeEach(async ({ context }) => {
   await useProfile(context, "admin");
 });
@@ -51,8 +53,10 @@ test("busca e abre; revela, oculta, edita; nenhum termo ou CPF em URLs", async (
   const urls: string[] = [];
   page.on("request", (request) => urls.push(decodeURIComponent(request.url())));
   await page.goto("/pacientes");
-  // ADR-0036: o administrador abre na lista completa; a busca fica na aba "Buscar".
-  await page.getByRole("tab", { name: "Buscar", exact: true }).click();
+  // ADR-0036: o administrador abre na lista completa; a busca fica na aba "Buscar". Com a lista nova (ADR-0073) não há
+  // abas: esta busca é a "Busca avançada", no mesmo endereço.
+  if (NEW_LIST) await page.getByRole("link", { name: "Busca avançada" }).click();
+  else await page.getByRole("tab", { name: "Buscar", exact: true }).click();
   await page.getByLabel("Buscar pessoa").fill(generatedCpf(1));
   await page.getByRole("button", { name: "Buscar", exact: true }).click();
   await page.getByRole("link", { name: "Ana Família Exemplo" }).click();
@@ -116,6 +120,7 @@ test("provável duplicidade e cadastrar mesmo assim", async ({ page }) => {
 });
 
 test("lista completa (ADR-0036): o total, as páginas, a inicial e a URL só com números e a letra", async ({ page }) => {
+  test.skip(NEW_LIST, "Tela anterior. A lista nova tem o mesmo caminho em pacientes-lista.spec.ts.");
   const urls: string[] = [];
   page.on("request", (request) => urls.push(decodeURIComponent(request.url())));
   const first = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/v1/patients");

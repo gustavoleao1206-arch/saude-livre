@@ -4,6 +4,7 @@ import Link from "next/link";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { Breadcrumbs } from "@/components/ds/page-header";
+import { usePatientsHref } from "@/features/patients/directory/rollout";
 import { PersonPicker } from "@/features/sales/quick-sale-people";
 import { dateLabel, formatMoney, LoadState, useCommerce, useLoad } from "@/features/sales/shared";
 import { createPackageTermData } from "../term-data";
@@ -16,12 +17,13 @@ export const termHref = (saleId: string, itemId: string) => `/vendas/${saleId}/p
 /** "Ver pacotes e termos" da ficha: só o que a sessão pode ver, e só desta pessoa. */
 export function PatientContractsPage({ id }: { id: string }) {
   const { patients, can } = useCommerce();
+  const list = usePatientsHref();
   const person = useLoad(useCallback(() => patients.get(id), [patients, id]));
   if (!can("sales.read")) return <p>Você não tem acesso a esta área</p>;
   return (
     <div className="min-w-0 space-y-4">
       <header className="space-y-2">
-        <Breadcrumbs items={[{ label: "Pacientes", href: "/pacientes" }, { label: "Pacotes e termos" }]} />
+        <Breadcrumbs items={[{ label: "Pacientes", href: list }, { label: "Pacotes e termos" }]} />
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
             <h1 className="text-2xl font-semibold tracking-tight">Pacotes e termos</h1>

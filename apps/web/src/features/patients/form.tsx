@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ds/form-field";
 import { Textarea } from "@/components/ui/textarea";
 import { GuardianFields, PersonFields, TextField } from "./fields";
+import { usePatientsHref } from "./directory/rollout";
 import { CepLookupField, useCepLookup } from "@/features/addresses/cep-lookup";
 import { CpfLookupSection } from "./cpf-lookup";
 import type { ContactFieldsHandle } from "./contact-fields";
@@ -78,6 +79,7 @@ export function PatientForm({
   const Heading = embedded ? "h3" : "h2";
   const api = usePatients(),
     session = useSession(),
+    list = usePatientsHref(),
     router = useRouter();
   const schema = patient ? C.PatientUpdateRequestSchema : C.PatientCreateRequestSchema;
   // Mesmos campos visuais nos dois contratos; na edição a fachada recebe só os campos alterados.
@@ -410,7 +412,7 @@ export function PatientForm({
             </Button>
           ) : (
             <Button asChild variant="outline">
-              <Link href={after ?? (patient ? `/pacientes/${patient.id}` : "/pacientes")}>Cancelar</Link>
+              <Link href={after ?? (patient ? `/pacientes/${patient.id}` : list)}>Cancelar</Link>
             </Button>
           )}
         </div>

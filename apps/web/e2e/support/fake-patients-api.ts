@@ -26,6 +26,8 @@ const ROUTES = [
   route("GET", "patients/recent", 200, (api) => api.recent()),
   // ADR-0036: a lista completa (`patients.list`), com a query da URL.
   route("GET", "patients", 200, (api, _ids, _body, query) => api.list(query as never)),
+  // ADR-0073: a lista com a busca junto (o termo no corpo).
+  route("POST", "patients/directory", 200, (api, _ids, body) => api.directory(body)),
   route("POST", "patients/duplicate-check", 200, (api, _ids, body) => api.duplicateCheck(body)),
   // ADR-0012 (T-0025): a consulta de CPF simulada, com as regras do mock.
   route("POST", "patients/cpf-lookup", 200, (api, _ids, body) => api.cpfLookup(body)),

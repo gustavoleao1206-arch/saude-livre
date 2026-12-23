@@ -15,6 +15,7 @@ import { idempotencyKey } from "@/lib/api/idempotency";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { useSession } from "@/lib/session/session-provider";
 import { ContactFields, type ContactFieldsHandle } from "../contact-fields";
+import { usePatientsHref } from "../directory/rollout";
 import {
   ageLabel,
   DuplicateDialog,
@@ -414,7 +415,8 @@ export function RecordForm({
       if (!done) setStatus("idle");
     }
   }
-  const cancelHref = target?.href ?? (patient ? `/pacientes/${patient.id}` : "/pacientes");
+  const list = usePatientsHref();
+  const cancelHref = target?.href ?? (patient ? `/pacientes/${patient.id}` : list);
   const title = patient ? "Editar paciente" : "Novo cadastro";
   const personSummary: SummaryPerson = {
     key: "patient",
@@ -437,7 +439,7 @@ export function RecordForm({
   return (
     <div className="min-w-0 space-y-4">
       <header className="space-y-2">
-        <Breadcrumbs items={[{ label: "Pacientes", href: "/pacientes" }, { label: title }]} />
+        <Breadcrumbs items={[{ label: "Pacientes", href: list }, { label: title }]} />
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
             <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>

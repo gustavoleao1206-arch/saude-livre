@@ -47,6 +47,34 @@ describe("fachada de pacientes (API real)", () => {
     expect(request.headers.get("idempotency-key")).toBeNull();
   });
 
+  it("lista com a busca junto (ADR-0073): POST com o termo e os filtros só no corpo, nunca na URL", async () => {
+    const page: C.PatientDirectoryPage = {
+      items: [{ ...sample.item, pendingIssues: [], pendingIssuesChecked: true, guardianMatch: null }],
+      total: 1,
+      page: 1,
+      pageSize: 25,
+      truncated: false,
+    };
+    fetchMock.mockResolvedValueOnce(Response.json(page));
+    await expect(api().directory({ query: " maria souza ", initial: "M", pageSize: 25 })).resolves.toEqual(page);
+    const request = last();
+    const url = new URL(request.url);
+    expect([request.method, url.pathname, url.search]).toEqual(["POST", "/api/v1/patients/directory", ""]);
+    expect(await request.clone().json()).toEqual({
+      query: "maria souza",
+      initial: "M",
+      pageSize: 25,
+      page: 1,
+      status: "active",
+    });
+    expect(request.headers.get(C.UNIT_HEADER)).toBe(session.activeUnitId);
+    expect(request.headers.get(C.CSRF_HEADER)).toBe(C.CSRF_HEADER_VALUE);
+    await expect(api().directory({ query: "ab" })).rejects.toMatchObject({
+      problem: { code: "validation_failed", errors: [{ path: "query" }] },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("termo inválido vira validation_failed sem chamar a rede", async () => {
     await expect(api().search({ query: "ab" })).rejects.toMatchObject({
       problem: { code: "validation_failed", errors: [{ path: "query" }] },
