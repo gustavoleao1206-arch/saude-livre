@@ -45,8 +45,9 @@ no menu, no título e na navegação, no mesmo endereço. As áreas são abas de
    `guidance` (textos cifrados).
 2. **Hora efetiva**: até 15 minutos atrás, é ajuste normal. Antes disso, exige motivo e `applications.reverse` (a permissão de correção que já existe), até
    7 dias atrás, nunca antes da venda nem do nascimento e com o lote válido no dia. A hora da gravação fica à parte (`created_at`).
-   O frasco multidose vale pela hora da aplicação: o registro atrasado não abre um frasco que já estaria vencido naquela hora. O prazo do pacote continua
-   sendo conferido no dia do registro.
+   O frasco multidose vale pela hora da aplicação: o registro atrasado não abre um frasco que já estaria vencido naquela hora. O lote cujo resto está num
+   frasco aberto já vencido aparece à parte (`lateLots`), só para a dose aplicada antes do vencimento, e nunca é o sugerido. O prazo do pacote
+   continua sendo conferido no dia do registro.
 3. **Abrir, vender, reservar, imprimir ou agendar não registra nada.** Várias doses da mesma pessoa vão em sequência, cada uma com a sua conferência.
 
 ## 4. Corrigir não é estornar
@@ -60,8 +61,10 @@ no menu, no título e na navegação, no mesmo endereço. As áreas são abas de
     da aplicação, bloqueado ou recolhido é recusado, com o caminho.
   - **Receita e custo** continuam no mês da aplicação original: as duas linhas da troca ficam no dia da correção e se anulam. No mesmo lote, a dose
     sai pelo mesmo custo com que voltou, e o acerto entre CNPJs repete a taxa combinada. Em outro lote, vale o custo médio do dia da correção.
+    Se uma nota de entrada for estornada depois, o custo médio refeito segue a mesma regra: a dose corrigida sai pelo valor com que voltou.
   - **Frasco multidose:** a dose corrigida volta ao frasco de onde saiu, mesmo que ele já tenha vencido, e a dose que nunca saiu do frasco vai para o
-    descarte certo.
+    descarte certo. Mudar a hora de quem abriu o frasco muda a abertura e a validade dele; a dose que não cabe mais naquela validade sai do frasco.
+    Frasco que só existia pelo lote errado é encerrado como "não foi aberto", sem descarte.
   - **Nota fiscal:** só pede conferência quando mudou a vacina, o lote ou o dia. A regra é uma só, na tela fiscal e na tela de vendas.
   - Trocar de pessoa, vacina ou vacinador não é correção: é estorno e novo registro.
 - **Estornar** pergunta o que houve com a dose: não foi usada e voltou conservada (disponível); foi descartada (perda, com motivo); ou há dúvida, ou foi
@@ -75,7 +78,8 @@ no menu, no título e na navegação, no mesmo endereço. As áreas são abas de
   (`vaccination_schedule_approvals`): `stock.clinical.publish` e registro profissional, como a ficha clínica (ADR-0060). Sem aprovação, sem data de
   nascimento ou sem linha do calendário, a previsão fica "para revisão". O intervalo do pacote aparece como o que é: um dado do contrato.
 - A previsão não reserva horário nem estoque. "Agendar retorno" abre a agenda preenchida. Aplicar a dose encerra a previsão. A previsão que não é de
-  uma dose contratada só se encerra com a mesma vacina e a mesma dose, e o estorno a devolve "para revisão".
+  uma dose contratada só se encerra com a mesma vacina e a mesma dose, e o estorno a devolve "para revisão". Corrigir a dose do esquema refaz a conta:
+  a previsão que o registro errado encerrou volta "para revisão", e a da dose certa se encerra.
 - Mudar ou encerrar uma previsão exige a permissão na unidade dela (`forecast.other_unit`).
 - **Lembrete**: só o do horário, que já existe. Aplicar ou cancelar a venda passa a cancelar o lembrete que ainda estiver na fila.
 

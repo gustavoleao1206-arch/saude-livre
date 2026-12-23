@@ -47,7 +47,7 @@ Em "Todas as unidades" só se consulta. Para registrar, a tela pede a troca para
 ## Antes de publicar
 
 1. **Juntar depois do Envio ao DATASUS (T-0103).** As duas entregas mexem na mesma pasta.
-2. **Backup.** Há migração (`20261224100000_m08_central_de_vacinacao`): quatro colunas vazias, quatro tabelas novas e quatro regras do banco atualizadas. Nenhuma linha
+2. **Backup.** Há migração (`20261224100000_m08_central_de_vacinacao`): quatro colunas vazias, quatro tabelas novas e cinco funções do banco atualizadas e duas restrições ampliadas. Nenhuma linha
    existente muda.
 3. Publicar com a variável vazia. A tela Aplicações continua como hoje.
 
@@ -95,6 +95,8 @@ e **se recusa a rodar se a Central já gravou algo**, porque reação, retorno e
 - **Hora anterior:** até 15 minutos atrás é ajuste normal. Mais que isso, até 7 dias, pede motivo e a permissão de corrigir (Gerente ou administrador).
 - **Lote que venceu depois da aplicação:** registrar atrasado nesse lote, ou corrigir para ele, é recusado. O caso vai para a contagem do estoque, com
   o responsável técnico. Corrigir outro dado sem trocar o lote continua possível.
+- **Frasco aberto que já venceu:** se o resto do lote estava nele, o lote aparece só para registrar a dose aplicada antes do vencimento, com a hora dela. Depois
+  dessa hora, é recusado.
 - **Pacote fora do prazo:** o prazo é conferido no dia do registro. A dose aplicada no prazo e registrada depois dele é recusada.
 - **Limite de buscas:** procurar pessoas em outras unidades gasta o mesmo limite por hora da lista de pacientes. No limite, a tela avisa, e a fila da
   unidade continua funcionando.

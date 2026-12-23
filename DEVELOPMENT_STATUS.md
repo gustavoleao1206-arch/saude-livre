@@ -13,7 +13,7 @@ _Atualizado em 23/12/2026 pelo Claude._
 - **Retornos e reações:** previsão definida ou validada por profissional, sem reservar horário nem estoque; reação com relato, acompanhamento e encerramento. O cálculo pelo
   calendário fica "para revisão" até o responsável técnico aprovar as regras.
 - **Lembrete:** aplicar a dose ou cancelar a venda cancela o lembrete que ainda está na fila (vale também na tela anterior).
-- **Migração** `20261224100000_m08_central_de_vacinacao`: quatro colunas vazias, quatro tabelas novas e quatro regras do banco atualizadas. Nenhuma linha existente muda. A publicação
+- **Migração** `20261224100000_m08_central_de_vacinacao`: quatro colunas vazias, quatro tabelas novas e cinco funções do banco atualizadas e duas restrições ampliadas. Nenhuma linha existente muda. A publicação
   exige o backup do proprietário.
 - **Desligada por padrão.** `VACCINATION_CENTER_UNITS` liga por unidade. Como ligar, conferir e voltar: `docs/central-vacinacao/README.md`.
 - **Fora da `develop`.** Juntar depois do Envio ao DATASUS (T-0103). Parecer e dez cenários em `.ai/reports/T-0105-review.md` e `docs/central-vacinacao/CENARIOS.md`.

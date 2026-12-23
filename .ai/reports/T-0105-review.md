@@ -48,13 +48,13 @@ Tudo em 23/12/2026, na worktree, com dados fictícios e bancos `_test` próprios
 | Verificação | Resultado |
 |---|---|
 | Contratos | 55 arquivos, 714 testes, sem falha. OpenAPI regenerado sem diferença |
-| API com o PostgreSQL de teste | 218 arquivos, 2.603 testes, sem falha |
-| Site (componentes) | 269 arquivos, 4.604 testes, sem falha |
+| API com o PostgreSQL de teste | 218 arquivos, 2.608 testes, sem falha. Outros 8 arquivos medem velocidade e só rodam quando pedidos |
+| Site (componentes) | 269 arquivos, 4.609 testes, sem falha |
 | Formatação, lint e tipos | sem erro. Os 2 avisos do lint são de outra tela e já existiam |
 | Montagem de produção do site | sem erro |
-| Navegador, Central **ligada**, Chrome e Firefox, API fictícia, montagem de produção | 28 passaram |
+| Navegador, Central **ligada**, Chrome e Firefox, API fictícia, montagem de produção | 30 passaram (15 em cada um) |
 | Navegador, API e banco reais, **ligada**: do pacote pago à reação | 20 passaram |
-| Navegador, Central **desligada**, bateria inteira do site | 528 passaram, 137 não se aplicam, nenhum falhou |
+| Navegador, Central **desligada**, bateria inteira do site | 528 passaram, 138 não se aplicam, nenhum falhou |
 | Totais antes e depois da migração, por unidade e situação | idênticos |
 | Ida e volta da migração | esquema idêntico; recusa voltar com registro da Central gravado |
 | Velocidade, com 20 mil pacientes e 5 mil doses em aberto | no pior de cada 10 pedidos, de 0,03 a 0,22 s (meta: 0,5 s) |
@@ -70,11 +70,15 @@ Tudo em 23/12/2026, na worktree, com dados fictícios e bancos `_test` próprios
 - *Mudança de filtro logo depois de fechar (defeito da correção acima).* Seis repetições com a máquina cheia falharam: o navegador leva alguns milésimos de segundo para
   desfazer o passo da guarda, e o que se mudasse nesse instante se perdia. A troca de endereço agora espera. Há teste, que falha sem a correção; depois dela, 16
   repetições sob carga sem falha.
+- *O teste novo do "voltar" depois de gravar.* Falhou na primeira vez, nos dois navegadores, por erro do teste: procurava um registro antigo com o Histórico em
+  "Últimos 7 dias". Corrigido, passou em 10 repetições e nas baterias completas.
+- *Testes de isolamento e de transferência, numa rodada descartada.* Três processos rodavam os mesmos arquivos ao mesmo tempo e esgotaram as portas de rede da
+  máquina (`EADDRNOTAVAIL`). Reproduzido de propósito; um processo por vez passa, e a suíte completa também.
 - *`fiscal-distribution.spec.ts`, 375 px escuro.* Falhou uma vez numa bateria anterior, com a máquina cheia. Passou na bateria final. Não é desta entrega.
 
 ## 5. Revisões independentes
 
-Dois agentes só de leitura, um para o servidor e outro para as telas, releram o diff sem as conclusões de quem construiu. Cada achado foi conferido no código antes
+Primeiro, dois agentes só de leitura, um para o servidor e outro para as telas, releram o diff sem as conclusões de quem construiu. Cada achado foi conferido no código antes
 de corrigir.
 
 **Servidor e contratos**
@@ -111,6 +115,20 @@ de corrigir.
 | 13. A visão geral mostrava zero no lugar do número que a pessoa não pode ver | A linha some |
 | 14. O menu da linha recarregava a página inteira | Anda pelo sistema |
 | 15. A próxima dose do retorno podia ser a de outra compra da mesma vacina | Só a da mesma compra (`sameItem`) |
+
+**Última releitura do diff inteiro** (outro agente só de leitura, depois das correções acima)
+
+| Achado | Destino e prova |
+|---|---|
+| 1. Corrigir a dose do esquema deixava encerrada a previsão errada e aberta a certa | Corrigido: a errada volta "para revisão" e a certa se encerra. `effects.e2e` |
+| 2. Corrigir a hora de quem abriu o frasco não mudava a validade dele | Corrigido: muda a abertura e a validade. `effects.e2e` |
+| 3. O lote registrado por engano deixava um frasco aberto que ninguém abriu | Corrigido: fecha como "não foi aberto", sem perda. `effects.e2e` |
+| 4. A última dose boa de um frasco que venceu não podia ser registrada depois | Corrigido no servidor e na tela: o lote aparece só para a dose aplicada antes do vencimento. `effects.e2e`, `center.test` |
+| 5. O "voltar" do navegador, depois de gravar, mostrava a fila antiga ou o registro substituído | Corrigido. `center.test` e `central-vacinacao.spec` |
+| 6. Estornar uma nota de entrada depois da correção mudava o custo médio | Corrigido. `effects.e2e`, que falha com a função antiga |
+| 7. Se outra pessoa mudasse o retorno, o que estava preenchido se perdia | Fica no formulário. `center.test` |
+| 8. A auditoria do estorno com descarte não dizia qual previsão reabriu | Corrigido. `effects.e2e` |
+| Pista: ao revalidar a página, o painel aberto podia recarregar e perder a conferência | Corrigido. `center.test` |
 
 ## 6. Segurança e LGPD
 
