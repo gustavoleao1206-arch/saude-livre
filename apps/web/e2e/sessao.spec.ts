@@ -49,9 +49,24 @@ test("troca de unidade vale no servidor e sair encerra a sessão", async ({ page
   await useProfile(context, "admin");
   await page.goto("/dashboard");
   await page.getByRole("combobox", { name: "Unidade ativa: Ponta Verde" }).click();
+  // Depois do aviso, a troca ainda relê a página no servidor (`router.refresh()`). No Firefox, recarregar com essa leitura
+  // no ar a derruba, e o Next abre o mesmo endereço por cima da recarga: a página volta certa, mas o `page.reload()` falha
+  // com NS_BINDING_ABORTED. As pré-cargas dos links também são RSC e não contam.
+  const isRefresh = (request: { url(): string; headers(): Record<string, string> }) => {
+    const headers = request.headers();
+    return (
+      new URL(request.url()).pathname === "/dashboard" && headers["rsc"] === "1" && !headers["next-router-prefetch"]
+    );
+  };
+  // O Chromium dá como interrompida até a leitura entregue inteira, e aí `response.finished()` nunca termina.
+  const refreshEnded = Promise.race([
+    page.waitForEvent("requestfinished", isRefresh),
+    page.waitForEvent("requestfailed", isRefresh),
+  ]);
   await page.getByRole("option", { name: /^Boa Viagem Recife/ }).click();
   await expect(page.getByRole("combobox", { name: "Unidade ativa: Boa Viagem" })).toBeVisible();
   await expect(page.getByText("Unidade alterada para Boa Viagem")).toBeVisible();
+  await refreshEnded;
   await page.reload();
   await expect(page.getByRole("combobox", { name: "Unidade ativa: Boa Viagem" })).toBeVisible();
 
