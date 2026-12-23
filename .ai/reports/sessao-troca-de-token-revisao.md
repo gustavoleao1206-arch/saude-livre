@@ -51,18 +51,32 @@ solta. Não depende da carga da máquina.
 | Só o web corrigido | Falha: a leitura refeita também recebe 401, porque o cookie novo foi apagado |
 | As duas partes | 10 de 10, em quatro rodadas |
 
-| Outros testes, com a correção | Resultado |
+| Bateria completa, com a correção e a `develop` | Resultado |
 |---|---|
-| API: `test/auth`, `test/isolation`, `test/http` | 122 de 122 |
-| Web: todos os testes de unidade | 4.560 de 4.560 |
-| E2E com a API fictícia: `sessao.spec.ts` e `auth.spec.ts`, Chromium e Firefox | 65 de 66 (ver abaixo) |
+| Formatação, lint, tipos, contrato OpenAPI, segredos e vulnerabilidades | Passaram |
+| Contratos | 705 de 705 |
+| Web, testes de unidade | 4.561 de 4.561 |
+| API, todos os testes | 2.549 passaram e 43 foram pulados (medições de desempenho); um deles só na repetição |
+| E2E com a API fictícia, Chromium e Firefox | 448 passaram, 51 deles só na repetição, e 164 foram pulados (telas ligadas por variável) |
+| Pacotes e Vendas, com as variáveis ligadas | 53 de 53 |
+| Fluxo com a API real: sessão, administração, multiunidade e notificações | 26 de 26 |
+
+A bateria rodou em 22/12/2026 sobre a `a6cde45c`, com várias sessões na mesma máquina. Antes do E2E entrou a `157237d0` (correção do termo),
+que só muda telas e testes de Pacotes: a API não foi repetida inteira depois dela.
+
+O que falhou na primeira rodada e passou na repetição:
+
+- **API, 1 teste:** "o SAIR guardado durante o começo da eliminação…" (`tenant-purge.e2e.test.ts`) passou dos 20 s. Com a
+  máquina mais livre, o arquivo inteiro passou, junto com `test/auth` e `test/http` (126 de 126).
+- **E2E, 51 testes:** páginas lentas para abrir no modo de desenvolvimento, com a carga da máquina acima de 50. Repetidos com o build de produção,
+  como na CI, e três por vez, passaram os 51 em 2 minutos.
+- **Entre os 51, uma falha antiga do Firefox:** "troca de unidade vale no servidor e sair encerra a sessão" às vezes para em `page.reload:
+  NS_BINDING_ABORTED`. Medida com o mesmo teste, com e sem a correção: 8 em 52 repetições com ela e 10 em 52 sem ela.
+
+Um teste novo desta entrega era rígido demais: exigia o endereço `/login` sem o `?expirada=1`, que só sai quando a página termina de carregar.
+Agora confere o caminho, e o aviso de sessão expirada continua conferido.
 
 Sem a correção, falham 5 dos testes novos de `browser.test.ts` e 3 asserções novas da API (a recusa sem `Set-Cookie`).
-
-A falha restante é antiga: no Firefox, "troca de unidade vale no servidor e sair encerra a sessão" às vezes para em `page.reload:
-NS_BINDING_ABORTED`. Aparece na mesma proporção sem a correção (10 em 52 repetições, contra 8 em 52 com ela).
-
-Não rodaram: a bateria E2E inteira com a API fictícia e o resto dos testes da API.
 
 ## 5. Revisão de segurança
 

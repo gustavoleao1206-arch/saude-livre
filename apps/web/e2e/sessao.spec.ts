@@ -104,7 +104,8 @@ test.describe("pedido que saiu antes da troca de unidade e foi recusado com o to
       // A próxima leitura da tela aberta: o sino lê de novo quando a aba volta a ficar visível.
       await expect(async () => {
         await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-        await expect(page).toHaveURL(/\/login$/, { timeout: 1_000 });
+        // Pelo caminho: o `?expirada=1` só sai do endereço depois que a página de login carrega por inteiro.
+        await expect(page).toHaveURL((url) => url.pathname === "/login", { timeout: 1_000 });
       }).toPass({ timeout: 15_000 });
       await expect(page.getByRole("heading", { name: "Entre na sua conta" })).toBeVisible();
       await expect(page.getByText(problemCodeInfo("auth.session_expired").message)).toHaveCount(
