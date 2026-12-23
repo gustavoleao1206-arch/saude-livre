@@ -68,6 +68,8 @@ Variáveis (runtime, **sem interpolação**, nenhuma de build):
 | `MAIL_PROVIDER`                                                                    | `disabled` (padrão: sem e-mail, o "Esqueci a senha" manda procurar o administrador) ou `smtp` (a redefinição de senha por e-mail, ADR-0035). `simulated` é recusado em produção. Ver "E-mail (redefinição de senha)"                                                                           |
 | `MAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD` | Só com `MAIL_PROVIDER=smtp`. **`SMTP_PASSWORD` é segredo e só o proprietário define** (Coolify, nunca no repositório)                                                                                                                                                                          |
 | `DOCUMENT_OCR` | `disabled` (padrão: o sistema lê o texto dos PDFs; foto e página escaneada ficam para o preenchimento à mão) ou `tesseract` (ADR-0064): reconhece o texto no próprio servidor, sem serviço pago nem chave. Exige montar a imagem com o argumento `INSTALL_OCR=true`; sem o programa, a tela avisa que a leitura da foto está indisponível. Ligar só com o OK do proprietário |
+| `DOCUMENT_READER` | `disabled` (padrão: só a leitura grátis — o texto do PDF, o código de barras da foto e, com o `DOCUMENT_OCR` ligado, o reconhecimento) ou `anthropic` (a leitura por IA, ADR-0037): preenche o que o código e o texto não dizem. `simulated` é recusado em produção. Ver "Leitura de documentos" |
+| `ANTHROPIC_API_KEY` | Só com `DOCUMENT_READER=anthropic` (a API recusa subir sem a chave). **Segredo: só o proprietário define, direto no Coolify** |
 | `CPF_LOOKUP_PROVIDER`                                                              | `disabled` (padrão: a consulta de CPF do cadastro responde indisponível e tudo é digitado) ou `assertiva` (ADR-0046). `simulated` é recusado em produção. Ver "Consulta de CPF (Assertiva)"                                                                                                    |
 | `ASSERTIVA_CLIENT_ID`, `ASSERTIVA_CLIENT_SECRET`                                   | Só com `CPF_LOOKUP_PROVIDER=assertiva` (a API recusa subir sem as duas). **Segredos: só o proprietário define, direto no Coolify**                                                                                                                                                             |
 | `IBPT_PROVIDER`                                                                    | Não precisa definir. `ibpt` é o padrão em produção, e nada é consultado até o administrador colar o token do IBPT e ligar, CNPJ por CNPJ, na configuração fiscal (ADR-0049 etapa 2). `disabled` desliga toda consulta; a tabela guardada, o CSV e o preenchimento manual continuam             |
@@ -124,6 +126,29 @@ na Assertiva indisponível`, só com o motivo fixo (por exemplo `token recusado`
   Assertiva não informa a data dos endereços nem dos e-mails, e só os telefones com relação "Direto" são usados).
   Se o log mostrar `token recusado (401)`, confira as duas chaves; `consulta recusada (403)`, confira com a Assertiva
   a liberação da finalidade 1 no produto Localize.
+
+## Leitura de documentos (contas a pagar e recebimento de estoque)
+
+ADR-0037 e ADR-0064. A tela "Ler documento" tem **três camadas**, e só a última custa dinheiro. Só ela manda o arquivo
+para fora da VPS.
+
+| Camada | Variável | O que faz |
+|---|---|---|
+| Grátis, sempre ligada | nenhuma | o texto do PDF, o XML da NF-e e o **código de barras** do boleto e da conta de consumo, lido na própria tela, em qualquer navegador. Daí saem o código de pagamento, o valor e o vencimento; da chave da DANFE sai o CNPJ do emitente, que casa com o fornecedor cadastrado |
+| Reconhecimento no servidor | `DOCUMENT_OCR=tesseract` | lê o texto da **foto** e da **página escaneada**, sem serviço pago e sem chave. Exige montar a imagem com `INSTALL_OCR=true` |
+| Leitura por IA | `DOCUMENT_READER=anthropic` + `ANTHROPIC_API_KEY` | preenche o que as duas primeiras não alcançam (descrição, e os itens, lotes e validades da DANFE no recebimento) |
+
+Sem a terceira, a tela avisa "A leitura por inteligência artificial não está ligada" e o que faltou é digitado. Para
+ligá-la, o **proprietário** cria a conta paga na Anthropic e define as duas variáveis no Coolify, juntas — a API recusa
+subir com `anthropic` sem a chave.
+
+- Depois de ligar, confira em **Administração → Configurações → Segurança → "Leituras por IA por mês na rede"**: em
+  `0`, o aviso continua o mesmo mesmo com a chave no lugar (o padrão é 300). A mesma tela mostra o uso e o custo do mês.
+- Custo: cerca de US$ 0,05 por leitura por IA (Opus 5.5). O limite mensal da rede é o teto; as duas primeiras camadas
+  não entram nele e não custam nada.
+- O arquivo enviado fica só em memória, na requisição: nunca vai para log, auditoria ou disco. A auditoria
+  (`document.read`) grava tipo, tamanho, origem, avisos, campos preenchidos e, na leitura por IA, o modelo, os tokens e
+  o custo — nunca o conteúdo do documento.
 
 ## Banco
 
