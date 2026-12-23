@@ -11,7 +11,8 @@ import { pdvUnits } from "@/features/sales/pdv/units";
 import { BoletoUnitsProvider } from "@/features/finance/boletos/rollout";
 import { boletoLinkingUnits } from "@/features/finance/boletos/units";
 import { financeRedesignUnits } from "@/features/finance/workspace/units";
-import { vaccinationCenterUnits } from "@/features/applications/center/units";
+import { vaccinationCenterUnits, vaccinationRoomUnits } from "@/features/applications/center/units";
+import { RoomUnitsProvider } from "@/features/applications/room/rollout";
 import { OfficialRecordsProvider } from "@/features/official-records/rollout";
 import { officialRecordUnits } from "@/features/official-records/units";
 import { getSessionContext } from "@/lib/session/server";
@@ -41,7 +42,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <PatientRedesignProvider units={patientRedesignUnits(session)}>
             <OfficialRecordsProvider units={officialRecordUnits(session)}>
               <CompaniesUnitsProvider units={companiesRedesignUnits(session)}>
-                <BoletoUnitsProvider units={boletoLinkingUnits(session)}>{children}</BoletoUnitsProvider>
+                <BoletoUnitsProvider units={boletoLinkingUnits(session)}>
+                  <RoomUnitsProvider units={vaccinationRoomUnits(session)}>{children}</RoomUnitsProvider>
+                </BoletoUnitsProvider>
               </CompaniesUnitsProvider>
             </OfficialRecordsProvider>
           </PatientRedesignProvider>

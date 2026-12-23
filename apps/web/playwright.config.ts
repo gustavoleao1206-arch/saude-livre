@@ -88,6 +88,7 @@ if (process.env.PATIENTS_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/cadastro-te
 if (process.env.OFFICIAL_RECORDS_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/envio-datasus\.spec\.ts$/);
 if (process.env.COMPANIES_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/empresas\.spec\.ts$/);
 if (process.env.VACCINATION_CENTER_UNITS === "*") FIREFOX_SPECS.push(/central-vacinacao\.spec\.ts$/);
+if (process.env.VACCINATION_ROOM_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/sala-vacinacao\.spec\.ts$/);
 
 export default defineConfig({
   testDir: "./e2e",

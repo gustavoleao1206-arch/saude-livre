@@ -453,6 +453,21 @@ jobs:
           VACCINATION_CENTER_UNITS: '*'
         run: bash scripts/e2e-fullstack.sh --project=fullstack-center --workers=1 --retries=0 --reporter=list
 
+      # A sala por atendimento (ADR-0074) entra desligada: os passos acima continuam conferindo a Central anterior.
+      - name: Sala de vacinação no Chrome e no Firefox
+        if: matrix.grupo == 'vacinas'
+        env:
+          VACCINATION_CENTER_UNITS: '*'
+          VACCINATION_ROOM_REDESIGN_UNITS: '*'
+        run: pnpm --filter @sl/web test:e2e sala-vacinacao.spec.ts --project=chromium --project=firefox --workers=1 --retries=0 --reporter=list
+
+      - name: Da chegada à última dose, com API e PostgreSQL de teste
+        if: matrix.grupo == 'vacinas'
+        env:
+          VACCINATION_CENTER_UNITS: '*'
+          VACCINATION_ROOM_REDESIGN_UNITS: '*'
+        run: bash scripts/e2e-fullstack.sh --project=fullstack-room --workers=1 --retries=0 --reporter=list
+
   segredos:
     name: Varredura de segredos (gitleaks)
     runs-on: ubuntu-24.04

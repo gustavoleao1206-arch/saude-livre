@@ -1066,7 +1066,7 @@ async function cursorAlheio(
     contexto,
     (id) => {
       const cursor = cursorDe(m, vic, lista, id);
-      return /\/(search|query)$/.test(rota)
+      return /\/(search|query|revenue)$/.test(rota)
         ? atk.admin.post(rota, {
             cursor,
             ...(rota.startsWith('/vaccination-center') ? { unitId: null } : {}),
