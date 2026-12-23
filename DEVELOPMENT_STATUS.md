@@ -2,9 +2,9 @@
 
 _Atualizado em 23/12/2026 pelo Claude._
 
-## Construída em 23/12/2026: lista de Pacientes nova (ADR-0073, contratos 0.96.0, T-0110)
+## Na `develop` em 23/12/2026: lista de Pacientes nova (ADR-0073, contratos 0.96.0, T-0110)
 
-Na branch `feature/claude-layout-pacientes`. Falta o OK do proprietário para juntar, publicar e ligar. **Sem migração.**
+Juntada com o OK do proprietário ("Pode juntar"), desligada. Falta o OK dele para publicar e para ligar. **Sem migração.**
 
 - **A lista começa logo:** 7 pacientes inteiros em 1073 × 818 com o menu aberto (antes, 2). Busca, unidade, situação e inicial ficam na mesma tela, sem abas.
 - **Uma busca só,** por nome, CPF, telefone ou responsável, em todos os cadastros que a pessoa pode ver. Quem veio pela mãe diz isso na linha.

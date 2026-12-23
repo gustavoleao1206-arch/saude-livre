@@ -1,6 +1,6 @@
 # ADR-0073 — Lista de Pacientes com a busca junto
 
-- **Situação:** aceita e construída na branch `feature/claude-layout-pacientes`. Pedido do proprietário de 23/12/2026 (arquivo
+- **Situação:** na `develop` desde 23/12/2026, com o OK do proprietário; falta publicar. Pedido do proprietário de 23/12/2026 (arquivo
   `Prompt_Claude_Layout_Pacientes_CCA_Saude.txt`). Contratos 0.96.0, sem migração. **Desligada** até o OK dele, por unidade.
 - **Apoia-se em:** ADR-0036 (lista completa, `patients.list`, paginação e limite de buscas), a decisão 7 do M02 (sem a lista completa, a pessoa começa pelos últimos
   abertos), ADR-0062 e ADR-0065 (o padrão de ligar por unidade).
