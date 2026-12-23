@@ -292,6 +292,36 @@ describe('Central de Vacinação: fila, busca, contagens e perfis', () => {
       expectProblem(await porCpf(rota, corpo), 429, 'patient.usage_limit_reached');
   });
 
+  it('a busca por nome acha só quem tem o nome, e a dose do cadastro repetido responde pelo nome do principal', async () => {
+    const principal = await c.pessoa({ fullName: 'Quitéria Principal Fictícia' });
+    const repetido = await c.pessoa({ fullName: 'Kiteria Repetida Fictícia' });
+    const outra = await c.pessoa({ fullName: 'Outra Pessoa Fictícia' });
+    const { direitos } = await c.venderPacote({ pessoaId: repetido, doses: 1, intervalo: null });
+    const aplicada = await c.aplicar(c.gerente, direitos[0]!);
+    expectStatus(
+      await c.admin.post(`/patients/${repetido}/inactivate`, {
+        reason: 'duplicate',
+        duplicateOfId: principal,
+        version: 1,
+      }),
+      200,
+    );
+    const pessoas = async (search: string) => {
+      const res = await c.gerente.post('/vaccination-center/people/query', { unitId: c.unidade, search });
+      expectStatus(res, 200);
+      return VaccinationPeopleSchema.parse(res.body).items.map((p) => p.personId);
+    };
+    expect(await pessoas('quiteria')).toEqual([principal]);
+    expect(await pessoas('OUTRA pessoa ficticia')).toEqual([outra]);
+    // O repetido não aparece como pessoa, mas a dose aplicada nele é achada pelos dois nomes.
+    expect(await pessoas('kiteria')).toEqual([]);
+    const historico = async (search: string) =>
+      (await c.historico(c.gerente, { unitId: c.unidade, search })).items.map((a) => a.applicationId);
+    expect(await historico('quiteria principal')).toEqual([aplicada.id]);
+    expect(await historico('kiteria')).toEqual([aplicada.id]);
+    expect(await historico('outra pessoa')).toEqual([]);
+  });
+
   it('cenário 10: cada perfil vê o seu, e a contagem, a busca e a lista respeitam a mesma unidade', async () => {
     const pessoa = await c.pessoa({ fullName: 'Perfil Fictício' });
     const { direitos } = await c.venderPacote({ pessoaId: pessoa, doses: 1, intervalo: null });

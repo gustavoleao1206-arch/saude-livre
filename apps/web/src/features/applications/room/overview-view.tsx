@@ -341,11 +341,11 @@ function Management() {
 }
 const NONE: readonly { id: string; name: string }[] = [];
 const WHEN: Partial<Record<Metric, string>> = {
-  waiting: "Agora",
-  appliedToday: "Hoje",
-  paidNotApplied: "Todas as datas",
-  overdue: "Vencidos até ontem",
-  open: "Todas as datas",
+  waiting: "Atendimentos, agora",
+  appliedToday: "Doses, hoje",
+  paidNotApplied: "Doses, todas as datas",
+  overdue: "Doses vencidas até ontem",
+  open: "Doses, todas as datas",
 };
 const TONES: Partial<Record<Metric, string>> = {
   waiting: "var(--warning)",

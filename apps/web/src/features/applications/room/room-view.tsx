@@ -427,7 +427,7 @@ function DayRoom() {
             )}
             <ListState
               list={kept ? { ...list, error: undefined } : list}
-              noun={["atendimento", "atendimentos"]}
+              noun={stage === "purchase" ? ["pessoa", "pessoas"] : ["atendimento", "atendimentos"]}
               total={fresh?.total}
               empty={
                 narrowed

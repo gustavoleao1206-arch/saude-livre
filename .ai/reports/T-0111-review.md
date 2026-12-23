@@ -16,6 +16,7 @@
 - Ao trocar a unidade consultada, a contagem das listas da Central não fica mais na tela sob o nome da outra unidade.
 - O "voltar" do navegador, depois de sair de um painel sem gravar, não reabre o painel.
 - O Histórico lê só o período pedido, em vez de percorrer tudo. O resultado é o mesmo.
+- A busca por nome nas listas da Central não compara mais todos os cadastros entre si. O resultado é o mesmo.
 - `POST /applications` aceita `appointmentId`. Sem ele, que é como as telas de antes enviam, nada muda.
 
 Estoque, preços, caixa, agenda, permissões de cada papel, a fila do DATASUS e a tela Aplicações não mudam.
@@ -33,7 +34,43 @@ simulados.
 
 ## 4. Verificações executadas
 
-@@VERIFICACOES@@
+Tudo com dados fictícios, na versão final do código, salvo quando a linha diz outra coisa.
+
+| O quê | Resultado |
+|---|---|
+| API com PostgreSQL: Central, aplicações e agenda | @@API1@@ |
+| API com PostgreSQL: pacotes, vendas e caixa, estoque, painel, relatórios, CRM e avisos | 580 de 580 |
+| API com PostgreSQL: isolamento entre redes, permissões e eliminação da rede | 1.092 de 1.092 |
+| Contratos | 799 de 799 |
+| Telas (componentes), site inteiro | 4.876 de 4.876 |
+| Os 12 cenários e o DATASUS, montagem de produção, Chrome e Firefox | @@PROD@@ |
+| O mesmo roteiro com a API e o banco de verdade | @@REAL@@ |
+| Aplicações, agenda, vendas, pacotes, estoque e DATASUS no navegador, com a sala **desligada** | 213 passaram, 33 pulados pelo próprio teste, 3 falhas explicadas abaixo |
+| Os mesmos, com a sala **ligada** | 198 passaram, 33 pulados pelo próprio teste, nenhuma falha |
+| Acessibilidade (axe), nas telas e nos painéis novos | sem violação |
+| Tipos, estilo e formatação | sem erro |
+| Memória da montagem do site | passa com 1.800 MB (o limite é 2.048) |
+| Migração: retrato de antes e de depois, e a volta numa cópia restaurada | 112 vínculos idênticos |
+| Segredos no repositório (gitleaks) | nenhum |
+
+**Velocidade.** Banco de teste com 20 mil pessoas, 5 mil doses em aberto e 300 atendimentos no dia; a meta é 500 ms em 95% das respostas.
+
+| Consulta | 95% das respostas em até |
+|---|---|
+| Sala: cada uma das listas | 81 ms |
+| Sala: busca por nome, mesmo quando acha todo mundo | 52 ms |
+| Abrir um atendimento | 46 ms |
+| Visão geral de um mês | 181 ms |
+| Central anterior: indicadores, fila, busca e aprazamentos | 248 ms |
+
+**Falhas que apareceram no caminho**
+
+- **A busca por nome na sala dava erro com muitos pacientes.** Achada pela medição, e não pelos testes, que usam poucas pessoas. O banco comparava todos os cadastros entre si: 9
+  segundos por consulta, e a operação era cortada aos 15. Corrigida em `person-search.ts`, que as outras listas da Central também usam. O resultado da busca é o mesmo, e
+  `queue.e2e` ganhou o caso do cadastro repetido.
+- `isolation.e2e` passou do tempo com quatro baterias ao mesmo tempo na máquina. Sozinho, 10 de 10.
+- `envio-datasus.spec.ts` falhou uma vez porque faltava ligar o catálogo no meu ambiente, como a CI faz. Com ele, passa.
+- `stock.spec.ts:335` (menu "Ações" do lote) falha de vez em quando: 1 em 24 com esta entrega e 1 em 24 com a `develop`. **É anterior a esta entrega** e não foi mexido.
 
 ## 5. Revisões independentes
 
@@ -48,7 +85,7 @@ Dois agentes só de leitura, um para o servidor e outro para as telas, leram o d
 | 3. Quem já estava na sala e comprava mais uma dose não a via em lugar nenhum | Corrigido: aparece em "Compras fora da fila" e no painel da pessoa. `room.e2e`, `room.test` |
 | 4. O atendimento esquecido, encerrado pela rotina da noite, aumentava o tempo médio em sala | Corrigido: só conta o encerrado no mesmo dia. `room.e2e` |
 | 5. O total de faturamento somava só as unidades permitidas e parecia o de todas | Corrigido: sem acesso a uma delas, só os números por unidade. `room.test` |
-| 6. O Histórico com período percorria todas as aplicações | Corrigido: lê só o período |
+| 6. O Histórico com período percorria todas as aplicações | Corrigido: lê só o período. Sem teste próprio; os do Histórico passam com o mesmo resultado |
 | 7. A lista dos atendimentos do período não tinha limite de datas | Corrigido: até um ano. `room.e2e` |
 
 **Telas** (provas em `room.test.tsx`)

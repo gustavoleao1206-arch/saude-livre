@@ -5,7 +5,7 @@ import {
   type VaccinationRoomRequest,
 } from '@sl/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { TenantTransactionClient } from '../../src/core/tenancy/tenant-transaction.js';
+import { runInTenantTransaction, type TenantTransactionClient } from '../../src/core/tenancy/tenant-transaction.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { createOwnerClient } from '../support/db.js';
 import { relogioDaAgenda, venderDoses } from '../appointments/support.js';
@@ -64,7 +64,8 @@ describe.skipIf(!enabled)('desempenho da Central de Vacinação (5 mil doses em 
       intent: 'scheduled',
     });
     const agendamento = await c.agendar(pessoa, direitos, c.ag.horario(1, '10:00'));
-    await c.db(async (tx) => {
+    // São 20 mil pessoas de uma vez: o limite de 15 s é das operações do sistema, não da semente.
+    const semear = async (tx: TenantTransactionClient) => {
       const direito = await tx.doseEntitlement.findUniqueOrThrow({ where: { id: direitos[0]! } });
       const item = await tx.appointmentItem.findFirstOrThrow({ where: { appointmentId: agendamento.id } });
       await tx.$executeRaw`
@@ -117,7 +118,8 @@ describe.skipIf(!enabled)('desempenho da Central de Vacinação (5 mil doses em 
         appointment_id: 's.agenda',
         entitlement_id: 's.direito',
       });
-    });
+    };
+    await runInTenantTransaction(owner, { tenantId: c.net.tenantId }, semear, { timeout: 180_000 });
     await owner.$executeRaw`ANALYZE`;
   }, 300_000);
   afterAll(async () => {
@@ -171,7 +173,7 @@ describe.skipIf(!enabled)('desempenho da Central de Vacinação (5 mil doses em 
     await medir('sala, segunda página', () => sala({ cursor: fila.nextCursor! }));
     await medir('sala, em atendimento', () => sala({ stage: 'in_service' }));
     await medir('sala, a chegar', () => sala({ stage: 'expected' }));
-    await medir('sala, compras sem chegada', () => sala({ stage: 'purchase' }));
+    await medir('sala, compras fora da fila', () => sala({ stage: 'purchase' }));
     await medir('sala, busca por um nome', () => sala({ search: 'ficticia 00003' }));
     await medir('sala, busca que acha todo mundo', () => sala({ search: 'fulana' }));
     await medir('abrir um atendimento', async () => {

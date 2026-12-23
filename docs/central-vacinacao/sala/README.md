@@ -13,6 +13,20 @@ pedido, em [`CENARIOS.md`](./CENARIOS.md).
 - **Se a internet cair na hora de gravar**, a tela confere o que aconteceu antes de deixar repetir, e avisa para não aplicar outra dose.
 - **A gestão** ganha período, vacina, profissional, espera média, produtividade e o faturamento das doses aplicadas, com as unidades lado a lado.
 
+## Antes e depois
+
+Imagens com pessoas, vendas e lotes fictícios, em [`capturas/`](./capturas). O sufixo diz o tamanho da tela; sem sufixo, 1073 × 817 com o menu aberto.
+
+| | Antes | Depois |
+|---|---|---|
+| A primeira tela | [`antes-central.png`](./capturas/antes-central.png): uma linha por dose; não diz quem chegou nem há quanto tempo espera | [`sala-1073.png`](./capturas/sala-1073.png): uma linha por pessoa, com a chegada, a espera e o próximo passo |
+| Quem atender agora | Procurar na lista | "Ver próximo" abre a conferência de quem espera há mais tempo |
+| Duas doses da mesma pessoa | Duas linhas, duas conferências soltas | Um atendimento, com cada dose confirmada à parte: [`atendimento-2-doses.png`](./capturas/atendimento-2-doses.png) |
+| Chegada, início e saída | Só na agenda | Também na sala, pela mesma operação da agenda |
+| A lista envelhecida | Recarregar a página | Atualiza sozinha e mostra a hora: [`sem-conexao.png`](./capturas/sem-conexao.png) |
+| A resposta que não chegou | Aviso e nova tentativa | O sistema confere antes: [`gravacao-sem-resposta.png`](./capturas/gravacao-sem-resposta.png) |
+| Gestão | Números de hoje | Período, vacina, profissional, espera, produtividade e faturamento: [`visao-geral-1366.png`](./capturas/visao-geral-1366.png) |
+
 ## Antes de ligar
 
 1. Publicar com cópia de segurança. A entrega tem uma migração, `20261228090000_m08_transferencia_do_atendimento`: cria uma tabela vazia e não toca em nenhuma linha.
