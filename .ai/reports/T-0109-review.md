@@ -64,11 +64,11 @@ envio desligado, permissão, rotina desligada e nenhum dado de pessoa.
 |---|---|
 | `pnpm typecheck`, `pnpm lint`, `pnpm format:check` | Verdes (2 avisos antigos no lint do web, sem erro) |
 | Contratos | 58 arquivos, 747 testes, verdes |
-| API, módulos afetados, já com a consulta final | 14 arquivos, 110 testes, verdes |
-| API, suíte inteira | 231 arquivos e 2.815 testes, verdes (44 ignorados). A única falha foi a contagem das migrações, corrigida e repetida |
+| API, módulos afetados, na versão final | 18 arquivos, 142 testes. Um estourou o tempo de 20 s com três suítes juntas na máquina e passou sozinho |
+| API, suíte inteira, antes da marcação em lote | 231 arquivos e 2.815 testes, verdes (44 ignorados). A CI repete com a versão final. A única falha foi a contagem das migrações, corrigida e repetida |
 | Componentes do web | 276 arquivos, 4.746 testes, verdes |
 | E2E das duas telas e dos avisos, com a API de mentira, Chrome e Firefox | 76 cenários, verdes. Dois falharam numa execução sem as chaves do catálogo que a CI liga e passaram com elas |
-| E2E com a API de verdade | `fullstack-datasus` 20, verde com a versão final. `fullstack-center` 20, verde antes do ajuste de velocidade da consulta; a CI repete |
+| E2E com a API de verdade | `fullstack-datasus` 20, verde com a versão final. `fullstack-center` 20, verde antes da marcação em lote. Um banco para cada, como na CI: juntos no mesmo banco, um atrapalha o outro |
 | Ensaio das migrações | Banco na versão da `develop`, com 680 linhas fictícias em 51 tabelas: as duas entraram em cerca de 1,3 s, e nenhuma linha mudou |
 | Volume, com 22.601 registros fictícios | Ver abaixo |
 | Memória da montagem do site, do zero e sem os testes, como na imagem | Passa com 1.750 MB e falha com 1.700, igual à `develop` (o servidor usa 2.048) |
