@@ -10,19 +10,24 @@ import {
   canRelationshipBeLegal,
   isLegalRelationshipValidFor,
   PATIENT_GUARDIANS_MAX,
+  PATIENT_QUERY_HINT,
   PATIENT_RECENT_MAX,
   PATIENT_SEARCH_MAX_RESULTS,
   type Patient,
   type PatientCreateRequestParsed,
+  type PatientDirectoryPage,
+  type PatientDirectoryRequestParsed,
   type PatientDuplicateCandidate,
   PatientDuplicateCheckRequestSchema,
   type PatientCpfLookupResult,
   type PatientCpfLookupRequestSchema,
   type PatientDuplicateCheckResult,
+  type PatientGuardianMatch,
   type PatientIdentifiers,
   type PatientInactivateRequest,
   type PatientListQueryParsed,
   type PatientPage,
+  type PatientQueryClass,
   type PatientRecentList,
   type PatientReactivateRequest,
   type PatientSearchKind,
@@ -144,6 +149,37 @@ const SEARCH_KIND: Record<string, PatientSearchKind> = {
   foreign_document: 'foreign_document',
 };
 
+/** Nome exibido sem acento (ADR-0036): a chave do nome social, quando houver (o fim de `search_name`), ou a do civil. */
+const SORT_KEY = sql`(CASE WHEN p.search_name <> p.name_key THEN substr(p.search_name, length(p.name_key) + 2) ELSE p.name_key END)`;
+
+/** Colunas em que o termo procura: a própria pessoa (`p`) ou o responsável dela (`r`). */
+interface PersonColumns {
+  readonly searchName: Sql;
+  readonly cpfIndex: Sql;
+  readonly cnsIndex: Sql;
+  readonly phone1: Sql;
+  readonly phone2: Sql;
+}
+const PERSON: PersonColumns = {
+  searchName: sql`p.search_name`,
+  cpfIndex: sql`p.cpf_index`,
+  cnsIndex: sql`p.cns_index`,
+  phone1: sql`p.phone_1`,
+  phone2: sql`p.phone_2`,
+};
+const GUARDIAN: PersonColumns = {
+  searchName: sql`r.search_name`,
+  cpfIndex: sql`r.cpf_index`,
+  cnsIndex: sql`r.cns_index`,
+  phone1: sql`r.phone_1`,
+  phone2: sql`r.phone_2`,
+};
+const hasAllWords = (column: Sql, words: readonly string[]): Sql =>
+  joinSql(
+    words.map((w) => sql`${column} LIKE ${`%${w}%`}`),
+    ' AND ',
+  );
+
 const fieldError = (path: string, message: string): ProblemFieldError => ({ path, message });
 const validation = (errors: ProblemFieldError[]) => new ProblemException('validation_failed', { errors });
 
@@ -263,25 +299,12 @@ export class PatientsService {
       let order: Sql = sql`coalesce(p.social_name, p.full_name), p.id`;
       if (input.foreignDocument) {
         match = sql`p.foreign_doc_index = ${this.store.indexOf('foreign_document', tenantId, foreignDocumentValue(input.foreignDocument))}`;
-      } else if (queryClass!.kind === 'name') {
-        const terms = queryClass!.terms;
-        const joined = terms.join(' ');
-        match = joinSql(
-          terms.map((t) => sql`p.search_name LIKE ${`%${t}%`}`),
-          ' AND ',
-        );
-        order = sql`(p.search_name LIKE ${`${joined}%`}) DESC, similarity(p.search_name, ${joined}) DESC, coalesce(p.social_name, p.full_name), p.id`;
-      } else if (queryClass!.kind === 'cpf_or_phone') {
-        const index = this.store.indexOf('cpf', tenantId, queryClass!.cpf);
-        const phone = queryClass!.phone;
-        match = phone
-          ? sql`(p.cpf_index = ${index} OR p.phone_1 = ${phone} OR p.phone_2 = ${phone})`
-          : sql`p.cpf_index = ${index}`;
-      } else if (queryClass!.kind === 'cns') {
-        match = sql`p.cns_index = ${this.store.indexOf('cns', tenantId, queryClass!.cns)}`;
       } else {
-        const phone = (queryClass as { phone: string }).phone;
-        match = sql`(p.phone_1 = ${phone} OR p.phone_2 = ${phone})`;
+        match = this.personMatch(PERSON, queryClass!, tenantId);
+        if (queryClass!.kind === 'name') {
+          const joined = queryClass!.terms.join(' ');
+          order = sql`(p.search_name LIKE ${`${joined}%`}) DESC, similarity(p.search_name, ${joined}) DESC, coalesce(p.social_name, p.full_name), p.id`;
+        }
       }
       const where = joinSql([match, ...filters], ' AND ');
       const rows = await tx.$queryRaw<{ id: string }[]>`
@@ -324,21 +347,11 @@ export class PatientsService {
   async list(auth: RequestAuth, client: ClientInfo, query: PatientListQueryParsed): Promise<PatientPage> {
     const today = this.store.today(auth);
     const outcome = await this.db.run(async (tx): Promise<Outcome<PatientPage>> => {
-      if (
-        query.registeredUnitId &&
-        !(await tx.unit.findFirst({ where: { id: query.registeredUnitId }, select: { id: true } }))
-      ) {
-        throw validation([fieldError('registeredUnitId', 'Unidade não encontrada')]);
-      }
+      await this.assertRegisteredUnit(tx, query.registeredUnitId);
       const refused = await this.consumeLookup(tx, auth, client, false);
       if (refused) return refused;
 
-      const sortKey = sql`(CASE WHEN p.search_name <> p.name_key THEN substr(p.search_name, length(p.name_key) + 2) ELSE p.name_key END)`;
-      const filters: Sql[] = [sql`TRUE`];
-      if (query.status !== 'all') filters.push(sql`p.status = ${query.status}`);
-      if (query.registeredUnitId) filters.push(sql`p.registered_unit_id = ${query.registeredUnitId}::uuid`);
-      if (query.initial) filters.push(sql`${sortKey} LIKE ${`${query.initial.toLowerCase()}%`}`);
-      const where = joinSql(filters, ' AND ');
+      const where = this.listFilters(query);
       const [counted] = await tx.$queryRaw<
         { total: bigint }[]
       >`SELECT count(*) AS total FROM patients p WHERE ${where}`;
@@ -348,7 +361,7 @@ export class PatientsService {
         offset < total
           ? await tx.$queryRaw<{ id: string }[]>`
               SELECT p.id FROM patients p WHERE ${where}
-              ORDER BY ${sortKey}, p.id LIMIT ${query.pageSize} OFFSET ${offset}`
+              ORDER BY ${SORT_KEY}, p.id LIMIT ${query.pageSize} OFFSET ${offset}`
           : [];
       const items = await this.store.listItems(
         tx,
@@ -376,6 +389,174 @@ export class PatientsService {
       return { ok: { items, total, page: query.page, pageSize: query.pageSize } };
     });
     return unwrap(outcome);
+  }
+
+  /**
+   * (ADR-0073) A lista com a busca junto: o termo opcional, os filtros da lista e o total saem da MESMA consulta, então a
+   * contagem e a página nunca discordam. O termo procura a pessoa e, depois dela, quem tem um responsável com vínculo
+   * ativo que casa (ou, no menor, o nome da mãe escrito na ficha); o item diz por quem veio.
+   *
+   * Quem só tem `patients.read` precisa do termo e recebe até 50, sem página seguinte, como em `search`. Vale o mesmo
+   * limite de buscas e a mesma auditoria: `patient.searched` com termo, `patient.listed` sem; nunca o termo nem nomes.
+   */
+  async directory(
+    auth: RequestAuth,
+    client: ClientInfo,
+    input: PatientDirectoryRequestParsed,
+  ): Promise<PatientDirectoryPage> {
+    const today = this.store.today(auth);
+    const tenantId = auth.session.tenantId;
+    const unitId = auth.requestUnitId ?? auth.activeUnitId;
+    const fullList = unitId !== null && hasAt(auth.grants, unitId, 'patients.list');
+    const term = input.query ? classifyPatientQuery(input.query) : null;
+    if (term?.kind === 'invalid' || (!term && !fullList)) throw validation([fieldError('query', PATIENT_QUERY_HINT)]);
+    if (!fullList && input.page > 1)
+      throw validation([fieldError('page', 'A busca não tem página seguinte. Refine o termo.')]);
+    const byIdentifier = term !== null && term.kind !== 'name';
+
+    const outcome = await this.db.run(async (tx): Promise<Outcome<PatientDirectoryPage>> => {
+      await this.assertRegisteredUnit(tx, input.registeredUnitId);
+      const refused = await this.consumeLookup(tx, auth, client, byIdentifier);
+      if (refused) return refused;
+
+      const own = term ? this.personMatch(PERSON, term, tenantId) : sql`TRUE`;
+      const match = term ? sql`(${own} OR ${this.guardianMatch(term, tenantId, today)})` : own;
+      const prefix = term?.kind === 'name' ? sql`(${SORT_KEY} LIKE ${`${term.terms.join(' ')}%`})` : sql`FALSE`;
+      const limit = fullList ? input.pageSize : PATIENT_SEARCH_MAX_RESULTS;
+      const [found] = await tx.$queryRaw<{ total: bigint; ids: string[] | null; own: boolean[] | null }[]>`
+        WITH found AS MATERIALIZED (
+          SELECT p.id, coalesce(${own}, FALSE) AS own, ${prefix} AS prefix, ${SORT_KEY} AS sort_key
+          FROM patients p WHERE ${this.listFilters(input)} AND ${match}
+        ), page AS (
+          SELECT id, own, row_number() OVER (ORDER BY own DESC, prefix DESC, sort_key, id) AS position
+          FROM found ORDER BY position LIMIT ${limit} OFFSET ${(input.page - 1) * input.pageSize}
+        )
+        SELECT (SELECT count(*) FROM found) AS total,
+               array_agg(id::text ORDER BY position) AS ids, array_agg(own ORDER BY position) AS own
+        FROM page`;
+      const ids = found?.ids ?? [];
+      const matching = Number(found?.total ?? 0);
+      const truncated = !fullList && matching > ids.length;
+      const total = truncated ? ids.length : matching;
+      const others = ids.filter((_, i) => !found!.own![i]);
+      const items = await this.store.directoryItems(
+        tx,
+        ids,
+        today,
+        term ? await this.guardianMatches(tx, term, tenantId, others) : undefined,
+      );
+      if (byIdentifier && matching === 0) {
+        await this.usage.record(tx, { tenantId, userId: auth.user.id }, 'identifier_miss');
+      }
+      const filters = { unitFilter: input.registeredUnitId !== undefined, initialFilter: input.initial !== undefined };
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          action: term ? 'patient.searched' : 'patient.listed',
+          entityType: 'patient',
+          entityLabel: null,
+          changes: term
+            ? {
+                kind: SEARCH_KIND[term.kind]!,
+                results: items.length,
+                truncated,
+                includeInactive: input.status !== 'active',
+                dateFilter: false,
+                page: input.page,
+                total,
+                throughGuardian: others.length,
+                ...filters,
+              }
+            : {
+                page: input.page,
+                pageSize: input.pageSize,
+                results: items.length,
+                total,
+                status: input.status,
+                ...filters,
+              },
+        },
+        tx,
+      );
+      return { ok: { items, total, page: input.page, pageSize: input.pageSize, truncated } };
+    });
+    return unwrap(outcome);
+  }
+
+  /** Os filtros da lista (situação, unidade do cadastro e inicial do nome exibido). */
+  private listFilters(query: Pick<PatientListQueryParsed, 'status' | 'registeredUnitId' | 'initial'>): Sql {
+    const filters: Sql[] = [sql`TRUE`];
+    if (query.status !== 'all') filters.push(sql`p.status = ${query.status}`);
+    if (query.registeredUnitId) filters.push(sql`p.registered_unit_id = ${query.registeredUnitId}::uuid`);
+    if (query.initial) filters.push(sql`${SORT_KEY} LIKE ${`${query.initial.toLowerCase()}%`}`);
+    return joinSql(filters, ' AND ');
+  }
+
+  /** O paciente é da rede: vale qualquer unidade dela; a de outra rede é recusada igual a uma inexistente (C-10). */
+  private async assertRegisteredUnit(tx: TenantTransactionClient, unitId: string | undefined): Promise<void> {
+    if (unitId && !(await tx.unit.findFirst({ where: { id: unitId }, select: { id: true } })))
+      throw validation([fieldError('registeredUnitId', 'Unidade não encontrada')]);
+  }
+
+  /** O termo casa com a pessoa das colunas dadas: todas as palavras do nome, ou o identificador completo. */
+  private personMatch(columns: PersonColumns, term: PatientQueryClass, tenantId: string): Sql {
+    const byPhone = (phone: string) => sql`(${columns.phone1} = ${phone} OR ${columns.phone2} = ${phone})`;
+    switch (term.kind) {
+      case 'name':
+        return sql`(${hasAllWords(columns.searchName, term.terms)})`;
+      case 'cpf_or_phone': {
+        const byCpf = sql`${columns.cpfIndex} = ${this.store.indexOf('cpf', tenantId, term.cpf)}`;
+        return term.phone ? sql`(${byCpf} OR ${byPhone(term.phone)})` : byCpf;
+      }
+      case 'cns':
+        return sql`${columns.cnsIndex} = ${this.store.indexOf('cns', tenantId, term.cns)}`;
+      case 'phone':
+        return byPhone(term.phone);
+      case 'invalid':
+        throw validation([fieldError('query', PATIENT_QUERY_HINT)]);
+    }
+  }
+
+  /** Quem tem um responsável com vínculo ATIVO que casa com o termo ou, no menor, o nome da mãe escrito na ficha. */
+  private guardianMatch(term: PatientQueryClass, tenantId: string, today: string): Sql {
+    const linked = sql`p.id IN (
+      SELECT g.patient_id FROM patient_guardians g
+      JOIN patients r ON r.tenant_id = g.tenant_id AND r.id = g.guardian_id
+      WHERE g.ended_at IS NULL AND ${this.personMatch(GUARDIAN, term, tenantId)})`;
+    if (term.kind !== 'name') return linked;
+    const mother = hasAllWords(sql`p.mother_key`, term.terms);
+    return sql`(${linked} OR (p.birth_date > (${today}::date - interval '18 years') AND ${mother}))`;
+  }
+
+  /** Por quem vieram estas pessoas: o responsável que casa (o legal primeiro) ou a mãe escrita na ficha. */
+  private async guardianMatches(
+    tx: TenantTransactionClient,
+    term: PatientQueryClass,
+    tenantId: string,
+    ids: readonly string[],
+  ): Promise<Map<string, PatientGuardianMatch>> {
+    const matches = new Map<string, PatientGuardianMatch>();
+    if (ids.length === 0) return matches;
+    const links = await tx.$queryRaw<
+      { patientId: string; relationship: GuardianRelationship; isLegal: boolean; displayName: string }[]
+    >`
+      SELECT DISTINCT ON (g.patient_id) g.patient_id AS "patientId", g.relationship, g.is_legal AS "isLegal",
+             coalesce(r.social_name, r.full_name) AS "displayName"
+      FROM patient_guardians g JOIN patients r ON r.tenant_id = g.tenant_id AND r.id = g.guardian_id
+      WHERE g.patient_id = ANY(${[...ids]}::uuid[]) AND g.ended_at IS NULL
+        AND ${this.personMatch(GUARDIAN, term, tenantId)}
+      ORDER BY g.patient_id, g.is_legal DESC, g.created_at, g.id`;
+    for (const { patientId, ...link } of links) matches.set(patientId, { source: 'guardian', ...link });
+    const byMother = ids.filter((id) => !matches.has(id));
+    if (byMother.length > 0) {
+      const mothers = await tx.patient.findMany({
+        where: { id: { in: byMother } },
+        select: { id: true, motherName: true },
+      });
+      for (const m of mothers)
+        if (m.motherName) matches.set(m.id, { source: 'mother_on_record', displayName: m.motherName });
+    }
+    return matches;
   }
 
   /** Últimos 20 cadastros abertos pelo próprio usuário. */
