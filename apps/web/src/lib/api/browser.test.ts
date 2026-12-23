@@ -100,6 +100,172 @@ describe("cliente do navegador", () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  describe("pedido no ar durante a troca do token (unidade ativa, senha, MFA)", () => {
+    /**
+     * Servidor e cookie simulados: cada pedido leva o token que o navegador tinha ao SAIR; o PUT da unidade troca o
+     * token e o navegador guarda o novo quando a resposta chega. `hold` segura um pedido até o teste soltá-lo.
+     */
+    function world({ validToken = "antigo" }: { validToken?: string | null } = {}) {
+      let serverToken = validToken;
+      let cookie = "antigo";
+      const seen: string[] = [];
+      const gates = new Map<string, Promise<void>>();
+      const navigate = vi.fn();
+      const api = createBrowserApi({
+        baseUrl: ORIGIN,
+        navigate,
+        currentPath: () => "/dashboard",
+        fetch: async (input: Request | string | URL) => {
+          const request = input as Request;
+          const { pathname } = new URL(request.url);
+          const token = cookie;
+          const label = `${request.method} ${pathname} (${token})`;
+          seen.push(label);
+          // Antes de chegar ao servidor.
+          await gates.get(`${label} ida`);
+          if (token !== serverToken) return problem("auth.unauthenticated");
+          if (pathname === "/api/v1/me/active-unit") {
+            serverToken = "novo";
+            // A troca já vale no servidor, mas a resposta (com o cookie) ainda não chegou ao navegador.
+            await gates.get(`${label} volta`);
+            cookie = "novo";
+          }
+          return Response.json({ items: [] });
+        },
+      });
+      const hold = (label: string) => {
+        const gate = Promise.withResolvers<void>();
+        gates.set(label, gate.promise);
+        return gate.resolve;
+      };
+      const change = () => api.PUT("/api/v1/me/active-unit", { body: { unitId: "u" } });
+      return { api, navigate, seen, hold, change, end: () => (serverToken = null) };
+    }
+    const LIST = "GET /api/v1/me/sessions";
+    const REVOKE = "DELETE /api/v1/me/sessions";
+    const CHANGE = "PUT /api/v1/me/active-unit";
+
+    it("a leitura recusada depois da troca é refeita uma vez, com o token novo, sem ir ao login", async () => {
+      const { api, navigate, seen, hold, change } = world();
+      const release = hold(`${LIST} (antigo) ida`);
+      const reading = api.GET("/api/v1/me/sessions");
+      await change();
+      release();
+      await expect(reading).resolves.toMatchObject({ data: { items: [] } });
+      expect(seen).toEqual([`${LIST} (antigo)`, `${CHANGE} (antigo)`, `${LIST} (novo)`]);
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it("recusada ENQUANTO a troca responde: espera a resposta da troca antes de refazer", async () => {
+      const { api, navigate, seen, hold, change } = world();
+      const releaseRead = hold(`${LIST} (antigo) ida`);
+      const releaseChange = hold(`${CHANGE} (antigo) volta`);
+      const reading = api.GET("/api/v1/me/sessions");
+      const changing = change();
+      await vi.waitFor(() => expect(seen).toContain(`${CHANGE} (antigo)`));
+      releaseRead();
+      // Dá tempo de a recusa ser lida: sem a espera, a leitura sairia de novo com o token antigo.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(seen).toHaveLength(2);
+      expect(navigate).not.toHaveBeenCalled();
+      releaseChange();
+      await changing;
+      await expect(reading).resolves.toMatchObject({ data: { items: [] } });
+      expect(seen.at(-1)).toBe(`${LIST} (novo)`);
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it("sessão encerrada de fato: a segunda recusa leva ao login, sem insistir", async () => {
+      const { api, navigate, seen } = world({ validToken: null });
+      await expect(api.GET("/api/v1/me/sessions")).rejects.toMatchObject({ code: "auth.unauthenticated" });
+      expect(seen).toEqual([`${LIST} (antigo)`, `${LIST} (antigo)`]);
+      expect(navigate).toHaveBeenCalledExactlyOnceWith("/login");
+    });
+
+    it("sessão encerrada logo depois da troca: a leitura refeita também leva ao login", async () => {
+      const { api, navigate, hold, change, end } = world();
+      const release = hold(`${LIST} (antigo) ida`);
+      const reading = api.GET("/api/v1/me/sessions");
+      await change();
+      end();
+      release();
+      await expect(reading).rejects.toMatchObject({ code: "auth.unauthenticated" });
+      expect(navigate).toHaveBeenCalledExactlyOnceWith("/login");
+    });
+
+    it("gravação recusada NÃO é refeita: confere a sessão, não vai ao login e avisa que nada foi gravado", async () => {
+      const { api, navigate, seen, hold, change } = world();
+      const release = hold(`${REVOKE} (antigo) ida`);
+      const writing = api.DELETE("/api/v1/me/sessions");
+      await change();
+      release();
+      const error = await writing.catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ProblemError);
+      expect((error as ProblemError).problem.detail).toMatch(/Nada foi gravado/);
+      expect(seen).toEqual([`${REVOKE} (antigo)`, `${CHANGE} (antigo)`, "GET /api/v1/me (novo)"]);
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it("gravação com a sessão encerrada de fato leva ao login", async () => {
+      const { api, navigate } = world({ validToken: null });
+      await expect(api.DELETE("/api/v1/me/sessions")).rejects.toMatchObject({ code: "auth.unauthenticated" });
+      expect(navigate).toHaveBeenCalledExactlyOnceWith("/login");
+    });
+
+    it("a própria troca recusada não espera por si mesma: vai ao login", async () => {
+      const { navigate, change } = world({ validToken: null });
+      await expect(change()).rejects.toMatchObject({ code: "auth.unauthenticated" });
+      expect(navigate).toHaveBeenCalledExactlyOnceWith("/login");
+    });
+
+    it("troca que falhou na rede não prende as leituras seguintes", async () => {
+      let calls = 0;
+      const navigate = vi.fn();
+      const api = createBrowserApi({
+        baseUrl: ORIGIN,
+        navigate,
+        currentPath: () => "/dashboard",
+        fetch: async () => {
+          calls += 1;
+          if (calls === 1) throw new TypeError("Failed to fetch");
+          return problem("auth.unauthenticated");
+        },
+      });
+      await expect(api.PUT("/api/v1/me/active-unit", { body: { unitId: "u" } })).rejects.toMatchObject({
+        code: "internal_error",
+      });
+      await expect(api.GET("/api/v1/me/sessions")).rejects.toMatchObject({ code: "auth.unauthenticated" });
+      expect(navigate).toHaveBeenCalledExactlyOnceWith("/login");
+    });
+
+    it.each(["auth.session_expired", "auth.tenant_suspended"] as const)(
+      "%s é fim de sessão declarado pela API: não refaz o pedido",
+      async (code) => {
+        const { api, requests, navigate } = setup(problem(code));
+        await expect(api.GET("/api/v1/me/sessions")).rejects.toMatchObject({ code });
+        expect(requests).toHaveLength(1);
+        expect(navigate).toHaveBeenCalledOnce();
+      },
+    );
+
+    it("sem rede ao refazer: erro de rede, sem concluir que a sessão acabou", async () => {
+      let calls = 0;
+      const navigate = vi.fn();
+      const api = createBrowserApi({
+        baseUrl: ORIGIN,
+        navigate,
+        currentPath: () => "/dashboard",
+        fetch: async () => {
+          calls += 1;
+          if (calls > 1) throw new TypeError("Failed to fetch");
+          return problem("auth.unauthenticated");
+        },
+      });
+      await expect(api.GET("/api/v1/me/sessions")).rejects.toMatchObject({ code: "internal_error" });
+      expect(navigate).not.toHaveBeenCalled();
+    });
+  });
+
   describe("Idempotency-Key pela intenção (revisão da 4a, D2)", () => {
     const send = (api: ReturnType<typeof createBrowserApi>, key: string, amount = "50.00") =>
       api

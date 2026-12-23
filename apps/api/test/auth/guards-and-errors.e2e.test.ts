@@ -9,7 +9,15 @@ import { Public } from '../../src/core/auth/request-auth.js';
 import { ResponseSchema } from '../../src/core/serialization/response-schema.decorator.js';
 import { TenantContext } from '../../src/core/tenancy/tenant-context.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
-import { createTestApp, expectProblem, expectStatus, signIn, TestBrowser, type TestApp } from '../support/auth-app.js';
+import {
+  createTestApp,
+  expectProblem,
+  expectStatus,
+  setCookies,
+  signIn,
+  TestBrowser,
+  type TestApp,
+} from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, PASSWORDS, seedNetwork } from '../support/auth-fixtures.js';
 import { createOwnerClient } from '../support/db.js';
 
@@ -114,12 +122,15 @@ describe('guards, erros e serialização (sl_test)', () => {
     await owner.$disconnect();
   });
 
-  it('sem sessão → 401 auth.unauthenticated; cookie desconhecido → 401 e cookie apagado', async () => {
+  it('sem sessão → 401 auth.unauthenticated; cookie desconhecido → 401, sem mexer no cookie', async () => {
     expectProblem(await request(t.app.getHttpServer()).get('/api/v1/probe/users'), 401, 'auth.unauthenticated');
     const forged = new TestBrowser(t);
     forged.cookies.set('sl_session', 'A'.repeat(43));
-    expectProblem(await forged.get('/probe/users'), 401, 'auth.unauthenticated');
-    expect(forged.cookies.has('sl_session')).toBe(false);
+    // Sem Set-Cookie: o token desconhecido pode ser o anterior a uma troca, e a resposta atrasada apagaria o cookie
+    // NOVO do navegador (ver SessionGuard). O valor desconhecido não abre nada, com ou sem o cookie.
+    const refused = await forged.get('/probe/users');
+    expectProblem(refused, 401, 'auth.unauthenticated');
+    expect(setCookies(refused)).toEqual([]);
   });
 
   it('PermissionGuard: permissão efetiva na unidade, escopo de rede e permissões só de rede', async () => {
