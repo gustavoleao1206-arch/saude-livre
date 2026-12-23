@@ -2,6 +2,17 @@
 
 _Atualizado em 23/12/2026 pelo Claude._
 
+## Telas novas também na Ponta Verde: 23/12/2026, 12h56 (reinício 155)
+
+- **Ligadas nas duas unidades**, com o OK do proprietário ("Ligar também"): Estoque, Preços e serviços, Financeiro, Cadastro e Termo do Pacote, Empresas e contratos, Central de
+  Vacinação e Envio ao DATASUS (só a tela). Onde um bloco abaixo diz "ligada só na Serraria", vale este.
+- **Vendas e Caixa (PDV) continua só na Serraria** (`SALES_PDV_UNITS`): na Ponta Verde ainda faltam os preços e o caixa. Lá, a venda segue na tela anterior.
+- **O envio à RNDS continua desligado** (`RNDS_PROVIDER` sem valor).
+- **Testado antes, nessa combinação** (tudo ligado, sem o PDV; Chrome, API fictícia): 139 testes. No modo de desenvolvimento, com a máquina sobrecarregada, 120 passaram,
+  11 só na segunda tentativa, 1 foi pulado e 7 falharam, em `menu` e `vendas-balcao`. Os dois arquivos, repetidos na versão de produção junto com `quick-sale` e `vendas-tempo`, passaram: 18 de 18.
+- **Falta** conferir as telas da Ponta Verde no login do proprietário.
+- **Como voltar atrás:** tirar o id da Ponta Verde da variável e reiniciar o web. Nenhum dado muda.
+
 ## No ar desde 23/12/2026, 12h24: sexo pelo primeiro nome, dois avisos e as telas da Serraria (contratos 0.92.0)
 
 - **Publicação 154** (`producao` bae9dc47, `main` 84072310), com o backup e o OK do proprietário. A migração `20261224110000` entrou na subida. Conferido sem login: a entrada
