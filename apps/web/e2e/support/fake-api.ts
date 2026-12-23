@@ -29,6 +29,9 @@
 // Agenda (M07a, T-0028): as rotas de e2e/support/fake-appointments-api.ts, com o mock src/mocks/appointments por
 // trás do HTTP, por MUNDO e no mesmo tenant fictício de suprimentos.
 //
+// Central de Vacinação (T-0105): as rotas de e2e/support/fake-vaccination-center-api.ts, com o mock
+// src/mocks/vaccination-center por trás do HTTP e uma massa própria por MUNDO.
+//
 // Administração (C-04b): as rotas de e2e/support/fake-admin-api.ts, com uma massa fictícia por
 // sessão (o mock src/mocks/admin/data.ts por trás do HTTP). Exigem sessão completa, como a API real.
 //
@@ -84,6 +87,7 @@ import { createAddressesMock } from "../../src/mocks/addresses/data";
 import { createDashboardManagementMock } from "../../src/mocks/dashboard-management/data";
 import { createFakePatientsApi } from "./fake-patients-api";
 import { createFakeSuppliesApi } from "./fake-supplies-api";
+import { createFakeVaccinationCenterApi } from "./fake-vaccination-center-api";
 
 /** Mundo do token `perfil-<perfil>-<mundo>-<sufixo>` (env.ts `useProfile`); sem mundo, o próprio token. */
 function worldOf(token: string): string {
@@ -210,6 +214,7 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
   // Relatórios (M12, T-0040): as rotas de e2e/support/fake-reports-api.ts, com o mock src/mocks/reports por mundo.
   const reports = createFakeReportsApi(supplies.tenantOf);
   const appointments = createFakeAppointmentsApi(supplies.tenantOf);
+  const vaccinationCenter = createFakeVaccinationCenterApi();
   /** (ADR-0035) Senhas trocadas pela redefinição por e-mail, por conta fictícia. */
   const passwords = new Map<string, string>();
   /** (ADR-0035) Links da redefinição: o token → a conta, o prazo e se já foi usado ou substituído. */
@@ -513,6 +518,19 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
         throw new ProblemError(problemFromCode("access.unit_not_allowed"));
       return json(await createAddressesMock(scoped).lookupCep(String(input.cep ?? "")));
     }
+    if (vaccinationCenter.matches(path)) {
+      const { token, session } = requireStep(req, "authenticated");
+      const result = await vaccinationCenter.handle(worldOf(token), context(session), {
+        method,
+        path,
+        search,
+        body,
+        unitHeader: header(req, UNIT_HEADER),
+        idempotencyKey: header(req, "idempotency-key"),
+        csrfHeader: header(req, CSRF_HEADER),
+      });
+      if (result) return send(res, result.status, result.body);
+    }
     if (patients.matches(path)) {
       const { token, session } = requireStep(req, "authenticated");
       const result = await patients.handle(worldOf(token), context(session), {
@@ -557,6 +575,14 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
         unitHeader: header(req, UNIT_HEADER),
         idempotencyKey: header(req, "idempotency-key"),
       });
+      // (ADR-0067) O PDF do contrato: os bytes, como a API real.
+      if (result?.body instanceof Blob) {
+        res.statusCode = result.status;
+        res.setHeader("cache-control", "no-store");
+        res.setHeader("content-type", result.body.type);
+        res.setHeader("x-content-type-options", "nosniff");
+        return void res.end(new Uint8Array(await result.body.arrayBuffer()));
+      }
       if (result) return send(res, result.status, result.body);
     }
     // (T-0053) O painel gerencial: o mock das telas (`src/mocks/dashboard-management`), o mesmo dos testes de componente.
@@ -674,7 +700,7 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
         ? undefined
         : RAW_BODY_PATHS.has(path) || CATALOG_IMAGE_PATH.test(path)
           ? await readRaw(req)
-          : IBPT_IMPORT_PATH.test(path)
+          : IBPT_IMPORT_PATH.test(path) || path === CONTRACT_FILE_PATH
             ? await readNamedFile(req)
             : await readJson(req);
       await route(req, res, method, path, url.searchParams, body);
@@ -729,6 +755,9 @@ const CATALOG_IMAGE_PATH = /\/catalog\/products\/[^/]+\/image$/;
 
 /** (ADR-0049 etapa 2) A tabela CSV do IBPT: o corpo é o arquivo, e o nome dele vem no cabeçalho. */
 const IBPT_IMPORT_PATH = /\/fiscal\/settings\/[^/]+\/ibpt\/import$/;
+
+/** (ADR-0067) O contrato em PDF: o corpo é o arquivo, com o nome no cabeçalho. */
+const CONTRACT_FILE_PATH = "/api/v1/company-contract-imports/files";
 
 async function readNamedFile(req: IncomingMessage): Promise<File> {
   const { bytes, type } = await readRaw(req);

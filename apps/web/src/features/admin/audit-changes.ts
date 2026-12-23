@@ -274,6 +274,14 @@ const KEY_LABELS: Record<string, string> = {
   pendingStep: "Passo pendente",
   before: "Antes",
   after: "Depois",
+  // (ADR-0066) O Envio ao DATASUS.
+  sending: "Envio ligado",
+  sendingBefore: "Envio ligado antes",
+  sendsFrom: "Início do envio",
+  credentialChanged: "Credencial trocada",
+  decision: "Decisão",
+  cause: "Causa",
+  state: "Situação",
 };
 
 /** (ADR-0060) Os campos do catálogo de vacinas, que têm outro nome nos outros eventos. */
@@ -326,6 +334,15 @@ const VALUE_LABELS: Record<string, Record<string, string>> = {
     reversed: "Estornada",
   },
   overbookReason: C.APPOINTMENT_OVERBOOK_REASON_LABELS,
+  decision: {
+    replace: "Retificar",
+    exclude: "Excluir da RNDS",
+    keep: "Manter na RNDS",
+    external: "Registrada por outra via",
+    release: "Liberar para envio",
+  },
+  cause: C.OFFICIAL_RECORD_EXCLUSION_CAUSE_LABELS,
+  state: C.OFFICIAL_RECORD_STATE_LABELS,
   channel: C.CONSENT_CHANNEL_LABELS,
   list: C.CRM_LIST_LABELS,
   outcome: C.APPOINTMENT_CONTACT_OUTCOME_LABELS,

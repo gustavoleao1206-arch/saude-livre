@@ -8,6 +8,7 @@ import { postStock } from './stock.js';
 export interface ApplicationFixture {
   /** Lote próprio do M08 (2 doses de saldo inicial; uma vai para a aplicação). */
   applicationLotId: string;
+  rndsOutboxId: string;
   applicationId: string;
   consumeMovementId: string;
   /** Segundo direito de dose, pendente, para o INSERT de controle da aplicação. */
@@ -127,8 +128,33 @@ export async function addApplicationRows(client: PrismaClient, f: TenantFixture)
       data: { tenantId, applicationId: application.id, questionId: question.id, answer: 'no' },
     });
     // M09 C-27b: o envio oficial nasce com a aplicação, na fila.
-    await tx.rndsOutbox.create({
+    const outbox = await tx.rndsOutbox.create({
       data: { tenantId, applicationId: application.id, unitId: f.unitId, kind: 'register' },
+    });
+    // ADR-0066: um acontecido, um documento aceito e a credencial da unidade em homologação (sem envio).
+    await tx.rndsEvent.create({
+      data: { tenantId, applicationId: application.id, outboxId: outbox.id, kind: 'resumed', actorUserId: f.userId },
+    });
+    await tx.rndsVersion.create({
+      data: {
+        tenantId,
+        applicationId: application.id,
+        outboxId: outbox.id,
+        number: 1,
+        environment: 'simulated',
+        externalId: `SIM-${application.id}`,
+        confirmedAt: new Date('2026-01-10T12:00:00Z'),
+      },
+    });
+    await tx.rndsUnitSettings.create({
+      data: {
+        tenantId,
+        unitId: f.unitId,
+        environment: 'homologation',
+        requesterId: 'SOLICITANTE-1',
+        authorizedCnes: '1234567',
+        updatedBy: f.userId,
+      },
     });
     await tx.doseEntitlement.update({
       where: { id: entitlement.id },
@@ -368,6 +394,7 @@ export async function addApplicationRows(client: PrismaClient, f: TenantFixture)
       legacyRefId: legacyRef.id,
       calendarFeedId: calendarFeed.id,
       applicationLotId: lot.id,
+      rndsOutboxId: outbox.id,
       applicationId: application.id,
       consumeMovementId,
       spareEntitlementId: spareEntitlement.id,

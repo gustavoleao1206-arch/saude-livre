@@ -127,8 +127,11 @@ function Panel() {
             onChange={(e) => setQuery((q) => ({ ...q, kind: (e.target.value || undefined) as Query["kind"] }))}
           >
             <option value="">Todos</option>
-            <option value="register">Registro</option>
-            <option value="cancel">Cancelamento</option>
+            {(["register", "replace", "cancel"] as const).map((k) => (
+              <option key={k} value={k}>
+                {C.OFFICIAL_RECORD_KIND_LABELS[k]}
+              </option>
+            ))}
           </select>
         </Field>
         <label className="flex min-h-11 items-center gap-3 text-sm">
@@ -214,7 +217,7 @@ function Records({ query, onRetried }: { query: Query; onRetried: (r: C.Official
     canWrite && row.status === "error" && !C.officialRecordNeedsReview(row) ? (
       <Checkbox
         className="size-6"
-        aria-label={`Selecionar ${row.kind === "cancel" ? "cancelamento" : "registro"} de ${row.patient.name}, ${dateTime(row.appliedAt, timezone)}`}
+        aria-label={`Selecionar ${C.OFFICIAL_RECORD_KIND_LABELS[row.kind].toLowerCase()} de ${row.patient.name}, ${dateTime(row.appliedAt, timezone)}`}
         checked={selected.includes(row.outboxId)}
         disabled={!selected.includes(row.outboxId) && selected.length >= 100}
         onCheckedChange={(checked) =>
@@ -315,7 +318,7 @@ function Records({ query, onRetried }: { query: Query; onRetried: (r: C.Official
                     <TableCell>{person(row)}</TableCell>
                     <TableCell>{row.vaccine.name}</TableCell>
                     <TableCell>{row.vaccinator.name}</TableCell>
-                    <TableCell>{row.kind === "register" ? "Registro" : "Cancelamento"}</TableCell>
+                    <TableCell>{C.OFFICIAL_RECORD_KIND_LABELS[row.kind]}</TableCell>
                     <TableCell>{status(row)}</TableCell>
                     <TableCell>{row.attempts}</TableCell>
                     <TableCell>{returned(row)}</TableCell>
@@ -338,7 +341,7 @@ function Records({ query, onRetried }: { query: Query; onRetried: (r: C.Official
                         Aplicação: dateTime(row.appliedAt, timezone),
                         Vacina: row.vaccine.name,
                         Vacinador: row.vaccinator.name,
-                        Tipo: row.kind === "register" ? "Registro" : "Cancelamento",
+                        Tipo: C.OFFICIAL_RECORD_KIND_LABELS[row.kind],
                         Tentativas: row.attempts,
                       }).map(([label, value]) => (
                         <div key={label}>

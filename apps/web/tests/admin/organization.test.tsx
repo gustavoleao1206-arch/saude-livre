@@ -15,7 +15,10 @@ import { addressesMockControls } from "@/mocks/addresses/data";
 import { installBrowserMocks } from "../browser-mocks";
 
 const override = vi.hoisted(() => ({ validation: false }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
 vi.mock("@/lib/session/data", () => ({ changeActiveUnit: vi.fn() }));
 vi.mock("@/features/admin/data", async () => {
   const { createAdminData } = await import("@/mocks/admin/data");

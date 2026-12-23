@@ -340,7 +340,7 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
       lateInterestPercent: '1',
       prices: [{ itemKind: 'vaccine', itemId: vaccineId, price: '123.00' }],
     });
-    expectStatus(await admin.post(`/company-contracts/${contract.id}/activate`, { version: 1 }, chave()), 200);
+    expectStatus(await finance.post(`/company-contracts/${contract.id}/activate`, { version: 1 }, chave()), 200);
     const draft = SaleSchema.parse(
       (
         await admin.post(
@@ -1159,7 +1159,7 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
       installments: 2,
       prices: [{ itemKind: 'vaccine', itemId: vaccineId, price: '100.00' }],
     });
-    expectStatus(await admin.post(`/company-contracts/${contract.id}/activate`, { version: 1 }, chave()), 200);
+    expectStatus(await finance.post(`/company-contracts/${contract.id}/activate`, { version: 1 }, chave()), 200);
     const draft = SaleSchema.parse(
       (
         await admin.post(

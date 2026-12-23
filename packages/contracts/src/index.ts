@@ -44,6 +44,8 @@ export * from './sales.js';
 export * from './sale-price-table.js';
 export * from './cash.js';
 export * from './companies.js';
+export * from './company-terms.js';
+export * from './company-imports.js';
 export * from './finance-titles.js';
 // (0.85.0, ADR-0064) O documento da conta a pagar: a conta que já existe, o vínculo do boleto e o arquivo guardado.
 export * from './finance-title-documents.js';
@@ -56,11 +58,15 @@ export * from './finance-reports.js';
 export * from './finance-intercompany.js';
 export * from './applications.js';
 export * from './rnds-terminology.js';
+export * from './rnds-private-doses.js';
 export * from './official-records.js';
+export * from './official-records-workspace.js';
 export * from './vaccination-card.js';
 export * from './vaccination-card-adult.js';
 export * from './external-doses.js';
 export * from './vaccination-schedule.js';
+// (0.90.0, ADR-0068) A Central de Vacinação.
+export * from './vaccination-center.js';
 export * from './fiscal.js';
 export * from './fiscal-description.js';
 export * from './fiscal-config.js';

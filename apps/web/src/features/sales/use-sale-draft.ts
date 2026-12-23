@@ -33,7 +33,9 @@ export function useDraftGuard(
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !(e.target instanceof Element))
         return;
       const link = e.target.closest("a");
-      if (link?.href && !link.target && link.href !== window.location.href && !guard(e)) e.stopPropagation();
+      // Baixar um arquivo não sai da tela.
+      if (link?.href && !link.target && !link.download && link.href !== window.location.href && !guard(e))
+        e.stopPropagation();
     };
     // Precisa da API de navegação. Sem ela, vale só o aviso ao fechar a página.
     const traverse = (e: NavigateEvent) => {
@@ -135,8 +137,11 @@ export function useSaleDraft(
       document.removeEventListener("visibilitychange", inspect);
     };
   }, [sale, paused, saving, conflict, sales, saved.snapshot]);
+  // Trocar o convênio troca os preços de propósito: não é a tabela que mudou.
+  const sameTable = (sale?.agreement?.contractId ?? null) === (cart.agreement?.contractId ?? null);
   const priceChanged = !!sale?.items.some(
     (i) =>
+      sameTable &&
       cart.rows.some((r) => r.itemKind === i.itemKind && r.itemId === i.itemId) &&
       prices.some((p) => p.itemKind === i.itemKind && p.itemId === i.itemId && p.price !== i.listPrice),
   );
@@ -150,9 +155,16 @@ export function useSaleDraft(
       writing.current = true;
       setSaving(true);
       try {
-        const { payerPersonId, items, saleDiscount, notes } = attempt.input;
+        const { payerPersonId, items, saleDiscount, notes, agreement } = attempt.input;
         const data = sale
-          ? await sales.update(sale.id, { version: sale.version, payerPersonId, items, saleDiscount, notes })
+          ? await sales.update(sale.id, {
+              version: sale.version,
+              payerPersonId,
+              items,
+              saleDiscount,
+              notes,
+              ...(agreement !== undefined && { agreement }),
+            })
           : await createDraft(session, attempt.input, attempt.key);
         if (!live.current) return;
         setSaved({ sale: data, snapshot: attempt.snapshot });

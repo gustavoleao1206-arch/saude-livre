@@ -1,6 +1,8 @@
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import type { TestBrowser } from './auth-app.js';
 import { inTenant } from './auth-fixtures.js';
+import { activateAsOther } from './company-contracts.js';
+import { createOwnerClient } from './db.js';
 import { syntheticPdf } from './documents.js';
 import { chave, type Familia } from './patients.js';
 
@@ -39,6 +41,11 @@ export interface Comercial {
   readonly empresaNome: string;
   readonly empresaCnpj: string;
   readonly contratoId: string;
+  /** (ADR-0067) Importação de um contrato em PDF e o documento dela. */
+  readonly importacaoContratoId: string;
+  readonly documentoContratoId: string;
+  /** Aditivo esperando decisão (gravado direto no banco, por `semearAditivo`). */
+  readonly aditivoContratoId: string;
   /** (Etapa 4b, parte 3) Conta a pagar manual em aberto (contraparte em texto, categoria de despesa). */
   readonly tituloId: string;
   /** (0.85.0) O arquivo original guardado nessa conta. */
@@ -130,9 +137,21 @@ export async function semearComercial(
     ),
     'contrato',
   );
-  const ativado = await nav.post(`/company-contracts/${contrato.id}/activate`, { version: contrato.version }, chave());
-  if (ativado.status !== 200)
-    throw new Error(`ativação do contrato: ${ativado.status} ${JSON.stringify(ativado.body)}`);
+  // Quem lança não ativa (ADR-0067, item 27).
+  const owner = createOwnerClient(1);
+  try {
+    await activateAsOther(owner, contrato.id);
+  } finally {
+    await owner.$disconnect();
+  }
+  // (ADR-0067) Um PDF fictício na importação de contratos.
+  const envio = await nav.post(
+    '/company-contract-imports/files',
+    syntheticPdf({ lines: [`Contrato de convênio fictício da rede ${rotulo}`] }),
+    { headers: { 'Content-Type': 'application/pdf', 'X-File-Name': 'contrato.pdf' } },
+  );
+  if (envio.status !== 200) throw new Error(`importação de contrato: ${envio.status} ${JSON.stringify(envio.body)}`);
+  const importado = envio.body as { importId: string; documentId: string };
   const titulos = await created<{ items: { id: string }[] }>(
     nav.post(
       '/finance/titles',
@@ -278,6 +297,9 @@ export async function semearComercial(
     empresaNome,
     empresaCnpj,
     contratoId: contrato.id,
+    importacaoContratoId: importado.importId,
+    documentoContratoId: importado.documentId,
+    aditivoContratoId: '',
     tituloId: titulos.items[0]!.id,
     arquivoDaContaId: (
       await created<{ id: string }>(
@@ -328,6 +350,27 @@ export async function semearDevolucao(owner: PrismaClient, tenantId: string, c: 
   return { ...c, devolucaoId: row!.id };
 }
 
+export async function semearAditivo(
+  owner: PrismaClient,
+  tenantId: string,
+  createdBy: string,
+  c: Comercial,
+): Promise<Comercial> {
+  const { id } = await inTenant(owner, tenantId, (tx) =>
+    tx.companyContractAmendment.create({
+      data: {
+        tenantId,
+        contractId: c.contratoId,
+        sequence: 1,
+        effectiveOn: new Date('2027-01-01'),
+        changes: { terms: [], prices: [], keptPrices: 0 },
+        createdBy,
+      },
+    }),
+  );
+  return { ...c, aditivoContratoId: id };
+}
+
 /** Ids da configuração comercial (para conferir que nenhuma resposta do outro tenant os traz). */
 export const idsComerciais = (c: Comercial): string[] => [
   c.servicoId,
@@ -349,6 +392,9 @@ export const idsComerciais = (c: Comercial): string[] => [
   c.devolucaoId,
   c.empresaId,
   c.contratoId,
+  c.importacaoContratoId,
+  c.documentoContratoId,
+  c.aditivoContratoId,
   c.tituloId,
   c.despesaFixaId,
   c.baixaId,

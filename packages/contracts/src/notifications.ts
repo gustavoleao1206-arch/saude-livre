@@ -7,17 +7,23 @@ import { StockAlertKindSchema, StockAlertSchema } from './stock.js';
 // ADR-0025 (M14a e M14c): a central de avisos junta, na hora, os alertas que os módulos já calculam para quem lê, na
 // unidade pedida. Sem tabela de avisos: só o "visto" por pessoa e a configuração das rotinas prontas da rede.
 
-export const NOTIFICATION_SOURCES = ['stock', 'finance', 'sales'] as const;
+/** `companies` (0.89.0, ADR-0067): os prazos dos contratos de empresa. */
+export const NOTIFICATION_SOURCES = ['stock', 'finance', 'sales', 'companies'] as const;
 export const NotificationSourceSchema = z.enum(NOTIFICATION_SOURCES);
 export type NotificationSource = z.infer<typeof NotificationSourceSchema>;
 export const NOTIFICATION_SOURCE_LABELS: Record<NotificationSource, string> = {
   stock: 'Estoque',
   finance: 'Financeiro',
   sales: 'Vendas e caixa',
+  companies: 'Empresas e contratos',
 };
 
+export const CONTRACT_ALERT_KINDS = ['contract_renewal', 'contract_ends', 'contract_adjustment'] as const;
+export const ContractAlertKindSchema = z.enum(CONTRACT_ALERT_KINDS);
+export type ContractAlertKind = z.infer<typeof ContractAlertKindSchema>;
+
 /** `módulo:tipo:entidade` (a entidade, ou a unidade quando o alerta não aponta uma). */
-export const NOTIFICATION_KEY_PATTERN = /^(stock|finance|sales):[a-z_]{3,60}:[0-9a-z-]{4,36}$/;
+export const NOTIFICATION_KEY_PATTERN = /^(stock|finance|sales|companies):[a-z_]{3,60}:[0-9a-z-]{4,36}$/;
 export const NotificationKeySchema = z
   .string({ error: 'Chave do aviso inválida' })
   .max(120)
@@ -47,6 +53,7 @@ export const NotificationSchema = z
     }),
     z.object({ source: z.literal('finance'), kind: FinanceAlertKindSchema, entityType: z.null(), ...common }),
     z.object({ source: z.literal('sales'), kind: SalesAlertKindSchema, entityType: z.null(), ...common }),
+    z.object({ source: z.literal('companies'), kind: ContractAlertKindSchema, entityType: z.null(), ...common }),
   ])
   .meta({ id: 'Notification' });
 export type Notification = z.infer<typeof NotificationSchema>;

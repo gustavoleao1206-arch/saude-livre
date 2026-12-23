@@ -140,6 +140,12 @@ function AppointmentForm({ patient, schedule }: { patient: C.PatientListItem; sc
     .join();
   const requestedSlot = z.iso.datetime({ offset: true }).safeParse(search.get("startsAt"));
   const [choice, setChoice] = useState<SlotChoice>({ startsAt: requestedSlot.success ? requestedSlot.data : "" });
+  // (ADR-0068) O dia do retorno, quando a pessoa chega por "Agendar retorno": os horários abrem nele.
+  const requestedDay = z.iso.date().safeParse(search.get("dia"));
+  const returnDay =
+    requestedDay.success && requestedDay.data >= C.localDateTimeOf(new Date(), schedule.timezone).date
+      ? requestedDay.data
+      : undefined;
   const [created, setCreated] = useState<C.AppointmentDetail>();
   const resultHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -196,6 +202,7 @@ function AppointmentForm({ patient, schedule }: { patient: C.PatientListItem; sc
           schedule={schedule}
           vaccineId={new Set(items.map((i) => i.vaccineId)).size === 1 ? items[0]?.vaccineId : undefined}
           value={choice}
+          initialDate={choice.startsAt ? undefined : returnDay}
           onChange={setChoice}
           error={action.fields.startsAt ?? action.fields.overbookReason}
         />

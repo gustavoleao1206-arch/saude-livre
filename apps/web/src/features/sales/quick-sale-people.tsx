@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useId, useState } from "react";
+import { useCallback, useId, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { CalendarDays, Check, Search, UserRound, UsersRound, X } from "lucide-react";
 import * as C from "@sl/contracts";
@@ -155,6 +155,7 @@ export function Identification({
   contracts,
   contract,
   records,
+  children,
 }: {
   cart: Cart;
   person: Person | null;
@@ -165,6 +166,8 @@ export function Identification({
   contract?: C.CompanyContract | null;
   /** (ADR-0065) Com a ficha nova: abre o cadastro com a volta para esta venda. */
   records?: { open: OpenRecord; create: () => void };
+  /** (ADR-0067) A escolha do convênio, na venda à pessoa. */
+  children?: ReactNode;
 }) {
   const { can, patients } = useCommerce();
   const payerId = cart.payer?.personId,
@@ -205,7 +208,8 @@ export function Identification({
                 disabled={locked || (kind === "company" && cart.rows.some((r) => r.itemKind === "package"))}
                 className="rounded-lg px-3 py-1 text-xs font-medium aria-pressed:bg-background aria-pressed:shadow-sm disabled:opacity-70"
                 onClick={() => {
-                  if (kind !== cart.customerKind) edit({ customerKind: kind, payer: null, contractId: "" });
+                  if (kind !== cart.customerKind)
+                    edit({ customerKind: kind, payer: null, contractId: "", agreement: undefined });
                 }}
               >
                 {kind === "company" ? "Empresa" : "Particular"}
@@ -327,6 +331,7 @@ export function Identification({
                 : ", com primeiro vencimento em " + countLabel(contract.paymentTermDays, "dia") + ".")}
         </p>
       )}
+      {children}
       {locked && (
         <p className="text-xs text-muted-foreground">
           Tipo de cliente e contrato ficam definidos no primeiro salvamento.

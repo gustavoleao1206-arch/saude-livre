@@ -272,17 +272,9 @@ function CompanyDetail({ id }: { id: string }) {
     </>
   );
 }
-function CompanyForm({
-  company,
-  onDone,
-  onConflict = () => {},
-}: {
-  company?: C.ClientCompany;
-  onDone: () => void;
-  onConflict?: () => void;
-}) {
-  const { companies } = useCommerce();
-  const defaults = {
+/** Os valores do cadastro no formulário: vazio no lugar de nulo. */
+export function companyFormDefaults(company?: C.ClientCompany) {
+  return {
     ...company,
     cnpj: company?.cnpj ?? "",
     corporateName: company?.corporateName ?? "",
@@ -303,17 +295,31 @@ function CompanyForm({
       uf: "",
     },
   };
+}
+/** A UF em branco vira nula, e o endereço vai inteiro. */
+export const companyFormSchema = (company?: C.ClientCompany) =>
+  z.preprocess(
+    (value) => {
+      const v = value as Record<string, unknown>;
+      const address = v.address as Record<string, unknown> | undefined;
+      return { ...v, address: address ? { ...address, uf: address.uf || null } : null };
+    },
+    company ? C.ClientCompanyUpdateRequestSchema : C.ClientCompanyCreateRequestSchema,
+  );
+function CompanyForm({
+  company,
+  onDone,
+  onConflict = () => {},
+}: {
+  company?: C.ClientCompany;
+  onDone: () => void;
+  onConflict?: () => void;
+}) {
+  const { companies } = useCommerce();
   return (
     <CommerceForm
-      schema={z.preprocess(
-        (value) => {
-          const v = value as Record<string, unknown>;
-          const address = v.address as Record<string, unknown> | undefined;
-          return { ...v, address: address ? { ...address, uf: address.uf || null } : null };
-        },
-        company ? C.ClientCompanyUpdateRequestSchema : C.ClientCompanyCreateRequestSchema,
-      )}
-      defaults={defaults}
+      schema={companyFormSchema(company)}
+      defaults={companyFormDefaults(company)}
       label="Salvar empresa"
       onSave={async (v) => {
         if (company)

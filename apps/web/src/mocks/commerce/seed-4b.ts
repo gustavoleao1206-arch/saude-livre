@@ -2,6 +2,7 @@ import * as C from "@sl/contracts";
 import { getMockSession } from "@/mocks/session";
 import { getSuppliesStore } from "@/mocks/supplies/store";
 import { emptyAddress } from "./companies";
+import { contractDefaults } from "./contract-terms";
 import { issueInvoice } from "./invoice";
 import { newTitle, refreshTitle, titleView } from "./titles";
 import { clone, commerceId as cid, day, money, now, post, stamp, type CommerceStore } from "./store";
@@ -41,6 +42,19 @@ function seedBank(db: CommerceStore, on: (daysAgo: number) => string, imported: 
     },
   ];
 }
+const plainItem = {
+  unitId: null,
+  unitName: null,
+  quantity: 1,
+  listPrice: null,
+  discountPercent: null,
+  paymentMethod: null,
+  description: null,
+};
+const contracted = (vaccine: { id: string; name: string }) => [
+  { itemKind: "vaccine", itemId: vaccine.id, itemName: vaccine.name, price: "90.00" },
+  { itemKind: "service", itemId: cid(500), itemName: "Taxa domiciliar sintética", price: "30.01" },
+];
 export function seed4b(db: CommerceStore, s: C.SessionContext) {
   const admin = getMockSession("admin"),
     finance = getMockSession("financeiro"),
@@ -70,32 +84,37 @@ export function seed4b(db: CommerceStore, s: C.SessionContext) {
   for (const [i, status] of (["draft", "active", "ended"] as const).entries())
     db.contracts.push(
       C.CompanyContractSchema.parse({
+        ...contractDefaults(u),
         id: cid(1010 + i),
         number: i + 1,
         company: db.companies[0],
-        unitId: u.id,
-        unitName: u.name,
         startsOn: "2026-01-01",
         endsOn: "2030-12-31",
-        inForce: status === "active",
         paymentTermDays: 0,
         installments: 3,
         lateFinePercent: "2.00",
         lateInterestPercent: "1.00",
         modality: "prepaid",
         status,
-        salesCount: 0,
-        version: 1,
-        withholding: null,
         createdAt: now(),
         updatedAt: now(),
         notes: "Contrato sintético de demonstração",
-        prices:
+        prices: status === "draft" ? [] : contracted(vaccine),
+        priceTables:
           status === "draft"
             ? []
             : [
-                { itemKind: "vaccine", itemId: vaccine.id, itemName: vaccine.name, price: "90.00" },
-                { itemKind: "service", itemId: cid(500), itemName: "Taxa domiciliar sintética", price: "30.01" },
+                {
+                  sequence: 0,
+                  validFrom: "2026-01-01",
+                  validTo: null,
+                  status: "approved",
+                  origin: "manual",
+                  current: true,
+                  items: contracted(vaccine).map((item) => ({ ...plainItem, ...item })),
+                  created: stamp(finance),
+                  approved: stamp(admin),
+                },
               ],
         created: stamp(finance),
         activated: status === "draft" ? null : stamp(admin),

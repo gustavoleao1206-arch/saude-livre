@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,6 +34,8 @@ function Registry({ userId }: { userId: string }) {
 }
 function RegistryForm({ userId, initial }: { userId: string; initial: C.ProfessionalRegistryDetail | null }) {
   const { api } = useApplications();
+  // (ADR-0066) Quem vem do Envio ao DATASUS chega com o campo que falta em foco.
+  const wanted = useSearchParams().get("abrir") === "cns" && !initial?.cnsHint;
   const [value, setValue] = useState<C.ProfessionalRegistry>(initial ?? { council: "COREN", number: "", uf: "" });
   const [cns, setCns] = useState("");
   const [cnsMode, setCnsMode] = useState<"unchanged" | "replace" | "remove">("unchanged");
@@ -159,6 +162,7 @@ function RegistryForm({ userId, initial }: { userId: string; initial: C.Professi
           <Field id="registry-cns" label="CNS do vacinador (opcional)" error={errors.cns}>
             <Input
               id="registry-cns"
+              autoFocus={wanted}
               inputMode="numeric"
               autoComplete="off"
               maxLength={18}

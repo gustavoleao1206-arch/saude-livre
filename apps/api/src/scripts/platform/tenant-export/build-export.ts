@@ -169,6 +169,9 @@ export interface BuildExportResult {
   readonly rows: number;
 }
 
+/** As tabelas do envio à RNDS com texto cifrado para o paciente: o vínculo vem da aplicação. */
+const RNDS_TABLES: ReadonlySet<string> = new Set(['rnds_outbox', 'rnds_events', 'rnds_versions']);
+
 /** Uma tabela para o CSV, pelo cursor (memória limitada), com as colunas cifradas abertas. */
 async function exportTable(
   tx: TenantTransactionClient,
@@ -184,9 +187,10 @@ async function exportTable(
     ...plan.map((c, i) => (c.decrypt ? `${ident(c.source)} AS "c${i}"` : `${ident(c.source)}::text AS "c${i}"`)),
     ...[...needed].map((name) => {
       // A fila guarda só o id da aplicação. Deriva o dado associado no mesmo cursor, sem coluna extra no CSV.
-      if (description.table === 'rnds_outbox' && name === 'patient_person_id') {
+      if (RNDS_TABLES.has(description.table) && name === 'patient_person_id') {
+        const table = ident(description.table);
         return `(SELECT a.patient_person_id::text FROM vaccine_applications a
-                  WHERE a.tenant_id = rnds_outbox.tenant_id AND a.id = rnds_outbox.application_id)
+                  WHERE a.tenant_id = ${table}.tenant_id AND a.id = ${table}.application_id)
                 AS "n_patient_person_id"`;
       }
       return `${ident(name)}::text AS ${ident(`n_${name}`)}`;

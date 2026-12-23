@@ -335,6 +335,20 @@ describe('leitor de texto de PDF (ADR-0037)', () => {
     }
   });
 
+  it('milhões de algarismos seguidos num stream não travam a leitura', () => {
+    const pdf = buildPdf([
+      CATALOG,
+      PAGES,
+      page('[5 0 R]'),
+      HELVETICA,
+      flate(`BT /F1 10 Tf (${LINHA}) Tj ET`),
+      { dict: '', data: Buffer.alloc(3_000_000, '0') },
+    ]);
+    const start = performance.now();
+    expect(textsOf(pdf)).toEqual([LINHA]);
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
+
   it('acima do teto de tamanho: too_large (o padrão é 5 MB)', () => {
     const pdf = simplePdf(flate(`BT /F1 10 Tf (${LINHA}) Tj ET`));
     expect(extractPdfText(pdf, { maxInputBytes: 100 })).toEqual({ ok: false, reason: 'too_large' });

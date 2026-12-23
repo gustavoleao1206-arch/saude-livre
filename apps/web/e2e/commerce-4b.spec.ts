@@ -80,10 +80,19 @@ test("cadastra empresa, contrato, ativa e vende com fatura", async ({ page, cont
   await page.getByRole("table", { name: "Contratos", exact: true }).getByRole("link").first().click();
   await expect(page).toHaveURL(/\/empresas\/contratos\/[^/]+$/);
   const contractId = new URL(page.url()).pathname.split("/").at(-1)!;
+  // Quem lançou não ativa (ADR-0067, item 27): outra pessoa que cuida das empresas ativa.
+  await expect(page.getByText(/^Quem lançou ou alterou não ativa/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ativar contrato", exact: true })).toHaveCount(0);
+  const contractUrl = page.url();
+  await page.goto("about:blank");
+  await useProfile(context, "financeiro");
+  await page.goto(contractUrl);
   await page.getByRole("button", { name: "Ativar contrato", exact: true }).click();
   await confirm(page.getByRole("dialog"));
   // T-0051: o encerramento é o "Excluir" do contrato ativo.
   await expect(page.getByRole("button", { name: "Excluir", exact: true })).toBeEnabled();
+  await page.goto("about:blank");
+  await useProfile(context, "admin");
   await page.goto("/vendas/nova");
   await page.getByLabel("Cliente da venda", { exact: true }).selectOption("company");
   await page.getByLabel("Contrato ativo da unidade", { exact: true }).selectOption(contractId);

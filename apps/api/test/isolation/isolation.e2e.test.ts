@@ -24,6 +24,7 @@ import {
   apuracaoDe,
   bemDe,
   catalogoDe,
+  centralDe,
   contabilDe,
   cotacaoDe,
   pendenteDe,
@@ -63,7 +64,7 @@ import {
   vinculosDe,
 } from './support.js';
 import { semearFamilia } from '../support/patients.js';
-import { semearComercial, semearDevolucao } from '../support/commerce.js';
+import { semearAditivo, semearComercial, semearDevolucao } from '../support/commerce.js';
 import { semearAgenda } from '../support/appointments.js';
 import { semearOrcamentoDePacote, semearPacotes } from '../support/packages.js';
 import { semearExportacao } from '../support/tenant-exports.js';
@@ -146,6 +147,9 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
     // ADR-0060: a foto, a bula e a ficha clínica de cada rede.
     await catalogoDe(m, m.A);
     await catalogoDe(m, m.B);
+    // ADR-0068: uma dose aplicada, uma previsão e uma reação de cada rede.
+    await centralDe(m, m.A);
+    await centralDe(m, m.B);
   }, 180_000);
 
   afterAll(async () => {
@@ -820,15 +824,25 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
   const suprimentosA = await semearSuprimentos(admin, 'A', un.MCZ, t.clock.now(), un.REC);
   const suprimentosB = await semearSuprimentos(adminB, 'B', redeB.unidades.BEL, t.clock.now(), redeB.unidades.MAO);
   // (Etapa 4a) Configuração comercial e financeira em cada rede, pela API.
-  const comercialA = await semearDevolucao(
+  const comercialA = await semearAditivo(
     owner,
     tenantA,
-    await semearComercial(admin, 'A', un.MCZ, leA.id, suprimentosA.vacinaId, familiaA),
+    net.admin.id,
+    await semearDevolucao(
+      owner,
+      tenantA,
+      await semearComercial(admin, 'A', un.MCZ, leA.id, suprimentosA.vacinaId, familiaA),
+    ),
   );
-  const comercialB = await semearDevolucao(
+  const comercialB = await semearAditivo(
     owner,
     redeB.tenantId,
-    await semearComercial(adminB, 'B', redeB.unidades.BEL, redeB.legalEntityId, suprimentosB.vacinaId, familiaB),
+    redeB.admin.id,
+    await semearDevolucao(
+      owner,
+      redeB.tenantId,
+      await semearComercial(adminB, 'B', redeB.unidades.BEL, redeB.legalEntityId, suprimentosB.vacinaId, familiaB),
+    ),
   );
   // (M07a) Grade, exceção e um agendamento em cada rede, pela API.
   const agendaA = await semearAgenda(admin, un.MCZ, suprimentosA.vacinaId, familiaA.filhoId, t.clock);

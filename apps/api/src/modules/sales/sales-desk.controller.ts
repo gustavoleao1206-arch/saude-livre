@@ -5,6 +5,7 @@ import {
   type SaleOtherUnitList,
 } from '@sl/contracts';
 import { CurrentRequest, type RequestMeta } from '../../core/http/request-meta.js';
+import { notedDoseStands } from '../fiscal/fiscal-notes.js';
 import { SalePaymentsService } from './sale-payments.service.js';
 import { Body, Controller, HttpCode, Inject, Post } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -259,7 +260,8 @@ function deskQuery(
    SELECT f.id,f.sale_id,f.kind,f.amount,f.status,f.attempts,f.updated_at,f.created_at,f.environment,f.rejection_code,f.next_attempt_at,
     f.status='authorized' AND CASE WHEN f.entitlement_id IS NULL THEN f.amount<>coalesce(b.note_amount,s.total)
      ELSE d.application_id IS NULL OR coalesce(f.amount<>x.amount,false) OR EXISTS(SELECT 1 FROM fiscal_document_snapshot_items n
-      WHERE n.tenant_id=tid AND n.snapshot_id=f.snapshot_id AND n.application_id<>d.application_id) END differs
+      WHERE n.tenant_id=tid AND n.snapshot_id=f.snapshot_id AND n.application_id<>d.application_id
+       AND NOT ${notedDoseStands(sql`n.application_id`, sql`d.application_id`, sql`scope.zone`)}) END differs
    FROM fiscal_documents f JOIN sales_here s ON s.id=f.sale_id AND s.legal_entity_id=f.legal_entity_id CROSS JOIN scope
    LEFT JOIN by_dose b ON b.sale_id=f.sale_id LEFT JOIN dose_notes d ON d.entitlement_id=f.entitlement_id
    LEFT JOIN repriced x ON x.entitlement_id=f.entitlement_id

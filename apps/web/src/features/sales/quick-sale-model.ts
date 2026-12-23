@@ -26,6 +26,8 @@ export type Cart = {
   customerKind: C.SaleCustomerKind;
   payer: Person | null;
   contractId: string;
+  /** (ADR-0067) O convênio da venda à pessoa. Ausente: a venda nunca teve um; nulo: a pessoa tirou. */
+  agreement?: { contractId: string; confirmed: boolean } | null;
   rows: Row[];
   discount: Discount;
   notes: string;
@@ -43,6 +45,7 @@ export function asCart(sale?: C.Sale): Cart {
   return {
     customerKind: sale?.customerKind ?? "person",
     contractId: sale?.company?.contractId ?? "",
+    ...(sale?.agreement && { agreement: { contractId: sale.agreement.contractId, confirmed: true } }),
     payer: sale?.payer ?? null,
     discount: asDiscount(sale?.saleDiscount),
     notes: sale?.notes ?? "",
@@ -68,6 +71,18 @@ export function asCart(sale?: C.Sale): Cart {
   };
 }
 
+const peopleIn = ({ payer, rows }: Cart) =>
+  [payer, ...rows.map((r) => r.beneficiary)].flatMap((p) => (p ? [p.personId] : []));
+/** (ADR-0067) O direito ao convênio foi conferido para quem estava na venda: gente nova pede outra confirmação. */
+export function recheckAgreement(before: Cart, after: Cart, was: Person | null, now: Person | null): Cart {
+  if (!after.agreement?.confirmed || after.agreement !== before.agreement) return after;
+  // A pessoa escolhida para os próximos itens também conta: é dela que se confere o direito antes do primeiro item.
+  const known = new Set([...peopleIn(before), was?.personId]);
+  return [...peopleIn(after), ...(now ? [now.personId] : [])].every((id) => known.has(id))
+    ? after
+    : { ...after, agreement: { ...after.agreement, confirmed: false } };
+}
+
 export type Choice = Pick<C.SaleCurrentPrice, "itemId" | "itemKind" | "itemName">;
 export function newRow(item: Choice, key: string, person: Person | null): Row {
   const { itemId, itemName, itemKind } = item;
@@ -84,6 +99,48 @@ export function newRow(item: Choice, key: string, person: Person | null): Row {
 }
 export const itemKey = (item: Pick<Choice, "itemId" | "itemKind">) => item.itemKind + ":" + item.itemId;
 export const available = (stock: Stock) => Math.max(0, stock.available - stock.promised) + stock.ownReserved;
+
+/** O preço que a venda usa: o da tabela da clínica ou o do contrato (com a tabela da clínica ao lado). */
+export type Price = C.SaleCurrentPrice & { agreement?: { name: string; number: number; regularPrice: string | null } };
+/** A tabela da clínica com os itens do convênio pelo preço dele. O que ficou fora do convênio segue a clínica. */
+export function agreementPrices(prices: C.SaleCurrentPrice[], agreement?: C.SaleAgreement): Price[] {
+  if (!agreement) return prices;
+  const table = new Map<string, Price>(prices.map((p) => [itemKey(p), p]));
+  for (const { itemKind, itemId, itemName, price, regularPrice } of agreement.items) {
+    const regular = table.get(itemKey({ itemKind, itemId }));
+    table.set(itemKey({ itemKind, itemId }), {
+      itemKind,
+      itemId,
+      itemName,
+      price,
+      source: regular?.source ?? "network",
+      validFrom: regular?.validFrom ?? new Date(0).toISOString(),
+      unitPriceOlderThanNetwork: false,
+      agreement: { name: agreement.companyName, number: agreement.contractNumber, regularPrice },
+    });
+  }
+  return [...table.values()];
+}
+/** A tabela que vale hoje no contrato da empresa, com o preço próprio da unidade antes do geral. */
+export function contractPrices(contract: C.CompanyContract, unitId: string): Price[] {
+  const items = contract.priceTables.find((t) => t.current)?.items ?? [];
+  return [...new Map(items.map((i) => [itemKey(i), i])).values()].flatMap((i) => {
+    const own = C.contractPriceFor(items, i, unitId);
+    return own
+      ? [
+          {
+            itemKind: own.itemKind,
+            itemId: own.itemId,
+            itemName: own.itemName,
+            price: own.price,
+            source: "network" as const,
+            validFrom: contract.createdAt,
+            unitPriceOlderThanNetwork: false,
+          },
+        ]
+      : [];
+  });
+}
 
 function readDiscount(d: Discount, base: bigint) {
   if (!d.value.trim()) return { amount: 0n, input: null };
@@ -107,7 +164,7 @@ function readDiscount(d: Discount, base: bigint) {
  * Mesmas bases, limites e rateio de centavos do cálculo de venda. A API relê os preços e decide a alçada.
  * Sem `contracting` (tela anterior), as escolhas da contratação não vão no pedido e o servidor mantém as gravadas.
  */
-export function quote(cart: Cart, prices: C.SaleCurrentPrice[], limit: string, unitId: string, contracting = false) {
+export function quote(cart: Cart, prices: Price[], limit: string, unitId: string, contracting = false) {
   const table = new Map(prices.map((p) => [itemKey(p), p]));
   const items: C.SaleItemRequest[] = [];
   const amounts: bigint[] = [];
@@ -120,10 +177,12 @@ export function quote(cart: Cart, prices: C.SaleCurrentPrice[], limit: string, u
     const base = C.moneyToCents(p.price) * BigInt(row.quantity);
     const own = readDiscount(row.discount, base);
     if (own.amount === undefined) return { error: row.itemName + " · " + own.error };
+    if (p.agreement && own.input)
+      return { error: row.itemName + " · o preço do convênio não aceita outro desconto. Tire o desconto do item." };
     gross += base;
     amounts.push(base - own.amount);
     items.push({
-      ...(row.packageQuote && { packageQuote: row.packageQuote }),
+      ...(row.packageQuote && !p.agreement && { packageQuote: row.packageQuote }),
       ...(row.sourceAppointmentItemId && { sourceAppointmentItemId: row.sourceAppointmentItemId }),
       ...(contracting &&
         row.itemKind === "package" && { parties: choiceRequest(row.parties, row.beneficiary?.personId) }),
@@ -139,6 +198,8 @@ export function quote(cart: Cart, prices: C.SaleCurrentPrice[], limit: string, u
   const net = amounts.reduce((a, b) => a + b, 0n);
   const sale = readDiscount(cart.discount, net);
   if (sale.amount === undefined) return { error: sale.error };
+  if (sale.input && cart.rows.some((row) => table.get(itemKey(row))?.agreement))
+    return { error: "O preço do convênio não aceita outro desconto. Tire o desconto na venda." };
   const total = net - sale.amount,
     discount = gross - total;
   const shares = C.allocateLargestRemainder(sale.amount, amounts);
@@ -150,10 +211,15 @@ export function quote(cart: Cart, prices: C.SaleCurrentPrice[], limit: string, u
     effective: C.effectiveDiscountPercent(discount, gross),
     approval: gross > 0n && (total === 0n || discount * 10000n > gross * C.percentToBasisPoints(limit)),
   };
+  if (cart.agreement && !cart.agreement.confirmed)
+    return { totals, error: "Confirme que a pessoa tem direito ao convênio." };
   const parsed = C.SaleCreateRequestSchema.safeParse({
     unitId,
     customerKind: cart.customerKind,
     contractId: cart.contractId || null,
+    ...(cart.agreement !== undefined && {
+      agreement: cart.agreement && { contractId: cart.agreement.contractId, eligibilityConfirmed: true },
+    }),
     payerPersonId: cart.payer?.personId ?? null,
     items,
     saleDiscount: sale.input,
@@ -165,7 +231,7 @@ export type Quote = ReturnType<typeof quote>;
 
 const normalize = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
 
-export function catalogSearch(prices: C.SaleCurrentPrice[], stock: Stock[], query: string, company: boolean) {
+export function catalogSearch(prices: Price[], stock: Stock[], query: string, company: boolean) {
   const byKey = new Map<string, Choice>();
   for (const p of prices) byKey.set(itemKey(p), p);
   for (const v of stock) {

@@ -1,8 +1,10 @@
 import { parentPort } from 'node:worker_threads';
 import { type DocumentFields, readDocumentFields, readDocumentText } from './document-fields.js';
 import type { DocumentPage } from './document-layout.js';
-import { pdfLayout } from './pdf-layout.js';
-import { parsePdf, pdfTexts } from './pdf-text.js';
+import { type ContractReading, readContract } from './contract-reading.js';
+import type { ContractPage } from './contract-text.js';
+import { type PageFrame, pdfLayout, pdfPageImages, type PlacedImage, wordBox } from './pdf-layout.js';
+import { type ParsedPdf, parsePdf, pdfTexts } from './pdf-text.js';
 
 /**
  * A thread que abre o documento (ADR-0064). O arquivo costuma vir de fora da rede: um PDF feito para travar o leitor gasta o tempo e a
@@ -15,7 +17,11 @@ export interface FieldOptions {
 }
 export type ParserJob =
   | { readonly kind: 'pdf'; readonly bytes: Uint8Array; readonly images: boolean }
-  | { readonly kind: 'fields'; readonly extra: readonly DocumentPage[]; readonly options: FieldOptions };
+  | { readonly kind: 'fields'; readonly extra: readonly DocumentPage[]; readonly options: FieldOptions }
+  // (ADR-0067) O contrato de empresa: mais páginas, uma imagem por vez e a origem de cada campo.
+  | { readonly kind: 'contract'; readonly bytes: Uint8Array; readonly maxPages: number }
+  | { readonly kind: 'contract-image'; readonly page: number; readonly maxPages: number }
+  | { readonly kind: 'contract-fields'; readonly extra: readonly ContractPage[] };
 
 export interface PdfSummary {
   /** `encrypted`: pede senha. `damaged`: não abre. */
@@ -32,6 +38,14 @@ export interface FieldsReading {
   readonly fields: DocumentFields;
   /** Achou um código ou uma chave no texto corrido, fora das páginas. */
   readonly found: boolean;
+}
+
+export interface ContractSummary {
+  readonly problem: 'encrypted' | 'damaged' | null;
+  /** `text`: tem texto que serve. `image`: escaneada. `empty`: em branco. `unread`: tem algo que não deu para ler. */
+  readonly pages: readonly ('text' | 'image' | 'empty' | 'unread')[];
+  /** O arquivo tem mais páginas que o limite. */
+  readonly more: boolean;
 }
 
 let pages: DocumentPage[] = [];
@@ -60,6 +74,63 @@ function readFields(extra: readonly DocumentPage[], options: FieldOptions): Fiel
   return loose ? { fields: readDocumentFields([...all, loose], options), found: true } : { fields, found: false };
 }
 
+let contract: ParsedPdf | null = null;
+let contractPages: ContractPage[] = [];
+
+/** Um contrato escaneado é maior que uma nota: os tetos acompanham. */
+const CONTRACT_LIMITS = {
+  maxInputBytes: 16 * 1024 * 1024,
+  maxStreamOutput: 40 * 1024 * 1024,
+  maxTotalOutput: 96 * 1024 * 1024,
+};
+
+/** O texto é de gente: quase só letras, números e pontuação. A fonte sem tabela de letras vira símbolos soltos. */
+function readable(page: DocumentPage): boolean {
+  const text = page.words.map((w) => w.text).join('');
+  const good = text.match(/[\p{Script=Latin}\d.,;:/()%$ºª°§"'“”‘’–—!?@&+*_=|•-]/gu)?.length ?? 0;
+  const letters = text.match(/\p{Script=Latin}/gu)?.length ?? 0;
+  return good >= text.length * 0.8 && letters >= text.length * 0.3;
+}
+
+function openContract(bytes: Uint8Array, maxPages: number): ContractSummary {
+  const parsed = parsePdf(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), CONTRACT_LIMITS);
+  if (!parsed.ok) return { problem: parsed.reason === 'encrypted' ? 'encrypted' : 'damaged', pages: [], more: false };
+  contract = parsed.pdf;
+  const layout = pdfLayout(parsed.pdf, { images: false, frames: true, maxPages: maxPages + 1 });
+  if (layout.length === 0) return { problem: 'damaged', pages: [], more: false };
+  const states = layout.slice(0, maxPages).map((page, i) => {
+    if (page.words.length === 0) return page.scanned ? 'image' : 'empty';
+    if (page.scanned) return 'image';
+    if (!readable(page)) return 'unread';
+    const frame = page.frame as PageFrame;
+    contractPages.push({ number: i + 1, words: page.words.map((w) => ({ ...w, box: wordBox(w, frame) })) });
+    return 'text';
+  });
+  return { problem: null, pages: states, more: layout.length > maxPages };
+}
+
+const contractImages = (page: number, maxPages: number): PlacedImage[] =>
+  contract ? pdfPageImages(contract, page, maxPages) : [];
+
+const contractFields = (extra: readonly ContractPage[]): ContractReading =>
+  readContract([...contractPages, ...extra].sort((a, b) => a.number - b.number));
+
+function answer(job: ParserJob): unknown {
+  switch (job.kind) {
+    case 'pdf':
+      return openPdf(job.bytes, job.images);
+    case 'fields':
+      return readFields(job.extra, job.options);
+    case 'contract':
+      contractPages = [];
+      return openContract(job.bytes, job.maxPages);
+    case 'contract-image':
+      return contractImages(job.page, job.maxPages);
+    case 'contract-fields':
+      return contractFields(job.extra);
+  }
+}
+
 parentPort?.on('message', (job: ParserJob) => {
-  parentPort!.postMessage(job.kind === 'pdf' ? openPdf(job.bytes, job.images) : readFields(job.extra, job.options));
+  parentPort!.postMessage(answer(job));
 });

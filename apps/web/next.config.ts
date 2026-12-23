@@ -24,6 +24,11 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  experimental: {
+    // (ADR-0067) O proxy guarda o corpo em memória até este limite e, acima dele, corta o resto sem avisar. O maior arquivo
+    // aceito é o contrato em PDF, de 15 MB (`CONTRACT_DOCUMENT_MAX_BYTES`); quem recusa o que passa disso é a API.
+    proxyClientMaxBodySize: "16mb",
+  },
   turbopack: {
     rules: {
       // O Tailwind só nos CSS globais. Com `as: "*.css"`, um `.module.css` virava CSS global e o

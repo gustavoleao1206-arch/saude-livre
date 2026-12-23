@@ -167,14 +167,24 @@ async function applicationParties(tx: TenantTransactionClient, applicationId: st
 /**
  * Repasse da dose aplicada em outro CNPJ (M10-5): o CNPJ da venda deve ao CNPJ que aplicou o custo do lote mais a taxa
  * da rede na hora. No mesmo CNPJ ou na mesma empresa (ADR-0054), nada. Devolve o id da linha (ou nulo).
+ *
+ * ADR-0068: na correção do registro, a dose é a mesma. A linha nova repete a taxa do original e, no mesmo lote, o custo: as
+ * três se anulam na conta. Sem linha no original, a correção também não cria.
  */
 export async function postDoseRepasse(
   tx: TenantTransactionClient,
-  input: { tenantId: string; applicationId: string; now: Date; recordedBy: string },
+  input: { tenantId: string; applicationId: string; rectifiesId?: string; now: Date; recordedBy: string },
 ): Promise<string | null> {
   const p = await applicationParties(tx, input.applicationId);
   if (p.same_company) return null;
-  const config = await intercompanyConfig(tx, 'share');
+  let corrected: { lot_id: string; unit_cost: string; fee: string } | undefined;
+  if (input.rectifiesId) {
+    [corrected] = await tx.$queryRaw<{ lot_id: string; unit_cost: string; fee: string }[]>`
+      SELECT lot_id, unit_cost::text AS unit_cost, fee_per_dose::text AS fee FROM intercompany_entries
+       WHERE application_id = ${input.rectifiesId}::uuid AND reverses_entry_id IS NULL`;
+    if (!corrected) return null;
+  }
+  const feePerDose = corrected?.fee ?? (await intercompanyConfig(tx, 'share')).feePerDose;
   return insertEntry(tx, {
     tenantId: input.tenantId,
     kind: 'dose',
@@ -188,8 +198,8 @@ export async function postDoseRepasse(
     stockMovementId: p.stock_movement_id,
     lotId: p.lot_id,
     doses: 1,
-    unitCost: await lotUnitCost(tx, p.lot_id),
-    feePerDose: config.feePerDose,
+    unitCost: corrected?.lot_id === p.lot_id ? corrected.unit_cost : await lotUnitCost(tx, p.lot_id),
+    feePerDose,
     competence: competenceDate(p.timezone, input.now),
     occurredAt: input.now,
     recordedBy: input.recordedBy,

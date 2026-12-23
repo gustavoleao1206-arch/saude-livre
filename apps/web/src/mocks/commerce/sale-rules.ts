@@ -1,11 +1,13 @@
 import { packageDraft, packagePrices, addPackageDoses } from "./packages";
 import * as C from "@sl/contracts";
 import { saleContract } from "./companies";
+import { currentTable } from "./contract-terms";
 import { issueInvoice } from "./invoice";
 import { ProblemError } from "@/lib/api/problem";
 import {
   cents,
   currentPrice,
+  day,
   discountLimit,
   fail,
   find,
@@ -19,15 +21,102 @@ import {
   type StoredSale,
 } from "./store";
 
+/** (ADR-0067) O preço do contrato: o da empresa que paga a fatura ou o do convênio, pago pela pessoa no caixa. */
+export function contractPricing(
+  db: CommerceStore,
+  s: C.SessionContext,
+  unitId: string,
+  sale: { company?: { contractId: string } | null; agreement?: { contractId: string } | null },
+  requireAccess = true,
+) {
+  const payer: C.ContractPayer = sale.company ? "company" : "beneficiary";
+  const key = sale.company?.contractId ?? sale.agreement?.contractId;
+  if (!key) return null;
+  const contract = saleContract(db, s, key, unitId, requireAccess && payer === "company");
+  if (contract.payer !== payer) fail("contract.payer_mismatch");
+  const table = currentTable(contract, day(s, unitId));
+  return {
+    contract,
+    payer,
+    find: (item: { itemKind: string; itemId: string }) => C.contractPriceFor(table?.items ?? [], item, unitId),
+    source: (item: { itemKind: C.SaleItemKind; itemId: string }): C.SaleItemPriceSource => ({
+      contractId: contract.id,
+      contractNumber: contract.number,
+      companyName: contract.company.tradeName ?? contract.company.corporateName,
+      tableSequence: table?.sequence ?? 0,
+      regularPrice: regularPrice(db, s, unitId, item),
+    }),
+  };
+}
+const regularPrice = (
+  db: CommerceStore,
+  s: C.SessionContext,
+  unitId: string,
+  item: { itemKind: C.SaleItemKind; itemId: string },
+) => {
+  try {
+    return currentPrice(db, s, unitId, item.itemKind, item.itemId).price;
+  } catch {
+    return null;
+  }
+};
+/** Os convênios que valem hoje na unidade, com os preços deles. */
+export function unitAgreements(db: CommerceStore, s: C.SessionContext, unitId: string): C.SaleAgreementList {
+  const today = day(s, unitId);
+  return {
+    items: db.contracts
+      .filter(
+        (r) =>
+          r.terms.payer === "beneficiary" &&
+          r.units.some((u) => u.id === unitId) &&
+          C.isContractInForce(r, today) &&
+          find(db.companies, r.company.id).status === "active",
+      )
+      .flatMap((r) => {
+        const table = currentTable(r, today);
+        return table
+          ? [
+              {
+                contractId: r.id,
+                contractNumber: r.number,
+                companyName: r.company.tradeName ?? r.company.corporateName,
+                cnpj: r.company.cnpj,
+                endsOn: r.endsOn,
+                beneficiaries: r.terms.beneficiaries,
+                eligibility: r.terms.eligibility,
+                tableSequence: table.sequence,
+                items: table.items
+                  .filter((i) => i.unitId === null || i.unitId === unitId)
+                  .map(({ itemKind, itemId, itemName, price, quantity }) => ({
+                    itemKind,
+                    itemId,
+                    itemName,
+                    price,
+                    quantity,
+                    regularPrice: regularPrice(db, s, unitId, { itemKind, itemId }),
+                  })),
+              },
+            ]
+          : [];
+      }),
+  };
+}
+
 export function priceItems(
   db: CommerceStore,
   s: C.SessionContext,
   unitId: string,
   items: C.SaleItemRequest[],
   saleDiscount: C.DiscountRequest | null = null,
-  contractId?: string | null,
+  pricing: ReturnType<typeof contractPricing> = null,
 ): C.SaleItem[] {
-  const contract = contractId ? saleContract(db, s, contractId, unitId) : null;
+  const contract = pricing?.payer === "company" ? pricing.contract : null;
+  const agreed = items.map((v) => pricing?.find(v) ?? null);
+  if (pricing?.payer === "beneficiary") {
+    const index = items.findIndex((v, i) => agreed[i] && v.discount);
+    if (index >= 0) fail("contract.agreement_discount", `items.${index}.discount`);
+    if (saleDiscount && agreed.some(Boolean)) fail("contract.agreement_discount", "saleDiscount");
+  }
   const discount = (base: bigint, d: C.DiscountRequest | null | undefined, path: string) => {
     const amount = !d ? 0n : d.kind === "amount" ? cents(d.value) : C.percentOfCents(base, d.value);
     if (amount > base) fail("validation_failed", path, "O desconto não pode ultrapassar o valor dos itens.");
@@ -37,12 +126,11 @@ export function priceItems(
     let p: C.SaleCurrentPrice;
     let beneficiary: C.SaleItem["beneficiary"] = null;
     try {
-      if (contract) {
-        const price =
-          contract.prices.find((p) => p.itemKind === v.itemKind && p.itemId === v.itemId) ??
-          fail("contract.item_not_covered", `items.${i}.itemId`);
-        p = { ...price, source: "network", validFrom: contract.createdAt, unitPriceOlderThanNetwork: false };
-      } else p = currentPrice(db, s, unitId, v.itemKind, v.itemId);
+      const own = agreed[i];
+      if (contract && !own) fail("contract.item_not_covered", `items.${i}.itemId`);
+      if (own)
+        p = { ...own, source: "network", validFrom: pricing!.contract.createdAt, unitPriceOlderThanNetwork: false };
+      else p = currentPrice(db, s, unitId, v.itemKind, v.itemId);
     } catch (e) {
       if (e instanceof ProblemError && ["sale.price_not_found", "package.inactive"].includes(e.code))
         fail(e.code, `items.${i}.itemId`, e.problem.detail);
@@ -65,6 +153,7 @@ export function priceItems(
     return {
       id: key,
       ...(pack ? { package: pack } : {}),
+      ...(agreed[i] ? { priceSource: pricing!.source(v) } : {}),
       itemKind: v.itemKind,
       itemId: v.itemId,
       itemName: p.itemName,
@@ -120,7 +209,7 @@ export function addEntitlements(db: CommerceStore, sale: StoredSale, items = sal
         });
 }
 export function confirmSale(db: CommerceStore, s: C.SessionContext, sale: StoredSale) {
-  if (sale.company) saleContract(db, s, sale.company.contractId, sale.unitId, false);
+  contractPricing(db, s, sale.unitId, sale, false);
   sale.number = Math.max(0, ...db.sales.filter((r) => r.unitId === sale.unitId).map((r) => r.number ?? 0)) + 1;
   sale.status = "confirmed";
   sale.confirmed = stamp(s);

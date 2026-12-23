@@ -5,6 +5,7 @@ import {
   type FiscalSaleNotes,
   moneyToCents,
 } from '@sl/contracts';
+import { type Sql, sql } from '../../core/db/sql.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 
@@ -21,9 +22,25 @@ export interface NoteFacts {
   readonly applicationId: string | null;
   readonly appliedAt: Date | null;
   readonly appliedOn: string | null;
-  /** A aplicação que a nota emitida descreve. */
+  /** A aplicação que a nota emitida descreve (a de hoje, se a correção não mudou nada do que a nota diz). */
   readonly notedApplicationId: string | null;
 }
+
+/**
+ * ADR-0068: a nota da dose diz a vacina, o lote e o dia. Corrigido só o resto do registro (o local, a dose do esquema ou a
+ * hora do mesmo dia), a aplicação de hoje é a que ela descreve, e não há o que conferir. Estornada e aplicada de novo é outra
+ * aplicação, mesmo no mesmo lote. A mesma regra na nota e na tela de vendas.
+ */
+export const notedDoseStands = (noted: Sql, current: Sql, timezone: Sql): Sql => sql`EXISTS (
+  WITH RECURSIVE chain AS (
+    SELECT o.id, o.rectifies_id FROM vaccine_applications o WHERE o.id = ${current}
+    UNION ALL
+    SELECT o.id, o.rectifies_id FROM vaccine_applications o JOIN chain c ON o.id = c.rectifies_id)
+  SELECT 1 FROM chain c
+    JOIN vaccine_applications w ON w.id = c.id
+    JOIN vaccine_applications v ON v.id = ${current}
+   WHERE c.id = ${noted} AND w.product_id = v.product_id AND w.lot_id = v.lot_id
+     AND (w.applied_at AT TIME ZONE ${timezone})::date = (v.applied_at AT TIME ZONE ${timezone})::date)`;
 
 export async function noteFacts(tx: TenantTransactionClient, ids: readonly string[]): Promise<Map<string, NoteFacts>> {
   if (ids.length === 0) return new Map();
@@ -50,14 +67,15 @@ export async function noteFacts(tx: TenantTransactionClient, ids: readonly strin
     SELECT d.id, d.entitlement_id, v.name AS vaccine, a.id AS application_id, a.applied_at,
            (a.applied_at AT TIME ZONE d.timezone)::date::text AS applied_on,
            CASE WHEN d.entitlement_id IS NULL THEN sale_note_amount(d.tenant_id, d.sale_id) ELSE x.amount END AS amount,
-           CASE WHEN d.entitlement_id IS NOT NULL THEN
-             (SELECT i.application_id FROM fiscal_document_snapshot_items i WHERE i.snapshot_id = d.snapshot_id LIMIT 1) END
-             AS noted
+           CASE WHEN ${notedDoseStands(sql`n.id`, sql`a.id`, sql`d.timezone`)} THEN a.id ELSE n.id END AS noted
       FROM d
       LEFT JOIN dose_entitlements e ON e.id = d.entitlement_id
       LEFT JOIN vaccines v ON v.id = e.vaccine_id
       LEFT JOIN vaccine_applications a ON a.entitlement_id = d.entitlement_id AND a.reversed_at IS NULL
-      LEFT JOIN shares x ON x.entitlement_id = d.entitlement_id`;
+      LEFT JOIN shares x ON x.entitlement_id = d.entitlement_id
+      LEFT JOIN LATERAL (
+        SELECT i.application_id AS id FROM fiscal_document_snapshot_items i
+         WHERE d.entitlement_id IS NOT NULL AND i.snapshot_id = d.snapshot_id LIMIT 1) n ON true`;
   return new Map(
     rows.map((r) => [
       r.id,

@@ -366,6 +366,45 @@ export const PROBLEM_CODES = [
     status: 409,
     message: 'Esta aplicação já foi estornada.',
   },
+  /** (0.90.0, ADR-0068) Central de Vacinação: hora anterior, correção do registro, previsão e reação. */
+  {
+    code: 'application.backdate_not_allowed',
+    status: 403,
+    message: 'Registrar uma dose com hora anterior é da gerência. Peça a quem pode corrigir registros.',
+    field: 'appliedAt',
+  },
+  {
+    code: 'application.nothing_to_rectify',
+    status: 422,
+    message: 'Nada mudou. Corrija ao menos um dado do registro.',
+  },
+  {
+    code: 'application.rectification_lot_unavailable',
+    status: 422,
+    message:
+      'Este lote não pode ser o da correção: sem saldo, bloqueado, em recolhimento ou vencido no dia da aplicação.',
+    field: 'lotId',
+  },
+  {
+    code: 'forecast.changed',
+    status: 409,
+    message: 'Outra pessoa já mudou o retorno desta dose. Confira a data atual antes de gravar.',
+  },
+  {
+    code: 'forecast.other_unit',
+    status: 403,
+    message: 'Este retorno foi marcado por outra unidade. Só quem aplica vacinas nela pode trocar a data.',
+  },
+  {
+    code: 'forecast.rules_not_approved',
+    status: 422,
+    message: 'As regras do calendário ainda não foram aprovadas pelo responsável técnico. Deixe para revisão.',
+  },
+  {
+    code: 'reaction.changed',
+    status: 409,
+    message: 'Outra pessoa já anotou neste caso. Leia a anotação nova antes de gravar.',
+  },
   /** (0.10.0, ADR-0014) Dose de outro local já anulada. */
   {
     code: 'external_dose.already_voided',
@@ -793,6 +832,37 @@ export const PROBLEM_CODES = [
     code: 'package_term.not_cancellable',
     status: 409,
     message: 'Só o envio que ainda aguarda assinaturas pode ser cancelado. O termo assinado é preservado.',
+  },
+  /** (0.88.0, ADR-0066) Envio ao DATASUS: as decisões e a configuração de cada unidade. */
+  {
+    code: 'official_record.not_allowed',
+    status: 409,
+    message: 'A situação deste envio mudou. Atualize a tela e confira antes de continuar.',
+  },
+  {
+    code: 'official_record.already_replaced',
+    status: 409,
+    message: 'A RNDS aceita uma retificação por registro, e esta dose já foi retificada.',
+  },
+  {
+    code: 'official_record.nothing_to_replace',
+    status: 422,
+    message: 'Nada mudou desde o registro aceito pela RNDS. Corrija o cadastro antes de retificar.',
+  },
+  {
+    code: 'official_record.incomplete',
+    status: 422,
+    message: 'Ainda falta um dado obrigatório. Complete o cadastro indicado e tente de novo.',
+  },
+  {
+    code: 'official_record.channel_not_ready',
+    status: 409,
+    message: 'A unidade ainda não está pronta para enviar. Resolva as pendências indicadas na configuração.',
+  },
+  {
+    code: 'official_record.start_in_past',
+    status: 422,
+    message: 'O início do envio não pode ficar no passado. Doses já aplicadas são conferidas uma a uma.',
   },
   {
     code: 'application.official_record_not_retryable',
@@ -1586,6 +1656,55 @@ export const PROBLEM_CODES = [
     code: 'contract.item_not_covered',
     status: 422,
     message: 'Este item não está no contrato.',
+  },
+  // (0.89.0, ADR-0067) condições, aditivos e importação do contrato em PDF
+  {
+    code: 'contract.agreement_discount',
+    status: 422,
+    message: 'O preço do convênio já é o combinado e não aceita outro desconto.',
+  },
+  {
+    code: 'contract.payer_mismatch',
+    status: 422,
+    message: 'Este contrato é pago de outro jeito. No convênio, quem paga é o beneficiário; no empresarial, a empresa.',
+    field: 'contractId',
+  },
+  {
+    code: 'contract.self_approval',
+    status: 403,
+    message: 'Quem lançou ou alterou não pode aprovar. Peça a outra pessoa.',
+  },
+  {
+    code: 'contract.amendment_pending',
+    status: 409,
+    message: 'Este contrato já tem um aditivo aguardando aprovação. Aprove ou recuse antes de lançar outro.',
+  },
+  {
+    code: 'contract_import.file_invalid',
+    status: 422,
+    message: 'Não foi possível abrir o arquivo. Envie o contrato em PDF, até 15 MB.',
+    field: 'file',
+  },
+  {
+    code: 'contract_import.too_many_files',
+    status: 422,
+    message: 'Esta importação já tem o máximo de 8 arquivos.',
+    field: 'file',
+  },
+  {
+    code: 'contract_import.still_reading',
+    status: 409,
+    message: 'A leitura ainda não terminou. Aguarde alguns instantes.',
+  },
+  {
+    code: 'contract_import.incomplete',
+    status: 422,
+    message: 'Faltam informações para confirmar o cadastro. Confira os campos destacados.',
+  },
+  {
+    code: 'contract_import.closed',
+    status: 409,
+    message: 'Esta importação já foi concluída ou descartada.',
   },
   {
     code: 'finance.settlement_exceeds_open',

@@ -16,6 +16,7 @@ import { ClockService } from '../../core/clock/clock.service.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
+import { CompanyRecordsService } from '../companies/company-records.service.js';
 import { FinanceReportsService } from '../finance/finance-reports.service.js';
 import { hasAt } from '../purchases/purchase-rules.js';
 import { SalesReportsService } from '../sales/sales-reports.service.js';
@@ -44,6 +45,7 @@ export class NotificationsService {
     private readonly stock: StockAlertsService,
     private readonly finance: FinanceReportsService,
     private readonly sales: SalesReportsService,
+    private readonly companies: CompanyRecordsService,
   ) {}
 
   async list(auth: RequestAuth, unitId: string): Promise<NotificationList> {
@@ -104,6 +106,24 @@ export class NotificationsService {
           message: a.message,
           refId: a.refId,
           at: a.createdAt,
+          seen: false,
+        });
+      }
+    }
+
+    if (can('companies.read')) {
+      for (const a of (await this.quiet(() => this.companies.alerts(auth, unitId))) ?? []) {
+        items.push({
+          source: 'companies',
+          kind: a.kind,
+          entityType: null,
+          key: `companies:${a.kind}:${a.contractId}`,
+          severity: a.severity,
+          unitId: a.unitId,
+          unitName: unitName(a.unitId),
+          message: a.message,
+          refId: a.contractId,
+          at: a.at,
           seen: false,
         });
       }
