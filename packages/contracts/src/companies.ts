@@ -19,6 +19,16 @@ import {
 import { PercentSchema, PercentValueSchema } from './finance.js';
 import { MoneySchema, MoneyValueSchema } from './money.js';
 import { AddressInputSchema, AddressSchema, IsoDateSchema } from './patients.js';
+import {
+  ContractAmendmentSchema,
+  ContractDeadlineSchema,
+  ContractPayerSchema,
+  ContractPriceItemsInputSchema,
+  ContractPriceTableSchema,
+  ContractTermsInputSchema,
+  ContractTermsSchema,
+  ContractValiditySchema,
+} from './company-terms.js';
 import { ContractItemKindSchema } from './sales.js';
 import { ContractWithholdingSchema } from './withholdings.js';
 
@@ -97,6 +107,9 @@ export const ClientCompanyListItemSchema = z
     corporateName: z.string(),
     tradeName: z.string().nullable(),
     status: ActiveStatusSchema,
+    /** (0.89.0) Contratos valendo hoje e o próximo fim de vigência, só das unidades que a pessoa lê. */
+    contractsInForce: z.number().int().min(0),
+    nextEndsOn: IsoDateSchema.nullable(),
     version: z.number().int().min(1),
   })
   .meta({ id: 'ClientCompanyListItem' });
@@ -107,6 +120,8 @@ export type ClientCompanyPage = z.infer<typeof ClientCompanyPageSchema>;
 
 export const ClientCompanyListQuerySchema = CursorQuerySchema.extend({
   status: ActiveStatusSchema.optional(),
+  /** (0.89.0) Empresas com contrato que atende a unidade. */
+  unitId: z.uuid({ error: 'Selecione a unidade' }).optional(),
 });
 /**
  * (0.6.2, decisão 32) Busca por razão social, nome fantasia ou CNPJ, no corpo (`POST /client-companies/search`):
@@ -229,6 +244,14 @@ const contractCore = {
   endsOn: IsoDateSchema.nullable(),
   /** Hoje (no dia da unidade) dentro da vigência e com o contrato ativo. */
   inForce: z.boolean(),
+  /** (0.89.0) A validade de hoje, separada da situação: "Ativo" pode ainda não ter começado. */
+  validity: ContractValiditySchema,
+  /** (0.89.0) As unidades atendidas, a responsável primeiro. */
+  units: z.array(z.object({ id: UuidSchema, name: z.string() })),
+  /** (0.89.0) O número escrito no contrato. */
+  externalNumber: z.string().nullable(),
+  /** (0.89.0) Quem paga. `beneficiary`: convênio, vendido à pessoa no caixa. */
+  payer: ContractPayerSchema,
   paymentTermDays: z.number().int().min(0).max(MAX_CONTRACT_PAYMENT_TERM_DAYS),
   installments: z.number().int().min(1).max(MAX_CONTRACT_INSTALLMENTS),
   lateFinePercent: PercentValueSchema,
@@ -249,7 +272,14 @@ export const CompanyContractSchema = z
   .object({
     ...contractCore,
     notes: z.string().nullable(),
+    /** Vacinas e serviços avulsos da tabela que vale (0.89.0: a versão completa está em `priceTables`). */
     prices: z.array(CompanyContractPriceSchema),
+    /** (0.89.0, ADR-0067) */
+    terms: ContractTermsSchema,
+    /** Da mais nova para a mais antiga. */
+    priceTables: z.array(ContractPriceTableSchema),
+    amendments: z.array(ContractAmendmentSchema),
+    deadlines: z.array(ContractDeadlineSchema),
     /** (0.76.0, ADR-0057 §4) A retenção na fonte que vale agora; nulo enquanto ninguém informou (sem retenção). */
     withholding: ContractWithholdingSchema.nullable(),
     created: PersonStampSchema,
@@ -270,6 +300,59 @@ export const CompanyContractListQuerySchema = CursorQuerySchema.extend({
 });
 export type CompanyContractListQuery = z.input<typeof CompanyContractListQuerySchema>;
 export type CompanyContractListQueryParsed = z.output<typeof CompanyContractListQuerySchema>;
+
+/** (0.89.0) Filtro de vigência da lista de contratos. */
+export const CONTRACT_VALIDITY_FILTERS = ['in_force', 'expiring', 'starts_later', 'expired'] as const;
+export const ContractValidityFilterSchema = z.enum(CONTRACT_VALIDITY_FILTERS, { error: 'Selecione a vigência' });
+export type ContractValidityFilter = z.infer<typeof ContractValidityFilterSchema>;
+export const CONTRACT_VALIDITY_FILTER_LABELS: Record<ContractValidityFilter, string> = {
+  in_force: 'Vigentes hoje',
+  expiring: 'Vencem em até 30 dias',
+  starts_later: 'Ainda não começaram',
+  expired: 'Vigência terminada',
+};
+/** "Vence em até 30 dias": do dia de hoje ao trigésimo dia seguinte. */
+export const CONTRACT_EXPIRING_DAYS = 30;
+
+/** (0.89.0) `POST /company-contracts/search`: o texto (empresa, CNPJ ou número) fica fora da URL. */
+export const CompanyContractSearchRequestSchema = CompanyContractListQuerySchema.extend({
+  q: searchText(100).optional(),
+  validity: ContractValidityFilterSchema.optional(),
+}).meta({ id: 'CompanyContractSearchRequest' });
+export type CompanyContractSearchRequest = z.input<typeof CompanyContractSearchRequestSchema>;
+export type CompanyContractSearchRequestParsed = z.output<typeof CompanyContractSearchRequestSchema>;
+
+/** (0.89.0) `GET /company-contracts/summary?unitId=`: os quatro números do topo, no alcance de quem lê. */
+export const CompaniesSummarySchema = z
+  .object({
+    activeCompanies: z.number().int().min(0),
+    contractsInForce: z.number().int().min(0),
+    contractsExpiring: z.number().int().min(0),
+    /** Nulo para quem não importa contratos. */
+    importsToReview: z.number().int().min(0).nullable(),
+  })
+  .meta({ id: 'CompaniesSummary' });
+export type CompaniesSummary = z.infer<typeof CompaniesSummarySchema>;
+export const CompaniesSummaryQuerySchema = z.object({ unitId: z.uuid({ error: 'Selecione a unidade' }).optional() });
+export type CompaniesSummaryQuery = z.infer<typeof CompaniesSummaryQuerySchema>;
+
+/** (0.89.0) O histórico da empresa ou do contrato: o que foi feito, quando e por quem, sem os valores. */
+export const CompanyHistorySchema = z
+  .object({
+    items: z.array(
+      z.object({
+        id: UuidSchema,
+        at: IsoDateTimeSchema,
+        /** Texto pronto ("Contrato de empresa ativado"). */
+        action: z.string(),
+        /** O contrato do evento, quando for de um. */
+        contractNumber: z.number().int().min(1).nullable(),
+        userName: z.string().nullable(),
+      }),
+    ),
+  })
+  .meta({ id: 'CompanyHistory' });
+export type CompanyHistory = z.infer<typeof CompanyHistorySchema>;
 
 export const CompanyContractPriceInputSchema = z
   .object({
@@ -310,7 +393,16 @@ const contractInputFields = {
   modality: CompanyContractModalitySchema,
   notes: nullableFormField(cleanMultilineText(1, 1000)),
   prices: PricesInputSchema,
+  /** (0.89.0) Unidades atendidas. Ausente ou vazia = só a responsável, que sempre atende. */
+  unitIds: z.array(z.uuid({ error: 'Selecione a unidade' })).max(50),
+  /** (0.89.0) As demais condições. */
+  terms: ContractTermsInputSchema,
+  /** (0.89.0) A tabela completa, com pacote e preço por unidade. Substitui `prices`; não envie os dois. */
+  priceItems: ContractPriceItemsInputSchema,
 };
+const ONE_PRICE_LIST = { message: 'Envie só uma lista de preços', path: ['priceItems'] };
+const onePriceList = (v: { prices?: readonly unknown[]; priceItems?: readonly unknown[] }): boolean =>
+  !(v.priceItems !== undefined && (v.prices?.length ?? 0) > 0);
 
 const endsAfterStart = (v: { startsOn?: string; endsOn?: string | null }): boolean =>
   typeof v.startsOn !== 'string' || typeof v.endsOn !== 'string' || v.startsOn <= v.endsOn;
@@ -330,8 +422,12 @@ export const CompanyContractCreateRequestSchema = z
     modality: contractInputFields.modality.default('prepaid'),
     notes: contractInputFields.notes.default(null),
     prices: contractInputFields.prices.default([]),
+    unitIds: contractInputFields.unitIds.optional(),
+    terms: contractInputFields.terms.optional(),
+    priceItems: contractInputFields.priceItems.optional(),
   })
   .refine(endsAfterStart, END_BEFORE_START)
+  .refine(onePriceList, ONE_PRICE_LIST)
   .meta({ id: 'CompanyContractCreateRequest' });
 export type CompanyContractCreateRequest = z.input<typeof CompanyContractCreateRequestSchema>;
 
@@ -352,9 +448,13 @@ export const CompanyContractUpdateRequestSchema = z
     modality: contractInputFields.modality.optional(),
     notes: contractInputFields.notes.optional(),
     prices: contractInputFields.prices.optional(),
+    unitIds: contractInputFields.unitIds.optional(),
+    terms: contractInputFields.terms.optional(),
+    priceItems: contractInputFields.priceItems.optional(),
   })
   .refine((v) => Object.keys(v).some((k) => k !== 'version'), 'Informe ao menos um campo')
   .refine(endsAfterStart, END_BEFORE_START)
+  .refine(onePriceList, ONE_PRICE_LIST)
   .meta({ id: 'CompanyContractUpdateRequest' });
 export type CompanyContractUpdateRequest = z.input<typeof CompanyContractUpdateRequestSchema>;
 
