@@ -154,6 +154,23 @@ describe('Financeiro, tela nova: leituras e operações da ADR-0064 (sl_*_test)'
 
   // ---------------------------------------------------------------- busca e resumo
 
+  it('a lista diz a cada pessoa se a aprovação é dela ou de outra, igual ao que a aprovação responde', async () => {
+    const mine = await newTitle({ dueOn: await day(1), description: 'Lançada por mim' });
+    const listed = async (b: TestBrowser) => (await search({}, b)).items.find((x) => x.id === mine.id)!;
+    expect(await listed(admin)).toMatchObject({ approvalRequired: true, approvalNeedsOther: true });
+    expect(await listed(finance)).toMatchObject({ approvalRequired: true, approvalNeedsOther: false });
+    const approve = (b: TestBrowser) =>
+      b.post(`/finance/titles/${mine.id}/approve`, { version: mine.version }, chave());
+    expectProblem(await approve(admin), 403, 'finance.self_approval');
+    expectStatus(await approve(finance), 200);
+    // Aprovada, não espera mais ninguém: nem de quem lançou, nem de quem aprovou.
+    for (const b of [admin, finance])
+      expect(await listed(b)).toMatchObject({ approvalRequired: false, approvalNeedsOther: false });
+    // O a receber não passa por aprovação.
+    const income = await newTitle({ direction: 'receivable', categoryId: incomeId, dueOn: await day(1) });
+    expect(income).toMatchObject({ approvalRequired: false, approvalNeedsOther: false });
+  });
+
   it('resumo e busca: cinco janelas sem sobreposição, sobre o saldo que falta, e o texto sem acento nem maiúscula', async () => {
     await receive(safeId, '1000.00');
     const late = await newTitle({ dueOn: await day(-3), amount: '10.00', description: 'Água atrasada' });

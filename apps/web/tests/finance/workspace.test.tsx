@@ -109,6 +109,37 @@ describe("ativação por unidade", () => {
   });
 });
 
+describe("quem pode aprovar", () => {
+  it("quem lançou a conta vê que a aprovação é de outra pessoa; só a outra recebe o botão", async () => {
+    const author = admin();
+    const unitId = author.activeUnitId!;
+    const units = author.units.map((u) => u.id);
+    const api = createFinanceMock(author);
+    const category = (await api.categories({ direction: "expense" })).items[0]!;
+    await api.createTitle({
+      direction: "payable",
+      unitId,
+      counterparty: { kind: "other", name: "Fornecedor Sintético" },
+      categoryId: category.id,
+      description: "Conta lançada por mim",
+      amount: "120.00",
+      dueOn: "2099-01-10",
+    } as C.FinanceTitleCreateRequest);
+    const row = async () =>
+      (await screen.findByRole("button", { name: /abrir Conta lançada por mim/ })).closest("tr") as HTMLElement;
+
+    const view = render(tree(author, units));
+    expect(await row()).toHaveTextContent("A aprovarpor outra pessoa");
+    expect(within(await row()).queryByRole("button", { name: /^Aprovar: / })).not.toBeInTheDocument();
+    expect(within(await row()).getByRole("button", { name: /^Abrir: / })).toBeVisible();
+    view.unmount();
+
+    render(tree({ ...author, user: { ...author.user, id: "90000000-0000-4000-8000-0000000000aa" } }, units));
+    expect(within(await row()).getByRole("button", { name: /^Aprovar: / })).toBeVisible();
+    expect(await row()).not.toHaveTextContent("por outra pessoa");
+  });
+});
+
 describe("permissões na tela nova", () => {
   it("a Gerência vê a própria unidade e não recebe ação de lançar, escolher ou consultar a rede", async () => {
     const session = manager();

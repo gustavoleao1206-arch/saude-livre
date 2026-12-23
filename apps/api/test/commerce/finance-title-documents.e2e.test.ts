@@ -407,11 +407,26 @@ describe('ADR-0064: o documento e a conta que já existe (sl_test)', () => {
       [authorId, splitterId],
       [authorId, changerId],
     ]);
+    // A lista e o detalhe avisam cada pessoa com a mesma regra que recusa a aprovação.
+    const warned = async (b: TestBrowser) => {
+      const res = await b.post('/finance/titles/search', { direction: 'payable' });
+      expectStatus(res, 200);
+      const listed = FinanceTitlePageSchema.parse(res.body).items.filter((x) => x.groupId === parts[0]!.groupId);
+      const one = async (id: string) =>
+        FinanceTitleSchema.parse((await b.get(`/finance/titles/${id}`)).body).approvalNeedsOther;
+      expect(await Promise.all(listed.map((x) => one(x.id)))).toEqual(listed.map((x) => x.approvalNeedsOther));
+      return listed.map((x) => x.approvalNeedsOther);
+    };
+    for (const b of [admin, changer, splitter]) expect(await warned(b)).toEqual([true, true]);
+    expect(await warned(outsider)).toEqual([false, false]);
     for (const part of parts) {
       const ready = FinanceTitleSchema.parse(
         (await outsider.patch(`/finance/titles/${part.id}`, { version: part.version, categoryId: expenseId })).body,
       );
-      expectStatus(await outsider.post(`/finance/titles/${part.id}/review`, { version: ready.version }, chave()), 200);
+      const checked = await outsider.post(`/finance/titles/${part.id}/review`, { version: ready.version }, chave());
+      expectStatus(checked, 200);
+      // Quem conferiu também não aprova: a resposta já diz.
+      expect(FinanceTitleSchema.parse(checked.body).approvalNeedsOther).toBe(true);
       for (const b of [admin, changer, splitter]) {
         expectProblem(
           await b.post(`/finance/titles/${part.id}/approve`, { version: ready.version + 1 }, chave()),

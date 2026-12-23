@@ -35,6 +35,8 @@ _Atualizado em 22/12/2026 pelo Claude._
   dados. Como publicar, ligar, conferir e voltar: `docs/financeiro/TELA-NOVA.md`.
 - **No ar desde 22/12/2026, às 21h38** (publicação 149, producao `4b0c6edf`), com o OK e o backup do proprietário. **Telas ligadas só na Serraria** desde as 21h51 (reinício 150), com o OK dele. A leitura do documento vale nas duas unidades. Ponta Verde só com novo OK. O reconhecimento do texto de fotos (OCR) está pronto e desligado. Parecer e testes em
   `.ai/reports/T-0101-review.md`.
+- **Correção de 22/12 (contratos 0.87.1, sem migração, ainda sem publicar):** a lista não oferece mais "Aprovar" a quem lançou, conferiu ou mudou o
+  valor da conta, nem a quem fez isso em outra parcela dela. Diz "A aprovar por outra pessoa", com a mesma regra da API (`approvalNeedsOther`).
 
 ## Botão "Buscar endereço" ao lado do CEP (22/12/2026, sem contrato nem migração)
 
