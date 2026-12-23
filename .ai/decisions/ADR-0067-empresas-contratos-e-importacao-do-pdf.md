@@ -1,6 +1,6 @@
 # ADR-0067 — Empresas e contratos: importação do contrato em PDF, preço por vigência e tela nova
 
-- **Situação:** aceita e pronta na branch `feature/claude-empresas-contratos`. Pedido do proprietário de 22/12/2026. Não integrada nem publicada.
+- **Situação:** aceita e na `develop` desde 23/12/2026, desligada. Pedido do proprietário de 22/12/2026. Não publicada.
   As telas novas entram **desligadas** (`COMPANIES_REDESIGN_UNITS`).
 - **Apoia-se em:** M05 2.4.9 (empresas e contratos), ADR-0016 (pacotes), ADR-0025 (central de avisos), ADR-0037 e ADR-0064 (leitura de documentos),
   ADR-0055 (receita na dose), ADR-0057 (retenções), ADR-0062 a ADR-0065 (liberação por unidade).

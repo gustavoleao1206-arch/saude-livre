@@ -1,6 +1,6 @@
 # ADR-0066 — Envio ao DATASUS (RNDS): transmissor oficial por unidade, conferência antes de repetir e tela nova
 
-- **Situação:** construída na branch `feature/claude-envio-datasus`. Pedido do proprietário de 22/12/2026. Entra **desligada**. Não publicada, não
+- **Situação:** construída e na `develop` desde 23/12/2026. Pedido do proprietário de 22/12/2026. Entra **desligada**. Não publicada, não
   homologada: nada foi transmitido à RNDS, nem ao ambiente de homologação.
 - **Apoia-se em:** ADR-0013 (a fila `rnds_outbox`), ADR-0014 (cartão de vacinas), ADR-0020 (cofre do certificado A1), ADR-0060 (códigos do catálogo).
 - **Contratos:** 0.88.0. **Migração:** `20261222230000_m08_envio_datasus`, só de acréscimo.

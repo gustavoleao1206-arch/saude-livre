@@ -1,7 +1,7 @@
 # ADR-0068 — Central de Vacinação no lugar de Aplicações
 
-- **Situação:** aceita para construção. O proprietário pediu a reformulação do módulo Aplicações em 22/12/2026
-  (`Prompt_Claude_Central_de_Vacinacao_CCA_Saude (1).txt`). Nada vai para a `develop` ou para o ar sem novo OK dele.
+- **Situação:** aceita, construída e na `develop` desde 23/12/2026, desligada. O proprietário pediu a reformulação do módulo Aplicações em 22/12/2026
+  (`Prompt_Claude_Central_de_Vacinacao_CCA_Saude (1).txt`). Não publicada: nada vai para o ar sem novo OK dele.
 - **Apoia-se em:** ADR-0013 (aplicação transacional), ADR-0014 (carteira e doses externas), ADR-0018 e 0041 (agenda e pendências), ADR-0019
   (WhatsApp), ADR-0030 (entre CNPJs), ADR-0038 (frasco aberto), ADR-0042 (esquema inteiro), ADR-0053 e 0055 (custo e receita), ADR-0060
   (ficha clínica e liberação por unidade).
