@@ -12,10 +12,11 @@ import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { noChanges } from '../catalog/catalog.service.js';
 import { CompanyContractsService, fieldError } from './company-contracts.service.js';
-import { type PriceLine, priceChanges, writePriceTable } from './contract-prices.js';
+import { type PriceLine, priceChanges, priceTables, usableTables, writePriceTable } from './contract-prices.js';
 import type { AmendmentRow, ContractRow, ContractState } from './contract-state.js';
 import {
   type AmendmentChanges,
+  amendmentDateProblem,
   AMENDABLE_KEYS,
   contractColumns,
   type ContractValues,
@@ -65,8 +66,14 @@ export class ContractAmendmentsService {
     if (row.status !== 'active') throw new ProblemException('contract.invalid_transition');
     const state = (await this.contracts.states(tx, auth, [row])).get(row.id)!;
     if (state.amendments.some((a) => a.status === 'pending')) throw new ProblemException('contract.amendment_pending');
-    if (input.effectiveOn < state.latest.startsOn!)
-      throw fieldError('effectiveOn', 'O aditivo não pode valer antes do início do contrato');
+    const tables = (await priceTables(tx, [row])).get(row.id) ?? [];
+    const problem = amendmentDateProblem(
+      { effectiveOn: input.effectiveOn, tableFrom: input.table?.validFrom ?? null },
+      state.latest.startsOn!,
+      state.amendments,
+      usableTables(tables, row.status),
+    );
+    if (problem) throw fieldError(problem.key, problem.message);
     const terms = AMENDABLE_KEYS.flatMap((key): StoredTermChange[] => {
       const after = input.values[key];
       const before = state.latest[key] ?? null;

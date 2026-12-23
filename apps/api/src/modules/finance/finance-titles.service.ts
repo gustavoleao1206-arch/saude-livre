@@ -55,7 +55,7 @@ import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { noChanges } from '../catalog/catalog.service.js';
 import { unitToday } from '../cash/cash.service.js';
-import { CONTRACT_SELECT, contractStates } from '../companies/contract-state.js';
+import { CONTRACT_SELECT, contractStates, valuesAtIssue } from '../companies/contract-state.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { addMonthsClamped } from '../sales/sale-invoice.js';
 import { contractWithholdings } from '../companies/contract-withholdings.js';
@@ -389,14 +389,16 @@ export class FinanceTitlesService {
       settlements.set(l.titleId, list);
     }
     // A multa e os juros são os do dia da fatura (ADR-0067): o aditivo de depois não muda a conta já lançada.
+    // O dia é o de cada conta, em `valuesAtIssue`.
+    const states = await contractStates(tx, contracts, () => '');
     const lateCharges = new Map<string, { finePercent: string; interestPercentPerMonth: string }>();
     for (const title of rows) {
       const contract = contracts.find((c) => c.id === title.contractId);
       if (!contract) continue;
-      const state = (await contractStates(tx, [contract], () => dateOf(title.issuedOn))).get(contract.id)!;
+      const values = valuesAtIssue(states.get(contract.id)!, dateOf(title.issuedOn), title.createdAt);
       lateCharges.set(title.id, {
-        finePercent: state.values.lateFinePercent!,
-        interestPercentPerMonth: state.values.lateInterestPercent!,
+        finePercent: values.lateFinePercent!,
+        interestPercentPerMonth: values.lateInterestPercent!,
       });
     }
     const withheld = new Map<string, unknown[]>();

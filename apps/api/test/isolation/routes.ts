@@ -1050,6 +1050,59 @@ function porId(
 }
 
 const ISOLAMENTO = 'Teste de isolamento';
+
+/** (ADR-0067) A importação de contrato do próprio atacante, com a versão de agora. */
+async function importacaoPropria(v: Verificador, atk: Lado): Promise<{ caminho: string; version: number }> {
+  const caminho = `/company-contract-imports/${atk.comercial.importacaoContratoId}`;
+  const res = await atk.admin.get(caminho);
+  v.status('a própria importação de contrato', res, 200);
+  return { caminho, version: (res.body as { version: number }).version };
+}
+/** (ADR-0067) Um aditivo de verdade, esperando decisão, na rede da vítima: nem pelo contrato dela, nem pelo próprio. */
+const aditivoAlheio =
+  (acao: 'approve' | 'reject'): ProvaTenant =>
+  async (m, v, atk, vic) => {
+    const rota = `POST /company-contracts/{id}/amendments/{amendmentId}/${acao}`;
+    const contractId = vic.comercial.contratoId;
+    const aditivo = () =>
+      runInTenantTransaction(m.owner, { tenantId: vic.tenantId }, async (tx) => {
+        const onde = { tenantId: vic.tenantId, contractId };
+        return (
+          (await tx.companyContractAmendment.findFirst({ where: onde })) ??
+          tx.companyContractAmendment.create({
+            data: {
+              ...onde,
+              sequence: 1,
+              effectiveOn: new Date('2027-01-01'),
+              changes: { terms: [], prices: [], keptPrices: 0 },
+              createdBy: vic.adminId,
+            },
+          })
+        );
+      });
+    const { id } = await aditivo();
+    const corpo = { version: 1, ...(acao === 'reject' && { reason: ISOLAMENTO }) };
+    await semRastro(
+      v,
+      rota,
+      atk.admin,
+      'post',
+      (contrato) => `/company-contracts/${contrato}/amendments/${id}/${acao}`,
+      contractId,
+      corpo,
+      true,
+    );
+    const proprio = `/company-contracts/${atk.comercial.contratoId}`;
+    const { version } = (await atk.admin.get(proprio)).body as { version: number };
+    const res = await comoInexistente(
+      v,
+      `${rota}: aditivo de outro tenant no próprio contrato`,
+      (alvo) => atk.admin.post(`${proprio}/amendments/${alvo}/${acao}`, { ...corpo, version }, chave()),
+      id,
+    );
+    v.igual(`${rota}: aditivo de outro tenant`, res.status, 404);
+    v.igual('o aditivo da vítima continua esperando decisão', (await aditivo()).status, 'pending');
+  };
 /** (ADR-0045 etapa 4) Avaliação técnica válida (liberar 1 dose). */
 const AVALIACAO = {
   decision: 'release',
@@ -11986,14 +12039,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       status: [404],
       idempotente: true,
     }),
-    tenant: porId(
-      'POST /company-contracts/{id}/amendments/{amendmentId}/approve',
-      'post',
-      (id) => `/company-contracts/${id}/amendments/${rnd()}/approve`,
-      (vic) => vic.comercial.contratoId,
-      () => ({ version: 1 }),
-      true,
-    ),
+    tenant: aditivoAlheio('approve'),
     contencao: na(SEM_ALVO),
   },
   'POST /company-contracts/{id}/amendments/{amendmentId}/reject': {
@@ -12004,14 +12050,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       status: [404],
       idempotente: true,
     }),
-    tenant: porId(
-      'POST /company-contracts/{id}/amendments/{amendmentId}/reject',
-      'post',
-      (id) => `/company-contracts/${id}/amendments/${rnd()}/reject`,
-      (vic) => vic.comercial.contratoId,
-      () => ({ version: 1, reason: ISOLAMENTO }),
-      true,
-    ),
+    tenant: aditivoAlheio('reject'),
     contencao: na(SEM_ALVO),
   },
   'GET /sales/agreements': {
@@ -12044,6 +12083,13 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         );
         v.verdade(`envio com ${campo!} de outro tenant é recusado`, res.status >= 400);
       }
+      const troca = await comoInexistente(
+        v,
+        'envio no lugar de um documento de outro tenant',
+        (alvo) => enviar(`importId=${atk.comercial.importacaoContratoId}&replaces=${alvo}`),
+        vic.comercial.documentoContratoId,
+      );
+      v.verdade('trocar o documento de outro tenant é recusado', troca.status >= 400);
       // O arquivo idêntico ao da outra rede não a revela: aqui ele é novo.
       const rotulo = vic.nome;
       const igual = await atk.admin.post(
@@ -12091,14 +12137,32 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
   'PATCH /company-contract-imports/{id}': {
     acesso: EMPRESAS_GERIR,
     inocua: () => ({ caminho: `/company-contract-imports/${rnd()}`, corpo: { version: 1 }, status: [404] }),
-    tenant: porId(
-      'PATCH /company-contract-imports/{id}',
-      'patch',
-      (id) => `/company-contract-imports/${id}`,
-      (vic) => vic.comercial.importacaoContratoId,
-      () => ({ version: 1 }),
-      false,
-    ),
+    tenant: async (_m, v, atk, vic) => {
+      const rota = 'PATCH /company-contract-imports/{id}';
+      await semRastro(
+        v,
+        rota,
+        atk.admin,
+        'patch',
+        (id) => `/company-contract-imports/${id}`,
+        vic.comercial.importacaoContratoId,
+        { version: 1 },
+      );
+      const { caminho, version } = await importacaoPropria(v, atk);
+      const apontar: readonly (readonly [string, string, (id: string) => object])[] = [
+        ['contrato', vic.comercial.contratoId, (contractId) => ({ kind: 'amendment', contractId })],
+        ['documento', vic.comercial.documentoContratoId, (id) => ({ documentKinds: { [id]: 'other' } })],
+      ];
+      for (const [nome, alvo, corpo] of apontar) {
+        const res = await comoInexistente(
+          v,
+          `${rota}: ${nome} de outro tenant na própria importação`,
+          (id) => atk.admin.patch(caminho, { version, ...corpo(id) }),
+          alvo,
+        );
+        v.verdade(`${rota}: ${nome} de outro tenant é recusado`, res.status >= 400);
+      }
+    },
     contencao: na(SEM_ALVO),
   },
   'POST /company-contract-imports/{id}/reread': {
@@ -12121,14 +12185,28 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       corpo: { version: 1 },
       status: [404],
     }),
-    tenant: porId(
-      'POST /company-contract-imports/{id}/documents/{documentId}/remove',
-      'post',
-      (id) => `/company-contract-imports/${id}/documents/${rnd()}/remove`,
-      (vic) => vic.comercial.importacaoContratoId,
-      () => ({ version: 1 }),
-      false,
-    ),
+    tenant: async (_m, v, atk, vic) => {
+      const rota = 'POST /company-contract-imports/{id}/documents/{documentId}/remove';
+      const { importacaoContratoId: dela, documentoContratoId: documento } = vic.comercial;
+      await semRastro(
+        v,
+        rota,
+        atk.admin,
+        'post',
+        (id) => `/company-contract-imports/${id}/documents/${documento}/remove`,
+        dela,
+        { version: 1 },
+      );
+      // Na própria importação, o documento da outra rede não existe.
+      const { caminho, version } = await importacaoPropria(v, atk);
+      const res = await comoInexistente(
+        v,
+        `${rota}: documento de outro tenant na própria importação`,
+        (id) => atk.admin.post(`${caminho}/documents/${id}/remove`, { version }),
+        documento,
+      );
+      v.igual('retirar o documento de outro tenant', res.status, 404);
+    },
     contencao: na(SEM_ALVO),
   },
   'POST /company-contract-imports/{id}/discard': {

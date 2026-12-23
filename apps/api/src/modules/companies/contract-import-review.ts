@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   type ContractDocumentKind,
   type ContractDocumentStatus,
@@ -21,7 +22,7 @@ import { checkField } from './contract-import-fields.js';
 import { type CatalogItem, matchItem } from './contract-import-items.js';
 import { type Identified, type Located, type OwnUnit, plain, unitsIn } from './contract-import-parties.js';
 import { dosesOf, type PriceLine } from './contract-prices.js';
-import { AMENDABLE_KEYS } from './contract-values.js';
+import { AMENDABLE_KEYS, amendmentDateProblem, type AppliedAmendment } from './contract-values.js';
 
 /*
  * (ADR-0067) A revisão da importação: junta o que os documentos dizem, o que a pessoa corrigiu e o que já está no cadastro.
@@ -56,6 +57,9 @@ export interface AmendedContract {
   /** A tabela que o aditivo altera. */
   readonly lines: readonly PriceLine[];
   readonly pendingAmendment: boolean;
+  /** Para a data do aditivo não ficar antes do que já foi aprovado. */
+  readonly amendments: readonly AppliedAmendment[];
+  readonly tables: readonly { readonly status: string; readonly validFrom: string }[];
 }
 export interface CompanyContractRef extends Omit<ImportRelatedContract, 'reason'> {
   readonly current: boolean;
@@ -296,6 +300,7 @@ export function buildReview(input: ReviewInput): Review {
   } else amendmentFields(book, input);
   crossChecks(book, input);
   const prices = priceRows(book, input);
+  if (input.contract) amendmentDates(book, input.contract, prices);
   const keys = input.kind === 'contract' ? CONTRACT_FORM_KEYS : AMENDMENT_FORM_KEYS;
   const fields = keys.flatMap((k) => book.fields.get(k) ?? []);
   const missingAnnexes = annexes(input, prices);
@@ -603,9 +608,6 @@ function crossChecks(book: ReviewBuilder, input: ReviewInput): void {
   if (starts && ends && ends < starts) block('endsOn', `O fim é anterior ao início (${br(starts)}).`);
   if (ends && book.value('indefinite') === 'true' && book.corrected('endsOn') && book.corrected('indefinite'))
     block('endsOn', 'O contrato por prazo indeterminado não tem data de fim.');
-  const effective = book.value('effectiveOn');
-  if (input.kind === 'amendment' && effective && starts && effective < starts)
-    block('effectiveOn', `O aditivo não pode valer antes do início do contrato (${br(starts)}).`);
   const [from, to] = [book.value('tableValidFrom'), book.value('tableValidTo')];
   if (from && to && to < from) block('tableValidTo', 'A tabela termina antes de começar.');
   for (const key of ['unitId', 'unitIds', 'receivingUnitId'] as const) {
@@ -614,10 +616,57 @@ function crossChecks(book: ReviewBuilder, input: ReviewInput): void {
   }
 }
 
+/** Os aditivos valem na ordem: o novo não começa antes do início, nem do último aditivo, nem da última tabela. */
+function amendmentDates(book: ReviewBuilder, contract: AmendedContract, prices: readonly ImportPriceRow[]): void {
+  const effectiveOn = book.value('effectiveOn');
+  if (!effectiveOn || !contract.values.startsOn) return;
+  const changesPrices = prices.some((p) => p.change !== 'same');
+  const problem = amendmentDateProblem(
+    { effectiveOn, tableFrom: changesPrices ? (book.value('tableValidFrom') ?? effectiveOn) : null },
+    contract.values.startsOn,
+    contract.amendments,
+    contract.tables,
+  );
+  if (problem) book.patch(problem.key, { review: true, blocking: true, issue: problem.message });
+}
+
 // ---------------------------------------------------------------- preços
+
+const LOST_ROW = 'Você corrigiu esta linha, e a nova leitura não a encontrou. Confira se ela continua valendo.';
 
 const cents = (value: string): number => Math.round(Number(value) * 100);
 const signed = (value: number): string => `${value < 0 ? '-' : ''}${(Math.abs(value) / 100).toFixed(2)}`;
+
+/**
+ * O nome de cada linha lida: o documento e o que ela diz, sem o preço. Reler o arquivo muda a ordem das linhas (uma página
+ * que faltava, por exemplo), e a correção da pessoa tem de continuar na linha certa.
+ */
+export function priceRowIds(documentId: string, rows: readonly PriceFound[]): string[] {
+  const seen = new Map<string, number>();
+  return rows.map((row) => {
+    const said = [plain(row.description), row.itemKind, row.quantity, plain(row.unitText ?? ''), row.removed];
+    const hash = createHash('sha256').update(JSON.stringify(said)).digest('hex').slice(0, 16);
+    const nth = seen.get(hash) ?? 0;
+    seen.set(hash, nth + 1);
+    return `${documentId}:${hash}${nth > 0 ? `-${String(nth)}` : ''}`;
+  });
+}
+/** A correção que veio do arquivo trocado: vale para a mesma linha do arquivo novo, se ela existir. */
+export const inheritedId = (id: string): string => id.replace(':', ':~');
+
+/** Trocar o arquivo leva as correções dos preços para o novo. */
+export const inheritPrices = (
+  prices: Corrections['prices'],
+  from: string,
+  to: string,
+): NonNullable<Corrections['prices']> =>
+  Object.fromEntries(
+    Object.entries(prices ?? {}).map(([id, fix]) => {
+      if (!id.startsWith(`${from}:`)) return [id, fix];
+      const moved = inheritedId(`${to}:${id.slice(from.length + 1).replace('~', '')}`);
+      return [moved, { ...fix, id: moved }];
+    }),
+  );
 
 function priceRows(book: ReviewBuilder, input: ReviewInput): ImportPriceRow[] {
   const served = book.value('unitIds')?.split(',').filter(Boolean) ?? [];
@@ -627,8 +676,8 @@ function priceRows(book: ReviewBuilder, input: ReviewInput): ImportPriceRow[] {
   const used = new Set<string>();
   const rows: ImportPriceRow[] = [];
 
-  const add = (id: string, read: { row: PriceFound; documentId: string } | null): void => {
-    const fix = fixes[id];
+  const add = (id: string, read: { row: PriceFound; documentId: string } | null, lost = false): void => {
+    const fix = fixes[id] ?? fixes[inheritedId(id)];
     const row = read?.row ?? null;
     const match = row
       ? matchItem(row, input.catalog)
@@ -666,12 +715,12 @@ function priceRows(book: ReviewBuilder, input: ReviewInput): ImportPriceRow[] {
         issues.push(
           `Este preço é de ${String(quantity)} doses juntas. Escolha um pacote ou informe o preço de uma dose.`,
         );
-      if (price === null) issues.push('Informe o preço.');
+      if (price === null) issues.push((!fix && row?.issue) || 'Informe o preço.');
       if (unitText && readUnits.length === 0 && !fix && !/tod[ao]s|ambas/.test(plain(unitText)))
         issues.push(`Não identifiquei a unidade “${unitText}”. Escolha.`);
       if (unitId && !served.includes(unitId)) issues.push('O contrato não atende esta unidade.');
     }
-    const note = !fix && !left ? (row?.issue ?? null) : null;
+    const note = left ? null : !fix ? (row?.issue ?? null) : lost ? LOST_ROW : null;
     const edited = fix !== undefined && !(row && fix.price === row.price && fix.removed === false);
     rows.push({
       id,
@@ -705,8 +754,13 @@ function priceRows(book: ReviewBuilder, input: ReviewInput): ImportPriceRow[] {
     });
   };
 
-  for (const doc of input.documents)
-    doc.reading.prices.forEach((row, i) => add(`${doc.id}:${String(i)}`, { row, documentId: doc.id }));
+  for (const doc of input.documents) {
+    const ids = priceRowIds(doc.id, doc.reading.prices);
+    doc.reading.prices.forEach((row, i) => add(ids[i]!, { row, documentId: doc.id }));
+    // A pessoa corrigiu uma linha que a nova leitura não trouxe: ela continua, com o aviso.
+    for (const id of Object.keys(fixes))
+      if (id.startsWith(`${doc.id}:`) && !id.includes(':~') && !ids.includes(id)) add(id, null, true);
+  }
   for (const id of Object.keys(fixes)) if (id.startsWith('new:')) add(id, null);
   markRepeated(rows);
 

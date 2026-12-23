@@ -190,6 +190,51 @@ export interface AppliedAmendment {
   readonly changes: AmendmentChanges;
 }
 
+/** Os aprovados, do mais novo para o mais antigo. */
+const approvedOf = <T extends AppliedAmendment>(amendments: readonly T[]): T[] =>
+  amendments.filter((a) => a.status === 'approved').sort((a, b) => b.sequence - a.sequence);
+
+/** As unidades do último aditivo que as mudou. Nulo: nenhum mudou, e valem as gravadas. */
+export const amendedUnits = (amendments: readonly AppliedAmendment[]): string | null =>
+  approvedOf(amendments)
+    .flatMap((a) => a.changes.terms)
+    .find((t) => t.key === 'unitIds')?.after ?? null;
+
+/**
+ * Por que o aditivo não pode valer nesse dia. Os aditivos valem na ordem em que foram aprovados: um mais novo com data
+ * anterior seria desfeito, ou coberto, pelo que começa depois dele. Nulo: pode.
+ */
+export function amendmentDateProblem(
+  input: { readonly effectiveOn: string; readonly tableFrom: string | null },
+  startsOn: string,
+  amendments: readonly AppliedAmendment[],
+  tables: readonly { readonly status: string; readonly validFrom: string }[],
+): { readonly key: 'effectiveOn' | 'tableValidFrom'; readonly message: string } | null {
+  const br = (day: string): string => day.split('-').reverse().join('/');
+  if (input.effectiveOn < startsOn)
+    return { key: 'effectiveOn', message: `O aditivo não pode valer antes do início do contrato (${br(startsOn)}).` };
+  const last = approvedOf(amendments)
+    .map((a) => a.effectiveOn)
+    .sort()
+    .at(-1);
+  if (last && input.effectiveOn < last)
+    return {
+      key: 'effectiveOn',
+      message: `Já existe um aditivo aprovado que vale a partir de ${br(last)}. Este só pode valer dessa data em diante.`,
+    };
+  const table = tables
+    .filter((t) => t.status === 'approved')
+    .map((t) => t.validFrom)
+    .sort()
+    .at(-1);
+  if (input.tableFrom && table && input.tableFrom < table)
+    return {
+      key: 'tableValidFrom',
+      message: `Já existe uma tabela de preços aprovada que vale a partir de ${br(table)}. A nova só pode valer dessa data em diante.`,
+    };
+  return null;
+}
+
 /**
  * Os termos que valem num dia. A aprovação grava o termo novo na coluna; o aditivo que só vale depois do dia pedido é
  * desfeito, do mais novo para o mais antigo. A prorrogação vale desde a aprovação: um contrato já prorrogado não aparece
@@ -201,10 +246,8 @@ export function valuesOn(
   day: string,
 ): Record<string, string | null> {
   const out = { ...current };
-  const approved = amendments.filter((a) => a.status === 'approved').sort((a, b) => b.sequence - a.sequence);
-  const units = approved.flatMap((a) => a.changes.terms).find((t) => t.key === 'unitIds');
-  if (units) out.unitIds = units.after;
-  for (const amendment of approved) {
+  out.unitIds = amendedUnits(amendments) ?? out.unitIds ?? null;
+  for (const amendment of approvedOf(amendments)) {
     if (amendment.effectiveOn <= day) continue;
     const extends_ = amendment.changes.terms.some(
       (t) =>

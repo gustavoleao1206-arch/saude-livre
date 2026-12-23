@@ -51,6 +51,11 @@ const CLINIC = { name: 'Rede Demo Vacinas Nordeste Ltda', cnpj: MATRIZ };
 class FakeOcr {
   enabled = false;
   pages: ReturnType<typeof recognizedPages> = [];
+  /** As folhas que não ficam prontas a tempo. */
+  late = new Set<number>();
+  /** O que acontece enquanto uma folha é lida. */
+  during: (() => Promise<void>) | null = null;
+  calls = 0;
   private next = 0;
   use(blocks: readonly Block[]): Buffer {
     this.pages = recognizedPages(blocks);
@@ -58,9 +63,12 @@ class FakeOcr {
     this.next = 0;
     return contractPdf(this.pages.map(() => ({ jpeg: JPEG, width: 1240, height: 1754 })));
   }
-  read(): Promise<unknown> {
-    const page = this.pages[this.next++ % Math.max(this.pages.length, 1)];
-    return Promise.resolve(page ? { ok: true, page } : { ok: false, reason: 'unavailable' });
+  async read(): Promise<unknown> {
+    const at = this.next++ % Math.max(this.pages.length, 1);
+    this.calls += 1;
+    await this.during?.();
+    if (this.late.has(at)) return { ok: false, reason: 'timeout' };
+    return this.pages[at] ? { ok: true, page: this.pages[at] } : { ok: false, reason: 'unavailable' };
   }
 }
 /** Um JPEG mínimo só para a folha escaneada existir: quem "lê" é o reconhecimento de mentira. */
@@ -168,6 +176,9 @@ describe('ADR-0067: importação do contrato em PDF (documentos fictícios)', ()
   beforeEach(async () => {
     ocr.enabled = false;
     ocr.pages = [];
+    ocr.late.clear();
+    ocr.during = null;
+    ocr.calls = 0;
     t = await createTestApp({ overrides: [{ provide: DocumentOcr, useValue: ocr }] });
     net = await seedNetwork(owner, t.clock.now());
     await rows(async (tx) => {
@@ -648,6 +659,182 @@ describe('ADR-0067: importação do contrato em PDF (documentos fictícios)', ()
       }),
       409,
       'contract_import.closed',
+    );
+  });
+
+  /** Um contrato escaneado com a tabela em duas folhas. */
+  const scanned: Block[] = [
+    { title: 'ANEXO I – TABELA DE PREÇOS' },
+    TABLE([['BCG', 'R$ 80,00']]),
+    { newPage: true },
+    { title: 'ANEXO I – TABELA DE PREÇOS (continuação)' },
+    TABLE([['Hepatite B', 'R$ 95,00']]),
+  ];
+  const reread = async (review: ContractImport) => {
+    const res = await admin.post(`/company-contract-imports/${review.id}/reread`, { version: review.version });
+    expectStatus(res, 200);
+    await queue.runOnce();
+    return get(review.id);
+  };
+
+  it('reler com mais páginas mantém a correção na linha certa, e reler com menos não apaga o que já foi lido', async () => {
+    await vaccines(['BCG', 'Hepatite B']);
+    const file = ocr.use(scanned);
+    ocr.late.add(0);
+    let review = await read(file);
+    expect(review.documents[0]).toMatchObject({ status: 'read', problem: 'pages_not_read', pages: 2, pagesRead: 1 });
+    expect(review.prices.map((p) => [p.itemName, p.price])).toEqual([['Hepatite B', '95.00']]);
+    review = await patch(review, { prices: [priceInput(review.prices[0]!, { price: '99.00' })] });
+
+    // O leitor de imagem caiu: a leitura boa fica, com o aviso do que houve.
+    ocr.pages = [];
+    review = await reread(review);
+    expect(review.documents[0]).toMatchObject({ status: 'read', problem: 'ocr_unavailable', pages: 2, pagesRead: 1 });
+    expect(review.prices.map((p) => [p.itemName, p.price, p.origin])).toEqual([['Hepatite B', '99.00', 'edited']]);
+
+    // A página que faltava traz a BCG antes: a correção continua na Hepatite B.
+    ocr.late.clear();
+    ocr.use(scanned);
+    review = await reread(review);
+    expect(review.documents[0]).toMatchObject({ status: 'read', problem: null, pagesRead: 2 });
+    expect(review.prices.map((p) => [p.itemName, p.price, p.origin])).toEqual([
+      ['BCG', '80.00', 'document'],
+      ['Hepatite B', '99.00', 'edited'],
+    ]);
+  });
+
+  it('trocar o arquivo leva a correção para a mesma linha do arquivo novo e larga a que não existe mais', async () => {
+    await vaccines(['BCG', 'Hepatite B', 'Influenza tetravalente']);
+    let review = await read(
+      pdf({
+        prices: TABLE([
+          ['Hepatite B', 'R$ 95,00'],
+          ['BCG', 'R$ 80,00'],
+        ]),
+      }),
+    );
+    review = await patch(review, {
+      prices: [
+        priceInput(line(review, 'Hepatite B'), { price: '99.00' }),
+        priceInput(line(review, 'BCG'), { price: '81.00' }),
+      ],
+    });
+    await upload(
+      pdf({
+        prices: TABLE([
+          ['Influenza tetravalente', 'R$ 70,00'],
+          ['Hepatite B', 'R$ 95,00'],
+        ]),
+      }),
+      'Corrigido.pdf',
+      `?importId=${review.id}&replaces=${review.documents[0]!.id}`,
+    );
+    await queue.runOnce();
+    review = await get(review.id);
+    const shown = (r: ContractImport) => r.prices.map((p) => [p.itemName, p.price, p.origin]);
+    expect(shown(review)).toEqual([
+      ['Influenza tetravalente', '70.00', 'document'],
+      ['Hepatite B', '99.00', 'edited'],
+    ]);
+    // Voltar ao que está no PDF desfaz também a correção que veio do arquivo antigo.
+    review = await patch(review, { resetPrices: [line(review, 'Hepatite B').id] });
+    expect(shown(review)).toContainEqual(['Hepatite B', '95.00', 'document']);
+  });
+
+  it('descartar no meio da leitura para a fila, sem ler o resto das páginas', async () => {
+    const pages = Array.from({ length: 6 }, (): Block[] => [
+      { title: 'CONTRATO DE VACINAÇÃO' },
+      'Folha fictícia do contrato.',
+      { newPage: true },
+    ]).flat();
+    const { importId } = await upload(ocr.use(pages.slice(0, -1)));
+    ocr.during = async () => {
+      ocr.during = null;
+      expectStatus(await admin.post(`/company-contract-imports/${importId}/discard`, { version: 1 }), 200);
+    };
+    await queue.runOnce();
+    expect(ocr.calls).toBe(1);
+    expect((await get(importId)).status).toBe('discarded');
+  });
+
+  it('o aditivo não pode valer antes do último aprovado, e a unidade que ele tira sai mesmo', async () => {
+    const ids = await vaccines(['Hepatite B', 'Influenza tetravalente']);
+    const unitIds = [SERRARIA(), PONTA_VERDE()].join(',');
+    let review = await read(
+      pdf({
+        prices: TABLE([
+          ['Hepatite B', 'R$ 95,00'],
+          ['Influenza tetravalente', 'R$ 80,00'],
+        ]),
+        starts: '01/01/2020',
+        ends: '31/12/2035',
+      }),
+    );
+    review = await patch(review, { fields: { unitId: SERRARIA(), unitIds } });
+    const { contractId } = (await confirm(review)).result!;
+    // Item que saiu do cadastro depois não impede de editar a observação do rascunho.
+    const vaccine = { where: { tenantId_id: { tenantId: net.tenantId, id: ids.get('Influenza tetravalente')! } } };
+    await rows((tx) => tx.vaccine.update({ ...vaccine, data: { status: 'inactive', version: { increment: 1 } } }));
+    const noted = await admin.patch(`/company-contracts/${contractId}`, {
+      version: (await contract(contractId)).version,
+      notes: 'Observação fictícia',
+    });
+    expectStatus(noted, 200);
+    await rows((tx) => tx.vaccine.update({ ...vaccine, data: { status: 'active', version: { increment: 1 } } }));
+    const { version } = CompanyContractSchema.parse(noted.body);
+    expectStatus(await admin.post(`/company-contracts/${contractId}/activate`, { version }, chave()), 200);
+
+    const roles = await systemRoleIds(owner, net.tenantId);
+    const { browser: finance } = await createUser(
+      t,
+      admin,
+      { memberships: [{ roleId: roles.finance, unitId: null }] },
+      { login: true },
+    );
+    const amend = async (number: string, from: string, price: string) => {
+      const change = await read(
+        digitalContract([
+          { title: `TERMO ADITIVO Nº ${number} AO CONTRATO Nº 045/2026` },
+          `CONTRATANTE: ${SAMPLE_CLIENT.name}, inscrita no CNPJ sob o nº ${formatted(SAMPLE_CLIENT.cnpj)}.`,
+          `CONTRATADA: ${CLINIC.name}, inscrita no CNPJ sob o nº ${formatted(CLINIC.cnpj)}.`,
+          `As partes resolvem alterar o preço abaixo a partir de ${from}. As demais cláusulas permanecem inalteradas.`,
+          TABLE([['Hepatite B', price]]),
+        ]),
+        `Aditivo ${number}.pdf`,
+      );
+      return patch(change, { contractId, linkConfirmed: true });
+    };
+    const approve = async (change: ContractImport) => {
+      const { amendmentId } = (await confirm(change)).result!;
+      const path = `/company-contracts/${contractId}/amendments/${amendmentId!}/approve`;
+      expectStatus(await finance!.post(path, { version: (await contract(contractId)).version }), 200);
+    };
+    // O primeiro tira a Ponta Verde e muda o preço, daqui a alguns anos.
+    let first = await amend('1', '01/06/2030', 'R$ 100,00');
+    first = await patch(first, { fields: { unitIds: SERRARIA() } });
+    expect(first.blockers).toEqual([]);
+    await approve(first);
+    const seesNow = await contract(contractId);
+    expect(seesNow.units.map((u) => u.id).sort()).toEqual([SERRARIA(), PONTA_VERDE()].sort());
+
+    // O segundo, com data de antes do primeiro: a conferência barra com o motivo.
+    let second = await amend('2', '01/03/2029', 'R$ 97,00');
+    expect(field(second, 'effectiveOn')).toMatchObject({ value: '2029-03-01', blocking: true });
+    expect(field(second, 'effectiveOn').issue).toContain('01/06/2030');
+    expectProblem(
+      await admin.post(`/company-contract-imports/${second.id}/confirm`, { version: second.version }, chave()),
+      422,
+      'contract_import.incomplete',
+    );
+    second = await patch(second, { fields: { effectiveOn: '2030-08-01' } });
+    expect(second.blockers).toEqual([]);
+    // Parte das condições do primeiro: a unidade que saiu não volta, e o preço de comparação é o dele.
+    expect(second.plan.termChanges).toEqual([]);
+    expect(line(second, 'Hepatite B')).toMatchObject({ currentPrice: '100.00', price: '97.00' });
+    await approve(second);
+    const after = await contract(contractId);
+    expect(after.priceTables.filter((x) => x.status === 'approved').map((x) => x.validFrom)).toEqual(
+      expect.arrayContaining(['2020-01-01', '2030-06-01', '2030-08-01']),
     );
   });
 

@@ -116,7 +116,7 @@ export class CompanyRecordsService {
     const today = this.contracts.today(auth, unitId);
     return this.db.run(async (tx) => {
       const scope: Prisma.CompanyContractWhereInput[] = [await this.contracts.visibleTo(tx, auth)];
-      if (unitId) scope.push(await this.contracts.servedBy(tx, [unitId]));
+      if (unitId) scope.push(await this.contracts.servedBy(tx, auth, [unitId]));
       const count = (filter: 'in_force' | 'expiring') =>
         tx.companyContract.count({ where: { AND: [...scope, this.contracts.validityWhere(filter, today)] } });
       const inUnit = unitId
@@ -347,7 +347,7 @@ export class CompanyRecordsService {
         where: {
           AND: [
             await this.contracts.visibleTo(tx, auth),
-            await this.contracts.servedBy(tx, [unitId]),
+            await this.contracts.servedBy(tx, auth, [unitId]),
             { status: 'active' },
           ],
         },

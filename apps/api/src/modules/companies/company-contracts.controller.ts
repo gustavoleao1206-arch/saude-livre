@@ -244,7 +244,7 @@ export class CompanyContractsController {
   @ApiOperation({
     operationId: 'approveContractAmendment',
     summary: 'Aprova o aditivo: as condições e a tabela nova passam a valer na data dele',
-    description: 'Quem importou o aditivo não aprova. As vendas anteriores não mudam.',
+    description: 'Quem lançou o aditivo não aprova. As vendas anteriores não mudam.',
   })
   @ResponseSchema(CompanyContractSchema, { description: 'Contrato com o aditivo aprovado' })
   @ApiProblems(...TRANSITION_PROBLEMS, 'contract.self_approval')

@@ -74,6 +74,8 @@ import {
   payerOf,
 } from './contract-state.js';
 import {
+  amendedUnits,
+  amendmentChanges,
   type ContractValues,
   contractColumns,
   servedUnits,
@@ -81,8 +83,10 @@ import {
   termChangeView,
   termColumns,
   termInputValues,
+  valuesOn,
 } from './contract-values.js';
 import { contractWithholdings } from './contract-withholdings.js';
+import { groupBy } from './group-by.js';
 
 export type CompanyContractCreateInput = z.output<typeof CompanyContractCreateRequestSchema>;
 export type CompanyContractUpdateInput = z.output<typeof CompanyContractUpdateRequestSchema>;
@@ -184,13 +188,40 @@ export class CompanyContractsService {
 
   /** O contrato aparece para quem lê empresas em qualquer unidade atendida. */
   visibleTo(tx: TenantTransactionClient, auth: RequestAuth): Promise<Prisma.CompanyContractWhereInput> {
-    return this.servedBy(tx, this.readable(auth));
+    return this.servedBy(tx, auth, this.readable(auth));
   }
 
   /** Contratos que atendem alguma das unidades. */
-  async servedBy(tx: TenantTransactionClient, unitIds: readonly string[]): Promise<Prisma.CompanyContractWhereInput> {
+  async servedBy(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    unitIds: readonly string[],
+  ): Promise<Prisma.CompanyContractWhereInput> {
     const unitId = { in: [...unitIds] };
-    const served = await tx.companyContractUnit.findMany({ where: { unitId }, select: { contractId: true } });
+    const rows = await tx.companyContractUnit.findMany({
+      where: { unitId },
+      select: { contractId: true, unitId: true },
+    });
+    const amendments = groupBy(
+      (
+        await tx.companyContractAmendment.findMany({
+          where: { contractId: { in: rows.map((r) => r.contractId) }, status: 'approved' },
+          select: { contractId: true, sequence: true, status: true, effectiveOn: true, changes: true },
+        })
+      ).map((a) => ({
+        ...a,
+        effectiveOn: a.effectiveOn.toISOString().slice(0, 10),
+        changes: amendmentChanges(a.changes),
+      })),
+      (a) => a.contractId,
+    );
+    // A unidade que um aditivo tirou deixa de ver o contrato na data dele; a que ele incluiu já vê.
+    const served = rows.filter((r) => {
+      const list = amendments.get(r.contractId) ?? [];
+      const latest = amendedUnits(list);
+      if (latest === null || latest.split(',').includes(r.unitId)) return true;
+      return valuesOn({}, list, this.today(auth, r.unitId)).unitIds?.split(',').includes(r.unitId) ?? false;
+    });
     return { OR: [{ unitId }, { id: { in: served.map((s) => s.contractId) } }] };
   }
 
@@ -335,7 +366,10 @@ export class CompanyContractsService {
     return {
       ...item!,
       notes: values.notes ?? null,
-      prices: this.simplePrices(current?.items ?? [], row.unitId)
+      prices: this.simplePrices(
+        (current?.items ?? []).filter((l) => l.unitId === null || visible(l.unitId)),
+        row.unitId,
+      )
         .map((p) => ({ ...p, itemName: itemName.get(p.itemId) ?? '' }))
         .sort((a, b) => a.itemKind.localeCompare(b.itemKind) || a.itemName.localeCompare(b.itemName, 'pt-BR')),
       terms: {
@@ -432,7 +466,7 @@ export class CompanyContractsService {
     const after = query.cursor ? this.cursors.decodeName('company_contracts', owner, query.cursor) : null;
     return this.db.run(async (tx) => {
       const filters: Prisma.CompanyContractWhereInput[] = [await this.visibleTo(tx, auth)];
-      if (query.unitId) filters.push(await this.servedBy(tx, [query.unitId]));
+      if (query.unitId) filters.push(await this.servedBy(tx, auth, [query.unitId]));
       if (query.companyId) filters.push({ companyId: query.companyId });
       if (query.status) filters.push({ status: query.status });
       if (query.validity) filters.push(this.validityWhere(query.validity, this.today(auth, query.unitId)));
@@ -599,14 +633,13 @@ export class CompanyContractsService {
     unitIds: readonly string[],
     path = 'priceItems',
   ): Promise<PriceLine[]> {
+    this.assertLineUnits(lines, unitIds, path);
     await this.assertItems(tx, lines, path);
     const packages = await packageCompositions(
       tx,
       lines.filter((l) => l.itemKind === 'package').map((l) => l.itemId),
     );
     return lines.map((line, i) => {
-      if (line.unitId && !unitIds.includes(line.unitId))
-        throw fieldError(`${path}.${i}.unitId`, 'O contrato não atende esta unidade');
       if (line.itemKind !== 'package') return line;
       const doses = dosesOf(packages.get(line.itemId));
       if (line.quantity !== 1 && line.quantity !== doses)
@@ -616,6 +649,11 @@ export class CompanyContractsService {
         );
       return { ...line, quantity: doses || line.quantity };
     });
+  }
+
+  private assertLineUnits(lines: readonly PriceLine[], unitIds: readonly string[], path: string): void {
+    const wrong = lines.findIndex((l) => l.unitId !== null && !unitIds.includes(l.unitId));
+    if (wrong >= 0) throw fieldError(`${path}.${wrong}.unitId`, 'O contrato não atende esta unidade');
   }
 
   /** O que se confere nos termos, venham da tela, da importação ou do aditivo. */
@@ -972,7 +1010,7 @@ export class CompanyContractsService {
     const pricesChanged = norm(wanted) !== norm(lines);
     if (!pricesChanged && (!versioned || validFrom === table.validFrom)) {
       // A unidade que saiu não pode deixar preço para trás.
-      if (versioned) await this.checkedLines(tx, wanted, units);
+      if (versioned) this.assertLineUnits(wanted, units, 'priceItems');
       return null;
     }
     const checked = await this.checkedLines(tx, wanted, units, input.prices ? 'prices' : 'priceItems');

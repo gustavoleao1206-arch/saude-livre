@@ -9,7 +9,14 @@ import {
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { type PriceTableRow, priceTables, usableTables } from './contract-prices.js';
-import { type AmendmentChanges, amendmentChanges, contractValues, type TermsRow, valuesOn } from './contract-values.js';
+import {
+  type AmendmentChanges,
+  amendedUnits,
+  amendmentChanges,
+  contractValues,
+  type TermsRow,
+  valuesOn,
+} from './contract-values.js';
 import { groupBy } from './group-by.js';
 
 export const CONTRACT_SELECT = {
@@ -88,11 +95,9 @@ export async function contractStates(
         signedOn: a.signedOn ? iso(a.signedOn) : null,
         changes: amendmentChanges(a.changes),
       }));
-      const latest = contractValues(
-        row,
-        own,
-        (unitsBy.get(row.id) ?? []).map((u) => u.unitId),
-      );
+      // A unidade que um aditivo tirou continua gravada, porque só sai na data dele: vale a lista do aditivo.
+      const units = amendedUnits(list)?.split(',') ?? (unitsBy.get(row.id) ?? []).map((u) => u.unitId);
+      const latest = contractValues(row, own, units);
       const values = valuesOn(latest, list, dayOf(row.unitId));
       return [
         row.id,
@@ -101,6 +106,17 @@ export async function contractStates(
     }),
   );
 }
+
+/**
+ * Os termos de quando a conta foi lançada: o aditivo que vale depois da emissão, ou que só foi aprovado depois do
+ * lançamento, não muda a multa nem os juros dela.
+ */
+export const valuesAtIssue = (state: ContractState, issuedOn: string, createdAt: Date) =>
+  valuesOn(
+    state.latest,
+    state.amendments.map((a) => (a.approvedAt && a.approvedAt > createdAt ? { ...a, effectiveOn: '9999-12-31' } : a)),
+    issuedOn,
+  );
 
 /** O dia da tabela que a tela mostra como a atual: hoje, dentro da vigência do contrato. */
 export function displayDay(state: ContractState, today: string): string {

@@ -5,11 +5,16 @@ import { AuditService } from '../../core/audit/audit.service.js';
 import { ClockService } from '../../core/clock/clock.service.js';
 import { APP_ENV } from '../../core/config/config.module.js';
 import type { Env } from '../../core/config/env.js';
-import { type ContractReading, EMPTY_READING } from '../../core/documents/contract-reading.js';
+import {
+  CONTRACT_READING_VERSION,
+  type ContractReading,
+  EMPTY_READING,
+} from '../../core/documents/contract-reading.js';
 import type { ContractPage, ContractWord } from '../../core/documents/contract-text.js';
 import { DocumentOcr } from '../../core/documents/document-ocr.js';
 import type { DocumentParser, DocumentParsing } from '../../core/documents/document-parser.js';
 import type { PlacedImage } from '../../core/documents/pdf-layout.js';
+import { describeError } from '../../core/errors/problem.filter.js';
 import { JobTenantsService } from '../../core/maintenance/job-tenants.service.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
@@ -118,8 +123,7 @@ export class ContractImportQueueService implements OnApplicationBootstrap, OnMod
       } while (this.again);
       return count;
     } catch (error) {
-      // Só o erro: a mensagem do banco não traz o conteúdo do arquivo.
-      this.logger.error({ err: error }, 'Falha ao ler um contrato da fila');
+      this.logger.error({ err: describeError(error) }, 'Falha ao ler um contrato da fila');
       throw error;
     } finally {
       this.running = false;
@@ -135,10 +139,16 @@ export class ContractImportQueueService implements OnApplicationBootstrap, OnMod
         UPDATE company_contract_documents SET status = 'queued', reading_at = NULL
          WHERE status = 'reading' AND reading_at < ${stale} AND attempts < ${MAX_ATTEMPTS}`;
       const lost = await tx.$queryRaw<{ importId: string }[]>`
-        UPDATE company_contract_documents SET status = 'failed', problem = 'interrupted', reading_at = NULL
-         WHERE status = 'reading' AND reading_at < ${stale} AND attempts >= ${MAX_ATTEMPTS}
-        RETURNING import_id AS "importId"`;
-      for (const importId of new Set(lost.map((l) => l.importId))) await this.settle(tx, importId);
+        SELECT DISTINCT import_id AS "importId" FROM company_contract_documents
+         WHERE status = 'reading' AND reading_at < ${stale} AND attempts >= ${MAX_ATTEMPTS} ORDER BY import_id`;
+      for (const { importId } of lost) {
+        await this.lockImport(tx, importId);
+        await tx.$executeRaw`
+          UPDATE company_contract_documents SET status = 'failed', problem = 'interrupted', reading_at = NULL
+           WHERE import_id = ${importId}::uuid AND status = 'reading' AND reading_at < ${stale}
+             AND attempts >= ${MAX_ATTEMPTS}`;
+        await this.settle(tx, importId);
+      }
       const [doc] = await tx.$queryRaw<Omit<Claimed, 'tenantId'>[]>`
         UPDATE company_contract_documents d SET status = 'reading', attempts = d.attempts + 1, reading_at = ${now},
                pages_read = 0, pages_from_image = 0, problem = NULL
@@ -157,15 +167,19 @@ export class ContractImportQueueService implements OnApplicationBootstrap, OnMod
     try {
       outcome = await this.read(doc.data, (pages, read, images) => this.progress(doc, pages, read, images));
     } catch (error) {
-      this.logger.error({ err: error }, 'A leitura de um contrato falhou');
+      if (error instanceof Abandoned) return;
+      this.logger.error({ err: describeError(error) }, 'A leitura de um contrato falhou');
       outcome = failed('interrupted');
     }
     await this.db.runAs({ tenantId: doc.tenantId, userId: null }, async (tx) => {
+      // Na mesma ordem das telas: a importação e, depois, o documento.
+      await this.lockImport(tx, doc.importId);
       // O documento retirado da importação no meio da leitura não volta.
-      const [own] = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM company_contract_documents
+      const [own] = await tx.$queryRaw<{ reading: ContractReading | null }[]>`
+        SELECT reading FROM company_contract_documents
          WHERE id = ${doc.id}::uuid AND status = 'reading' AND attempts = ${doc.attempts} FOR NO KEY UPDATE`;
       if (!own) return;
+      outcome = better(own.reading, outcome);
       const imported = await tx.companyContractImport.findUniqueOrThrow({
         where: { id: doc.importId },
         select: { corrections: true },
@@ -179,7 +193,10 @@ export class ContractImportQueueService implements OnApplicationBootstrap, OnMod
           pages: outcome.pages,
           pagesRead: outcome.pagesRead,
           pagesFromImage: outcome.pagesFromImage,
-          reading: storable(outcome.reading),
+          reading: storable({
+            ...outcome.reading,
+            extent: { read: outcome.pagesRead, images: outcome.pagesFromImage },
+          }),
           readingAt: null,
           // O tipo que a pessoa escolheu vale mais que o que a leitura achou.
           ...(!chosen && outcome.status === 'read' && outcome.reading.kind !== 'other'
@@ -212,7 +229,7 @@ export class ContractImportQueueService implements OnApplicationBootstrap, OnMod
 
   /** Com todos os documentos lidos, a importação passa para a revisão. O aditivo se anuncia no próprio texto. */
   private async settle(tx: TenantTransactionClient, importId: string): Promise<void> {
-    await tx.$queryRaw`SELECT id FROM company_contract_imports WHERE id = ${importId}::uuid FOR NO KEY UPDATE`;
+    await this.lockImport(tx, importId);
     const row = await tx.companyContractImport.findUniqueOrThrow({
       where: { id: importId },
       select: { status: true, kind: true, corrections: true },
@@ -235,13 +252,20 @@ export class ContractImportQueueService implements OnApplicationBootstrap, OnMod
     });
   }
 
+  private async lockImport(tx: TenantTransactionClient, importId: string): Promise<void> {
+    await tx.$queryRaw`SELECT id FROM company_contract_imports WHERE id = ${importId}::uuid FOR NO KEY UPDATE`;
+  }
+
+  /** Mostra o andamento. O arquivo trocado, retirado ou descartado para de ser lido: a fila é de todos. */
   private async progress(doc: Claimed, pages: number, read: number, images: number): Promise<void> {
-    await this.db.runAs({ tenantId: doc.tenantId, userId: null }, async (tx) => {
-      await tx.$executeRaw`
+    const mine = await this.db.runAs(
+      { tenantId: doc.tenantId, userId: null },
+      (tx) => tx.$executeRaw`
         UPDATE company_contract_documents
            SET pages = ${pages}, pages_read = ${read}, pages_from_image = ${images}, reading_at = ${this.clock.now()}
-         WHERE id = ${doc.id}::uuid AND status = 'reading' AND attempts = ${doc.attempts}`;
-    });
+         WHERE id = ${doc.id}::uuid AND status = 'reading' AND attempts = ${doc.attempts} AND removed_at IS NULL`,
+    );
+    if (mine === 0) throw new Abandoned();
   }
 
   /** O arquivo inteiro: o que deu para ler, com a contagem verdadeira das páginas. */
@@ -342,7 +366,26 @@ function placed(
   };
 }
 
-/** O PostgreSQL não guarda o caractere nulo, e uma fonte quebrada pode trazê-lo. */
+/** A importação não precisa mais deste documento. */
+class Abandoned extends Error {}
+
+/** A releitura que falhou, ou leu menos páginas, não apaga a leitura que já estava boa: só diz o que houve. */
+function better(stored: ContractReading | null, outcome: DocumentOutcome): DocumentOutcome {
+  const extent = stored?.version === CONTRACT_READING_VERSION ? stored.extent : undefined;
+  if (!stored || !extent || extent.read <= outcome.pagesRead) return outcome;
+  return {
+    status: 'read',
+    problem: outcome.problem ?? 'pages_not_read',
+    pages: Math.max(outcome.pages, extent.read),
+    pagesRead: extent.read,
+    pagesFromImage: extent.images,
+    reading: stored,
+  };
+}
+
+/** O PostgreSQL não guarda o caractere nulo nem meio caractere, e uma fonte quebrada pode trazê-los. */
 function storable(reading: ContractReading): Prisma.InputJsonValue {
-  return JSON.parse(JSON.stringify(reading).replaceAll('\\u0000', '')) as Prisma.InputJsonValue;
+  return JSON.parse(JSON.stringify(reading), (_key, value: unknown) =>
+    typeof value === 'string' ? value.replaceAll('\0', '').replace(/\p{Surrogate}/gu, '') : value,
+  ) as Prisma.InputJsonValue;
 }

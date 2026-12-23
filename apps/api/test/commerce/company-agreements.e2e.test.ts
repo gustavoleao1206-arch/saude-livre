@@ -333,6 +333,77 @@ describe('ADR-0067: convênio na venda (sl_test)', () => {
     expect(sale.items[0]!.priceSource ?? null).toBeNull();
   });
 
+  it('quem só lê uma unidade não recebe o preço combinado para a outra', async () => {
+    const id = await activeContract({
+      unitId: SSA(),
+      unitIds: [SSA(), MCZ()],
+      priceItems: [
+        { itemKind: 'vaccine', itemId: gripe, price: '90.00' },
+        { itemKind: 'vaccine', itemId: gripe, unitId: SSA(), price: '71.00' },
+        { itemKind: 'vaccine', itemId: hpv, unitId: MCZ(), price: '250.00' },
+      ],
+    });
+    const mine = await manager.get(`/company-contracts/${id}`, opts());
+    expectStatus(mine, 200);
+    expect(JSON.stringify(mine.body)).not.toContain('71.00');
+    expect(CompanyContractSchema.parse(mine.body).prices.map((p) => p.price)).toContain('90.00');
+    expect(JSON.stringify((await admin.get(`/company-contracts/${id}`)).body)).toContain('71.00');
+  });
+
+  it('trocar a pessoa na venda pede outra confirmação do direito, e mexer no resto não troca quem conferiu', async () => {
+    const contractId = await activeContract();
+    const sale = await draft(contractId, [item(gripe)]);
+    const stamp = () =>
+      inT((tx) =>
+        tx.sale.findUniqueOrThrow({
+          where: { id: sale.id },
+          select: { agreementConfirmedBy: true, agreementConfirmedAt: true },
+        }),
+      );
+    const first = await stamp();
+    const other = await inT(async (tx) => {
+      const id = randomUUID();
+      await tx.patient.create({
+        data: {
+          tenantId: net.tenantId,
+          id,
+          fullName: 'Outra Pessoa Sintética',
+          nameKey: 'outra pessoa sintetica',
+          searchName: 'outra pessoa sintetica',
+          registeredUnitId: MCZ(),
+          isPatient: true,
+          cpfIndex: randomBytes(32),
+          cpfCiphertext: randomBytes(48),
+          phone1: '+5582987654322',
+        },
+      });
+      return id;
+    });
+    const agreement = { contractId, eligibilityConfirmed: true };
+    const edit = (who: TestBrowser, version: number, extra: object) =>
+      who.patch(
+        `/sales/${sale.id}`,
+        { payerPersonId: payerId, items: [item(gripe)], saleDiscount: null, version, ...extra },
+        opts(),
+      );
+    // Outra pessoa da equipe muda só a observação: quem conferiu continua sendo quem conferiu.
+    const notes = await edit(admin, sale.version, { notes: 'Observação fictícia', agreement });
+    expectStatus(notes, 200);
+    expect(await stamp()).toEqual(first);
+
+    let { version } = SaleSchema.parse(notes.body);
+    const swap = { items: [item(gripe, { beneficiaryPersonId: other })] };
+    const refused = expectProblem(await edit(admin, version, swap), 400, 'validation_failed');
+    expect(refused.errors).toMatchObject([{ path: 'agreement' }]);
+    const swapped = await edit(admin, version, { ...swap, agreement });
+    expectStatus(swapped, 200);
+    ({ version } = SaleSchema.parse(swapped.body));
+    expect((await stamp()).agreementConfirmedBy).toBe(net.admin.id);
+    expect(first.agreementConfirmedBy).not.toBe(net.admin.id);
+    // Tirar o convênio junto com a troca não pede nada.
+    expectStatus(await edit(admin, version, { agreement: null }), 200);
+  });
+
   it('venda confirmada guarda o preço dela; o preço que mudou no convênio pede nova conferência', async () => {
     const contractId = await activeContract();
     const sold = await draft(contractId, [item(gripe)]);
@@ -406,6 +477,15 @@ describe('ADR-0067: convênio na venda (sl_test)', () => {
     const [alert, ...rest] = await alertsAt('2027-12-01T15:00:00Z');
     expect(rest).toEqual([]);
     expect(alert).toMatchObject({ kind: 'contract_renewal', refId: id, at: '2027-12-01' });
+    // Marcar como visto grava o aviso do contrato junto com os outros do mesmo lote.
+    const seen = await admin.post(
+      '/notifications/seen',
+      { keys: [alert!.key, `stock:recall_active:${id}`, `finance:title_overdue:${id}`] },
+      chave(),
+    );
+    expectStatus(seen, 200);
+    const list = await admin.get(`/notifications?unitId=${MCZ()}`);
+    expect(NotificationListSchema.parse(list.body).items.find((n) => n.key === alert!.key)!.seen).toBe(true);
     // Avisar não renova: o fim e a situação continuam os mesmos.
     expect(await get()).toMatchObject({ status: 'active', endsOn: '2027-12-31' });
   });

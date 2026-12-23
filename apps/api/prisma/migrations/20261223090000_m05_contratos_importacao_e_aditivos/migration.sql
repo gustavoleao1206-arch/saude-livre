@@ -749,6 +749,11 @@ BEGIN
 END
 $$;
 
+-- ------------------------------------------------------------------ central de avisos: os prazos dos contratos (`companies:`)
+ALTER TABLE "notification_seen" DROP CONSTRAINT "notification_seen_key_check";
+ALTER TABLE "notification_seen" ADD CONSTRAINT "notification_seen_key_check" CHECK (
+  "notification_key" ~ '^(stock|finance|sales|companies):[a-z_]{3,60}:[0-9a-z-]{4,36}$');
+
 -- ------------------------------------------------------------------ venda à empresa (troca da guarda de 20261114220000)
 CREATE OR REPLACE FUNCTION "sales_company_check"() RETURNS trigger
   LANGUAGE plpgsql

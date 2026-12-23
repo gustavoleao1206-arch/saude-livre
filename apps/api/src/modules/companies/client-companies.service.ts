@@ -158,7 +158,11 @@ export class ClientCompaniesService {
       if (query.unitId) {
         const served = await tx.companyContract.findMany({
           where: {
-            AND: [visible, await this.contracts.servedBy(tx, [query.unitId]), { status: { in: ['draft', 'active'] } }],
+            AND: [
+              visible,
+              await this.contracts.servedBy(tx, auth, [query.unitId]),
+              { status: { in: ['draft', 'active'] } },
+            ],
           },
           select: { companyId: true },
         });

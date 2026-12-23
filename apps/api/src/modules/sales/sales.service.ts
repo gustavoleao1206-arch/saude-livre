@@ -777,6 +777,15 @@ export class SalesService {
       const agreementContractId =
         input.agreement === undefined ? sale.agreementContractId : input.agreement?.contractId;
       const contract = await this.pricingOf(tx, { ...sale, agreementContractId }, false);
+      // O direito ao convênio foi conferido para quem estava na venda: gente nova pede outra confirmação.
+      const known = new Set([sale.payerPersonId, ...sale.items.map((i) => i.beneficiaryPersonId)]);
+      const newcomer = [input.payerPersonId, ...input.items.map((i) => i.beneficiaryPersonId)].some(
+        (person) => person && !known.has(person),
+      );
+      if (agreementContractId && input.agreement === undefined && newcomer)
+        throw fieldError('agreement', 'A pessoa mudou. Confirme de novo quem tem direito ao convênio');
+      // Quem só mexe no resto da venda não passa a constar como quem conferiu.
+      const sameAgreement = input.agreement?.contractId === sale.agreementContractId && !newcomer;
       await this.assertPeople(tx, input.payerPersonId, input.items, false);
       await this.validateDraftSources(tx, auth, sale.unitId, input.items, sale.items);
       // Uma nova proposta pode renovar uma já vencida apenas até hoje e com os preços, versão e termo vigentes.
@@ -837,7 +846,7 @@ export class SalesService {
         where: { id: sale.id },
         data: {
           payerPersonId: input.payerPersonId,
-          ...(input.agreement === undefined ? {} : this.agreementColumns(auth, input.agreement)),
+          ...(input.agreement === undefined || sameAgreement ? {} : this.agreementColumns(auth, input.agreement)),
           grossTotal: centsToMoney(totals.gross),
           discountTotal: centsToMoney(totals.discount),
           total: centsToMoney(totals.total),

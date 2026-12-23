@@ -53,6 +53,8 @@ import {
   COMPANY_COLUMNS,
   type CompanyContractRef,
   type Corrections,
+  inheritedId,
+  inheritPrices,
   type Review,
   type ReviewDocument,
   sameNumber,
@@ -263,15 +265,12 @@ export class ContractImportsService {
       where: { id: importId },
       data: {
         status: 'reading',
-        // O tipo escolhido no envio ("Anexar tabela") vale mais que o que a leitura achar.
-        ...(query.kind
-          ? {
-              corrections: {
-                ...corrections,
-                documentKinds: { ...corrections.documentKinds, [documentId]: query.kind },
-              },
-            }
-          : {}),
+        corrections: {
+          ...corrections,
+          ...(replaced ? { prices: inheritPrices(corrections.prices, replaced.id, documentId) } : {}),
+          // O tipo escolhido no envio ("Anexar tabela") vale mais que o que a leitura achar.
+          ...(query.kind ? { documentKinds: { ...corrections.documentKinds, [documentId]: query.kind } } : {}),
+        },
         version: { increment: 1 },
         updatedBy: auth.user.id,
       },
@@ -348,8 +347,8 @@ export class ContractImportsService {
     });
   }
 
-  /** Lê de novo um documento, ou todos os que falharam. As correções da pessoa ficam. */
-  async reread(auth: RequestAuth, client: ClientInfo, id: string, version: number, documentId?: string) {
+  /** Lê de novo os documentos que não foram lidos por inteiro. As correções da pessoa ficam. */
+  async reread(auth: RequestAuth, client: ClientInfo, id: string, version: number) {
     const result = await this.db.run(async (tx) => {
       const row = await this.lockOpen(tx, id);
       assertVersion(row, version);
@@ -358,7 +357,7 @@ export class ContractImportsService {
           importId: id,
           removedAt: null,
           status: { in: ['read', 'failed'] },
-          ...(documentId ? { id: documentId } : { problem: { not: null } }),
+          problem: { not: null },
         },
         data: { status: 'queued', problem: null, attempts: 0, readingAt: null, pagesRead: 0, pagesFromImage: 0 },
       });
@@ -507,11 +506,12 @@ export class ContractImportsService {
     const found = parties.cnpj ? await this.companies.findByCnpj(tx, parties.cnpj) : null;
     const companyContracts = found ? await this.contractsOf(tx, auth, found.id) : [];
     const target = kind === 'amendment' ? this.amendmentTarget(row, reviewed, companyContracts) : null;
-    const effectiveOn =
+    const dates = [
       corrections.fields?.effectiveOn ??
-      reviewed.flatMap((d) => d.reading.facts.effectiveOn ?? d.reading.facts.signedOn ?? [])[0]?.value ??
-      null;
-    const amended = target ? await this.amended(tx, auth, target, effectiveOn) : null;
+        reviewed.flatMap((d) => d.reading.facts.effectiveOn ?? d.reading.facts.signedOn ?? [])[0]?.value,
+      corrections.fields?.tableValidFrom ?? reviewed.flatMap((d) => d.reading.facts.tableValidFrom ?? [])[0]?.value,
+    ];
+    const amended = target ? await this.amended(tx, auth, target, dates) : null;
     const responsible = await this.contracts.mayFollow(tx, row.createdBy);
     const review = buildReview({
       kind,
@@ -619,7 +619,8 @@ export class ContractImportsService {
     tx: TenantTransactionClient,
     auth: RequestAuth,
     id: string,
-    effectiveOn: string | null,
+    /** A data do aditivo e a da tabela nova, quando lidas ou escolhidas. */
+    dates: readonly (string | null | undefined)[],
   ): Promise<{ contract: AmendedContract; row: ContractRow }> {
     const row = await this.contracts.readRow(tx, auth, id);
     const state = (await this.contracts.states(tx, auth, [row])).get(id)!;
@@ -629,7 +630,9 @@ export class ContractImportsService {
     });
     const starts = state.latest.startsOn!;
     const today = this.contracts.today(auth, row.unitId);
-    const day = [effectiveOn && checkField('effectiveOn', effectiveOn).ok ? effectiveOn : today, starts].sort().at(-1)!;
+    // A base é a tabela que estaria valendo quando a nova começar: o aditivo parcial preserva o resto dela.
+    const known = dates.filter((d): d is string => !!d && checkField('effectiveOn', d).ok);
+    const day = [...(known.length > 0 ? known : [today]), starts].sort().at(-1)!;
     const tables = usableTables((await priceTables(tx, [row])).get(id) ?? [], row.status);
     const table = priceTableOn(tables, day) ?? tables[0] ?? null;
     return {
@@ -642,6 +645,8 @@ export class ContractImportsService {
         values: state.latest,
         lines: table?.items ?? [],
         pendingAmendment: state.amendments.some((a) => a.status === 'pending'),
+        amendments: state.amendments,
+        tables,
       },
     };
   }
@@ -733,7 +738,10 @@ export class ContractImportsService {
       }
       if (input.clientCnpj) fields.cnpj = input.clientCnpj;
       if (errors.length > 0) throw new ProblemException('validation_failed', { errors });
-      for (const rowId of input.resetPrices ?? []) delete prices[rowId];
+      for (const rowId of [...(input.resetPrices ?? []), ...(input.prices ?? []).map((p) => p.id)]) {
+        delete prices[rowId];
+        delete prices[inheritedId(rowId)];
+      }
       for (const line of input.prices ?? []) prices[line.id] = line;
       const documentIds = Object.keys(input.documentKinds ?? {});
       if (documentIds.length > 0) {
