@@ -406,6 +406,12 @@ jobs:
           PATIENTS_LIST_REDESIGN_UNITS: '*'
         run: pnpm --filter @sl/web test:e2e pacientes-lista.spec.ts --project=chromium --project=firefox --workers=1 --retries=0 --reporter=list
 
+      - name: Lista de Pacientes, com API e PostgreSQL de teste
+        if: matrix.grupo == 'comercial'
+        env:
+          PATIENTS_LIST_REDESIGN_UNITS: '*'
+        run: bash scripts/e2e-fullstack.sh --project=fullstack-patients-list --workers=1 --retries=0 --reporter=list
+
       # O Envio ao DATASUS (ADR-0066) entra desligado: os passos sem a variável conferem a tela anterior. Nada fala com a
       # RNDS: a API fictícia no primeiro passo e o transmissor desligado no segundo.
       - name: Envio ao DATASUS no Chrome e no Firefox
