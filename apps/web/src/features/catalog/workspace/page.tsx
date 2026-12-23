@@ -140,6 +140,24 @@ function Workspace() {
     rememberReturn(session, `/catalogo${window.location.search}`);
   });
 
+  // (ADR-0066) O Envio ao DATASUS traz direto aos códigos que a RNDS não aceitou. A ficha abre primeiro e a janela por
+  // cima: abertas juntas, uma esconderia a outra do leitor de tela. O pedido sai do endereço: recarregar não o repete.
+  const arriving = params.get("abrir") === "datasus";
+  const { vaccineId: arrivedAt, productId: arrivedProduct } = view;
+  useEffect(() => {
+    if (!arriving) return;
+    const timer = setTimeout(() => {
+      update({ abrir: undefined }, true);
+      if (!manage || !arrivedAt) return;
+      setRequest(
+        arrivedProduct
+          ? { kind: "product", id: arrivedProduct, focus: "datasus" }
+          : { kind: "vaccine", id: arrivedAt, focus: "datasus" },
+      );
+    });
+    return () => clearTimeout(timer);
+  }, [arriving, manage, arrivedAt, arrivedProduct, update]);
+
   // Uma unidade de um link antigo, que a pessoa não acessa, não fica no endereço.
   const wanted = params.get("unidade");
   useEffect(() => {

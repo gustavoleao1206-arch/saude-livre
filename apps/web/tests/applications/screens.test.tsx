@@ -30,7 +30,10 @@ const calls = vi.hoisted(() => ({
   patientGet: vi.fn(),
   nextError: undefined as C.ProblemCode | undefined,
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), replace: calls.replace }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn(), replace: calls.replace }),
+  useSearchParams: () => new URLSearchParams(),
+}));
 vi.mock("@/features/applications/data", async () => {
   const mock = await import("@/mocks/applications/data");
   return {

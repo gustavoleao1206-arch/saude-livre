@@ -39,6 +39,7 @@ export const EXCLUDED_COLUMNS: Readonly<Record<string, string>> = {
   'fiscal_certificates.password_sealed': 'senha do certificado A1',
   'fiscal_ibpt_settings.token_sealed': 'token da API do IBPT',
   'outbound_message_events.recipient_phone_hash': 'resumo técnico do número que recebeu a mensagem',
+  'rnds_outbox.content_hash': 'resumo técnico do registro enviado (o conteúdo sai aberto em rnds_versions)',
   'tenant_brands.logo': 'arquivo do logotipo (a rede tem o original; o tipo, as dimensões e o SHA-256 saem)',
   // ADR-0045 etapa 4: o conteúdo do arquivo do descarte, da avaliação técnica e da ocorrência do equipamento.
   'stock_attachments.data': 'arquivo enviado (a rede tem o original; o nome, o tipo, o tamanho e o SHA-256 saem)',
@@ -127,6 +128,14 @@ export interface DecryptedColumn {
 
 const patientId = (row: Row) => text(row, 'patient_person_id');
 
+/** O texto cifrado do envio à RNDS leva o id da aplicação: o de outra aplicação não sai como se fosse desta. */
+const openForApplication: DecryptedColumn['open'] = (o, tenantId, row, sealed) => {
+  const value = o.pii.openNote({ tenantId, patientId: patientId(row) }, 'application_note', sealed);
+  const record = JSON.parse(value) as { applicationId?: unknown };
+  if (record.applicationId !== text(row, 'application_id')) throw new Error('Texto de outra aplicação');
+  return value;
+};
+
 export const DECRYPTED_COLUMNS: Readonly<Record<string, DecryptedColumn>> = {
   'patients.cpf_ciphertext': {
     as: 'cpf',
@@ -159,12 +168,23 @@ export const DECRYPTED_COLUMNS: Readonly<Record<string, DecryptedColumn>> = {
   'rnds_outbox.context_sealed': {
     as: 'ria_context',
     needs: ['application_id', 'patient_person_id'],
-    open: (o, tenantId, row, sealed) => {
-      const value = o.pii.openNote({ tenantId, patientId: patientId(row) }, 'application_note', sealed);
-      const record = JSON.parse(value) as { applicationId?: unknown };
-      if (record.applicationId !== text(row, 'application_id')) throw new Error('Contexto de outra aplicação');
-      return value;
-    },
+    open: openForApplication,
+  },
+  // ADR-0066: o que saiu e ainda não teve resposta, o motivo de cada decisão e o documento aceito, com o mesmo vínculo.
+  'rnds_outbox.sent_sealed': {
+    as: 'sent',
+    needs: ['application_id', 'patient_person_id'],
+    open: openForApplication,
+  },
+  'rnds_events.detail_sealed': {
+    as: 'detail',
+    needs: ['application_id', 'patient_person_id'],
+    open: openForApplication,
+  },
+  'rnds_versions.document_sealed': {
+    as: 'document',
+    needs: ['application_id', 'patient_person_id'],
+    open: openForApplication,
   },
   'vaccine_applications.risk_confirmation': {
     as: 'risk_confirmation',

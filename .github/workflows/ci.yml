@@ -240,7 +240,7 @@ jobs:
         run: bash scripts/e2e-fullstack.sh --project=fullstack-pdv --workers=1 --retries=0 --reporter=list
 
   telas-novas:
-    name: Telas novas (Financeiro, cadastro e termo)
+    name: Telas novas (Financeiro, cadastro, termo e DATASUS)
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     # Banco efêmero próprio, ao lado do job do balcão, que já leva de 17 a 25 min.
@@ -311,6 +311,18 @@ jobs:
           PATIENTS_REDESIGN_UNITS: '*'
           SALES_PDV_UNITS: '*'
         run: bash scripts/e2e-fullstack.sh --project=fullstack-term --workers=1 --retries=0 --reporter=list
+
+      # O Envio ao DATASUS (ADR-0066) entra desligado: os passos sem a variável conferem a tela anterior. Nada fala com a
+      # RNDS: a API fictícia no primeiro passo e o transmissor desligado no segundo.
+      - name: Envio ao DATASUS no Chrome e no Firefox
+        env:
+          OFFICIAL_RECORDS_REDESIGN_UNITS: '*'
+        run: pnpm --filter @sl/web test:e2e envio-datasus.spec.ts --project=chromium --project=firefox --workers=1 --retries=0 --reporter=list
+
+      - name: Da dose aplicada à fila do envio, com API e PostgreSQL de teste
+        env:
+          OFFICIAL_RECORDS_REDESIGN_UNITS: '*'
+        run: bash scripts/e2e-fullstack.sh --project=fullstack-datasus --workers=1 --retries=0 --reporter=list
 
   segredos:
     name: Varredura de segredos (gitleaks)

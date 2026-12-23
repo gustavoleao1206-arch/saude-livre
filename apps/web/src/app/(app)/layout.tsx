@@ -7,6 +7,8 @@ import { patientRedesignUnits } from "@/features/patients/redesign/units";
 import { DeskProvider } from "@/features/sales/rollout";
 import { pdvUnits } from "@/features/sales/pdv/units";
 import { financeRedesignUnits } from "@/features/finance/workspace/units";
+import { OfficialRecordsProvider } from "@/features/official-records/rollout";
+import { officialRecordUnits } from "@/features/official-records/units";
 import { getSessionContext } from "@/lib/session/server";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   // Contexto da sessão para o shell (GET /me). NÃO protege as páginas: numa navegação no cliente
@@ -30,7 +32,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     >
       <DeskProvider units={enabled}>
         <PackageProvider units={packageUnits}>
-          <PatientRedesignProvider units={patientRedesignUnits(session)}>{children}</PatientRedesignProvider>
+          <PatientRedesignProvider units={patientRedesignUnits(session)}>
+            <OfficialRecordsProvider units={officialRecordUnits(session)}>{children}</OfficialRecordsProvider>
+          </PatientRedesignProvider>
         </PackageProvider>
       </DeskProvider>
     </AppShell>

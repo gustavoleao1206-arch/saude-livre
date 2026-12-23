@@ -1,4 +1,5 @@
 import { UuidSchema } from "@sl/contracts";
+import { sendsHref } from "@/features/official-records/return";
 
 /**
  * (ADR-0065) De onde a pessoa veio e para onde volta depois de salvar a ficha. O endereço leva só um nome desta lista
@@ -19,6 +20,12 @@ const places = {
     href: (sale?: string, item?: string) => (sale && item ? `/vendas/${sale}/pacote/${item}` : "/pacotes"),
     save: "Salvar e voltar ao termo",
     back: "Voltar ao termo",
+  },
+  // (ADR-0066) A dose que esperava o documento: a lista volta como estava, e o envio continua sozinho.
+  envio: {
+    href: () => sendsHref(),
+    save: "Salvar e voltar ao envio",
+    back: "Voltar ao Envio ao DATASUS",
   },
 } as const;
 export type ReturnPlace = keyof typeof places;

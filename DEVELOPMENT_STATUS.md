@@ -2,6 +2,21 @@
 
 _Atualizado em 23/12/2026 pelo Claude._
 
+## Envio ao DATASUS, a RNDS (22/12/2026, contratos 0.88.0, ADR-0066, T-0103)
+
+- **Por quê:** pedido do proprietário de 22/12/2026. A equipe registra a aplicação uma vez; o sistema confere, envia, guarda a prova e só chama alguém quando há
+  algo a resolver.
+- **Envio:** transmissor pelo guia oficial RIA-R 1.0.0, com a credencial, o CNES e o certificado de cada unidade. Resultado incerto é consultado na RNDS antes de
+  qualquer repetição. Corrigir um cadastro devolve a dose à fila sozinho. Retificar e excluir são decisão de uma pessoa, com motivo.
+- **Duplicidade:** o identificador é o da aplicação. Dose anterior ao início do envio fica separada, porque o sistema antigo também envia.
+- **Tela:** quatro indicadores que filtram a mesma lista, uma ação por linha e o painel com o que aconteceu. A configuração de cada unidade tem o teste de conexão,
+  que não cria dose.
+- **Migração** `20261222230000_m08_envio_datasus`: só de acréscimo. Nada é retransmitido ao instalar.
+- **Desligado por padrão**, com duas chaves: `OFFICIAL_RECORDS_REDESIGN_UNITS` (tela) e `RNDS_PROVIDER` (envio). Como ligar, conferir e voltar:
+  `docs/envio-datasus/ATIVACAO.md`.
+- **Não homologado.** Nada foi enviado à RNDS. Faltam a credencial de cada unidade, a homologação e as decisões de `docs/envio-datasus/PENDENCIAS.md`.
+- **Situação:** na branch `feature/claude-envio-datasus`, fora da `develop`. Parecer e testes em `.ai/reports/T-0103-review.md`.
+
 ## Cadastro de pacientes e Termo do Pacote preenchido pela contratação (22/12/2026, contratos 0.87.0, ADR-0065, T-0102)
 
 - **Por quê:** pedido do proprietário de 22/12/2026. "Adicionar responsável" ficava depois do endereço e abria um segundo formulário; e o termo do

@@ -128,7 +128,11 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['patient_recent_views'],
   ['professional_registries'],
   ['purchase_approval_limits'],
+  // ADR-0066: o acontecido e a versão apontam o envio; a credencial, a unidade.
+  ['rnds_events'],
+  ['rnds_versions'],
   ['rnds_outbox'],
+  ['rnds_unit_settings'],
   ['role_permissions'],
   ['sale_discount_limits'],
   // ADR-0055: a receita aponta a venda, o item, o direito, a aplicação e as unidades.

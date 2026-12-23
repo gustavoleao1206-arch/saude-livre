@@ -48,7 +48,7 @@ describe("Mocks e permissões", () => {
     ];
     expect(menu("admin")).toEqual({
       "Visão geral": ["Dashboard"],
-      Atendimento: ["Pacientes", "Agendamentos", "Aplicações", "Envios ao DataSUS"],
+      Atendimento: ["Pacientes", "Agendamentos", "Aplicações", "Envio ao DATASUS"],
       Comercial: ["Vendas", "Pacotes e planos", "Empresas e convênios"],
       "Suprimentos e estoque": [
         "Catálogo de vacinas e insumos",
@@ -106,7 +106,7 @@ describe("Mocks e permissões", () => {
     }
     expect(menu("aplicador")).toEqual({
       "Visão geral": ["Dashboard"],
-      Atendimento: ["Agendamentos", "Aplicações", "Envios ao DataSUS"],
+      Atendimento: ["Agendamentos", "Aplicações", "Envio ao DATASUS"],
       Comercial: ["Pacotes e planos"],
       "Suprimentos e estoque": [
         "Catálogo de vacinas e insumos",

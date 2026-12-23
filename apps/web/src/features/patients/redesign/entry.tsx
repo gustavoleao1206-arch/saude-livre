@@ -20,7 +20,8 @@ export function PatientFormEntry({ id, params }: { id?: string; params?: RecordP
           </Link>
         </p>
       )}
-      <PatientFormPage id={id} />
+      {/* (ADR-0066) Quem vem do Envio ao DATASUS chega ao CPF e, depois de salvar, volta para lá. */}
+      <PatientFormPage id={id} after={target?.place === "envio" ? target.href : undefined} />
     </>
   );
 }

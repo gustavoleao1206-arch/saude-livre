@@ -37,6 +37,8 @@ interface Row {
   last_error_message: string | null;
   confirmed_at: Date | null;
   updated_at: Date;
+  decision: string | null;
+  register_confirmed: boolean;
   application_id: string;
   applied_at: Date;
   deadline_at: Date;
@@ -56,8 +58,8 @@ interface Row {
 const UNCONFIRMED = ['pending', 'processing', 'error'];
 
 /**
- * Envio à RNDS, F3 (`.ai/architecture/M08-datasus.md`): o painel dos envios da unidade (lista, contagens e o
- * reprocessar em lote). A lista traz o nome da pessoa e a vacina (dado de saúde): leitura auditada, sem o nome no
+ * Envio à RNDS, F3 (`.ai/architecture/M08-datasus.md`): o painel anterior, uma linha por envio (lista, contagens e o
+ * reprocessar em lote). A tela nova usa `OfficialRecordsWorkspaceService` sobre a mesma fila (ADR-0066). A lista traz o nome da pessoa e a vacina (dado de saúde): leitura auditada, sem o nome no
  * evento.
  */
 @Injectable()
@@ -80,7 +82,10 @@ export class OfficialRecordsService {
       const { timezone } = await tx.unit.findUniqueOrThrow({ where: { id: unit.id }, select: { timezone: true } });
       const rows = await tx.$queryRaw<Row[]>`
         SELECT d.id, d.kind, d.status, d.environment, d.external_id, d.attempts, d.last_error_code,
-               d.last_error_message, d.confirmed_at, d.updated_at, a.id AS application_id, a.applied_at,
+               d.last_error_message, d.confirmed_at, d.updated_at, d.decision,
+               EXISTS (SELECT 1 FROM rnds_outbox r WHERE r.tenant_id = d.tenant_id AND r.application_id = d.application_id
+                         AND r.kind = 'register' AND r.status = 'confirmed') AS register_confirmed,
+               a.id AS application_id, a.applied_at,
                d.next_attempt_at, d.processing_started_at, d.last_attempt_at, d.deadline_hours,
                timing.event_at + d.deadline_hours * interval '1 hour' AS deadline_at,
                array_remove(ARRAY[
@@ -225,7 +230,7 @@ export class OfficialRecordsService {
       )) {
         await tx.rndsOutbox.update({
           where: { id: r.id },
-          data: { status: 'pending', nextAttemptAt: now, updatedAt: now },
+          data: { status: 'pending', nextAttemptAt: now, updatedAt: now, failures: 0 },
         });
         await this.recordRetry(tx, auth, client, unit, r);
         retried += 1;
@@ -267,6 +272,9 @@ function toItem(r: Row, now: Date, active: boolean): OfficialRecordItem {
     externalId: r.external_id,
     attempts: r.attempts,
     error: r.last_error_code ? { code: r.last_error_code, message: r.last_error_message ?? '' } : null,
+    resolution:
+      r.status !== 'skipped' ? null : r.decision === 'external' ? 'external' : r.decision === 'keep' ? 'kept' : null,
+    awaitingDecision: r.kind === 'cancel' && r.status === 'pending' && r.decision === null && r.register_confirmed,
     late: open && remainingMs <= 0,
     dueSoon: open && remainingMs > 0 && remainingMs <= (r.deadline_hours === 360 ? 24 : 2) * 3_600_000,
     deadlineAt: r.deadline_at.toISOString(),

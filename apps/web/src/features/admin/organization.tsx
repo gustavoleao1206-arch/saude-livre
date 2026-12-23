@@ -1,7 +1,8 @@
 "use client";
 import { TenantLimitNotice, withLimitMessage } from "./limits/notice";
 import { RecordControls } from "@/components/ds/record-controls";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import * as C from "@sl/contracts";
 import type { FieldValues, Path, UseFormReturn } from "react-hook-form";
 import { FormField } from "@/components/ds/form-field";
@@ -60,6 +61,19 @@ function OrganizationList({ kind }: { kind: "units" | "entities" }) {
   const [entity, setEntity] = useState("");
   const [editing, setEditing] = useState<C.Unit | C.LegalEntity | "new">();
   const api = useAdmin();
+  // (ADR-0066) `?unidade=` abre a edição dela: o Envio ao DATASUS traz direto ao CNES que falta.
+  const wanted = useSearchParams().get("unidade");
+  useEffect(() => {
+    if (kind !== "units" || !C.UuidSchema.safeParse(wanted).success) return;
+    let live = true;
+    api.getUnit(wanted!).then(
+      (unit) => live && setEditing((current) => current ?? unit),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, kind, wanted]);
   const options = useLoad(
     useCallback(async () => {
       const items: C.LegalEntity[] = [];
@@ -124,6 +138,7 @@ function OrganizationList({ kind }: { kind: "units" | "entities" }) {
           {kind === "units" ? (
             <UnitForm
               unit={editing === "new" ? undefined : (editing as C.Unit)}
+              focusCnes={editing !== "new" && editing.id === wanted}
               entities={options.data ?? []}
               onDone={() => {
                 setEditing(undefined);
@@ -356,7 +371,17 @@ function EntityForm({
     />
   );
 }
-function UnitForm({ unit, entities, onDone }: { unit?: C.Unit; entities: C.LegalEntity[]; onDone: () => void }) {
+function UnitForm({
+  unit,
+  focusCnes = false,
+  entities,
+  onDone,
+}: {
+  unit?: C.Unit;
+  focusCnes?: boolean;
+  entities: C.LegalEntity[];
+  onDone: () => void;
+}) {
   const api = useAdmin();
   const session = useSession();
   const fields = [
@@ -391,7 +416,7 @@ function UnitForm({ unit, entities, onDone }: { unit?: C.Unit; entities: C.Legal
         {(form) => {
           const address = entities.find((e) => e.id === unit.legalEntityId)?.receita?.address;
           return (
-            <UnitDetails form={form} fields={details}>
+            <UnitDetails form={form} fields={details} focusCnes={focusCnes}>
               {(cancelLookup) =>
                 address && (
                   <CopyEntityAddress
@@ -488,13 +513,23 @@ function UnitForm({ unit, entities, onDone }: { unit?: C.Unit; entities: C.Legal
 function UnitDetails<T extends FieldValues, O extends FieldValues>({
   form,
   fields,
+  focusCnes = false,
   children,
 }: {
   form: UseFormReturn<T, unknown, O>;
   fields: FieldSpec<T>[];
+  /** (ADR-0066) Quem vem do Envio ao DATASUS chega com o CNES em foco. */
+  focusCnes?: boolean;
   children: (cancelLookup: () => void) => React.ReactNode;
 }) {
   const lookup = useCepLookup(form);
+  const { setFocus } = form;
+  useEffect(() => {
+    if (!focusCnes) return;
+    // Depois do foco inicial da janela, que vai para o primeiro campo.
+    const frame = requestAnimationFrame(() => setFocus("cnes" as Path<T>));
+    return () => cancelAnimationFrame(frame);
+  }, [focusCnes, setFocus]);
   return (
     <div className="min-w-0 space-y-5">
       <CepLookupField form={form} lookup={lookup} label="CEP (opcional)" />

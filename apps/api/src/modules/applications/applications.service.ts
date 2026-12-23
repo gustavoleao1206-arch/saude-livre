@@ -21,6 +21,7 @@ import type {
 } from '@sl/contracts';
 import {
   OFFICIAL_RECORD_REVIEW_CODES,
+  RNDS_LEPROSY_CONTACT_CODE,
   type ScheduleDose,
   type VaccinationRecord,
   vaccinationStatus,
@@ -206,11 +207,11 @@ export class ApplicationsService {
       const personId = entitlement.beneficiaryPersonId!;
       const patient = await tx.patient.findUniqueOrThrow({
         where: { id: personId },
-        select: { id: true, fullName: true, socialName: true, birthDate: true },
+        select: { id: true, fullName: true, socialName: true, birthDate: true, sex: true },
       });
       const vaccine = await tx.vaccine.findUniqueOrThrow({
         where: { id: entitlement.vaccineId },
-        select: { id: true, name: true, route: true },
+        select: { id: true, name: true, route: true, sipniCode: true, products: { select: { sipniCode: true } } },
       });
       // Apenas a existência dos dados. A conferência da sala não precisa exibir documentos de paciente e profissional.
       const [preflight] = await tx.$queryRaw<{ missing: string[] }[]>`
@@ -238,6 +239,12 @@ export class ApplicationsService {
       return {
         entitlementId: entitlement.id,
         rndsMissing: preflight?.missing ?? [],
+        ria: {
+          maternalNotApplicable: patient.sex === 'male' || this.youngerThan(10, patient.birthDate, unit.timezone),
+          leprosyContact: [vaccine.sipniCode, ...vaccine.products.map((p) => p.sipniCode)].includes(
+            RNDS_LEPROSY_CONTACT_CODE,
+          ),
+        },
         patient: {
           personId,
           name: patient.socialName ?? patient.fullName,
@@ -383,19 +390,23 @@ export class ApplicationsService {
         select: { id: true },
       });
       // M09 C-27b (ADR-0013): o registro oficial nasce na fila, na mesma transação (um por aplicação).
+      // Na BCG, o contexto sem a resposta sobre hanseníase fica para quem aplicou completar (ADR-0066).
+      const contextComplete =
+        input.ria?.leprosyContact !== undefined || !(await this.asksLeprosyContact(tx, lot.productId));
       await tx.rndsOutbox.create({
         data: {
           tenantId,
           applicationId: application.id,
           unitId: unit.id,
           kind: 'register',
-          contextSealed: input.ria
-            ? this.pii.sealNote(
-                owner,
-                'application_note',
-                JSON.stringify({ applicationId: application.id, ...input.ria }),
-              )
-            : null,
+          contextSealed:
+            input.ria && contextComplete
+              ? this.pii.sealNote(
+                  owner,
+                  'application_note',
+                  JSON.stringify({ applicationId: application.id, ...input.ria }),
+                )
+              : null,
         },
       });
       await tx.applicationScreeningAnswer.createMany({
@@ -545,22 +556,20 @@ export class ApplicationsService {
         recordedBy: auth.user.id,
       });
       // M09 C-27b: estornada antes do envio, nada sai; já enviada (ou em envio), o cancelamento entra na fila.
-      const [register] = await tx.$queryRaw<{ id: string; status: string; last_error_code: string | null }[]>`
-        SELECT id, status, last_error_code FROM rnds_outbox WHERE application_id = ${row.id}::uuid AND kind = 'register' FOR UPDATE`;
-      if (
-        register &&
-        ['pending', 'error'].includes(register.status) &&
-        !OFFICIAL_RECORD_REVIEW_CODES.includes(register.last_error_code ?? '')
-      ) {
-        await tx.rndsOutbox.update({
-          where: { id: register.id },
-          data: { status: 'skipped', updatedAt: this.clock.now() },
-        });
-      } else if (register) {
+      // Nem o estorno nem a fila excluem nada na RNDS sozinhos: o cancelamento espera a decisão de uma pessoa (ADR-0066).
+      const sends = await tx.$queryRaw<{ id: string; kind: string; status: string; last_error_code: string | null }[]>`
+        SELECT id, kind, status, last_error_code FROM rnds_outbox
+         WHERE application_id = ${row.id}::uuid ORDER BY id FOR UPDATE`;
+      const unsent = (o: (typeof sends)[number]) =>
+        ['pending', 'error'].includes(o.status) && !OFFICIAL_RECORD_REVIEW_CODES.includes(o.last_error_code ?? '');
+      for (const o of sends.filter((x) => x.kind !== 'cancel' && unsent(x)))
+        await tx.rndsOutbox.update({ where: { id: o.id }, data: { status: 'skipped', updatedAt: this.clock.now() } });
+      // A registrada por outra via (`skipped`) não tem o que cancelar por aqui.
+      const register = sends.find((o) => o.kind === 'register');
+      if (register && !unsent(register) && register.status !== 'skipped')
         await tx.rndsOutbox.create({
           data: { tenantId, applicationId: row.id, unitId: row.unit_id, kind: 'cancel' },
         });
-      }
       const view = await this.view(tx, tenantId, row.id);
       await this.audit.record(
         {
@@ -923,11 +932,14 @@ export class ApplicationsService {
   }
 
   private isMinor(birthDate: Date | null, timezone: string): boolean {
+    return this.youngerThan(18, birthDate, timezone);
+  }
+
+  private youngerThan(years: number, birthDate: Date | null, timezone: string): boolean {
     if (!birthDate) return false;
     const today = todayIn(timezone, this.clock.now());
     const [y, m, d] = today.split('-').map(Number) as [number, number, number];
-    const adult = new Date(Date.UTC(y - 18, m - 1, d));
-    return birthDate.getTime() > adult.getTime();
+    return birthDate.getTime() > Date.UTC(y - years, m - 1, d);
   }
 
   private async view(tx: TenantTransactionClient, tenantId: string, id: string): Promise<VaccineApplication> {
@@ -1002,6 +1014,8 @@ export class ApplicationsService {
     applicationId: string,
   ): Promise<VaccineApplication['officialRecord']> {
     const rows = await tx.rndsOutbox.findMany({ where: { applicationId } });
+    const register = rows.find((o) => o.kind === 'register');
+    if (!register) return null;
     const send = (o: (typeof rows)[number]) => ({
       status: o.status as OfficialRecordStatus,
       environment: o.environment as OfficialRecordEnvironment | null,
@@ -1010,15 +1024,35 @@ export class ApplicationsService {
       error: o.lastErrorCode ? { code: o.lastErrorCode, message: o.lastErrorMessage ?? '' } : null,
       confirmedAt: o.confirmedAt?.toISOString() ?? null,
       updatedAt: o.updatedAt.toISOString(),
+      // (0.88.0, ADR-0066) Por que a linha não segue, e o estorno que espera a decisão de uma pessoa.
+      resolution:
+        o.status !== 'skipped'
+          ? null
+          : o.decision === 'external'
+            ? ('external' as const)
+            : o.decision === 'keep'
+              ? ('kept' as const)
+              : null,
+      awaitingDecision:
+        o.kind === 'cancel' && o.status === 'pending' && o.decision === null && register.status === 'confirmed',
     });
-    const register = rows.find((o) => o.kind === 'register');
-    if (!register) return null;
     const cancel = rows.find((o) => o.kind === 'cancel');
+    const replacement = rows.find((o) => o.kind === 'replace');
     return {
       ...send(register),
       contextPending: !cancel && canCompleteRia(register),
       cancellation: cancel ? send(cancel) : null,
+      replacement: replacement ? send(replacement) : null,
     };
+  }
+
+  /** A apresentação é uma BCG (código 15 do SI-PNI)? O perfil oficial pede o contato com hanseníase só nela. */
+  private async asksLeprosyContact(tx: TenantTransactionClient, productId: string): Promise<boolean> {
+    const product = await tx.vaccineProduct.findUniqueOrThrow({
+      where: { id: productId },
+      select: { sipniCode: true, vaccine: { select: { sipniCode: true } } },
+    });
+    return (product.sipniCode ?? product.vaccine.sipniCode) === RNDS_LEPROSY_CONTACT_CODE;
   }
 
   /** Só o vacinador da aplicação pode complementar, uma vez, o contexto ausente. Segue a ordem de travas do estorno. */
@@ -1031,8 +1065,8 @@ export class ApplicationsService {
     const tenantId = auth.session.tenantId;
     if (!hasAt(auth.grants, input.unitId, 'applications.write')) throw new ProblemException('resource.not_found');
     return this.db.run(async (tx) => {
-      const [application] = await tx.$queryRaw<{ patient_id: string }[]>`
-        SELECT a.patient_person_id AS patient_id
+      const [application] = await tx.$queryRaw<{ patient_id: string; product_id: string }[]>`
+        SELECT a.patient_person_id AS patient_id, a.product_id
           FROM vaccine_applications a
           JOIN professional_registries r ON r.tenant_id=a.tenant_id AND r.user_id=a.applied_by
             AND (r.council,r.number,r.uf)=(a.vaccinator_council,a.vaccinator_number,a.vaccinator_uf)
@@ -1046,6 +1080,10 @@ export class ApplicationsService {
       if (!locked) throw new ProblemException('resource.not_found');
       const target = await tx.rndsOutbox.findUniqueOrThrow({ where: { id: locked.id } });
       if (!canCompleteRia(target)) throw new ProblemException('application.official_record_not_retryable');
+      if (input.ria.leprosyContact === undefined && (await this.asksLeprosyContact(tx, application.product_id)))
+        throw new ProblemException('validation_failed', {
+          errors: [{ path: 'ria.leprosyContact', message: 'Na BCG, informe se a pessoa tem contato com hanseníase' }],
+        });
       const contextSealed = this.pii.sealNote(
         { tenantId, patientId: application.patient_id },
         'application_note',
@@ -1061,6 +1099,17 @@ export class ApplicationsService {
           updatedAt: now,
           lastErrorCode: null,
           lastErrorMessage: null,
+        },
+      });
+      await tx.rndsEvent.create({
+        data: {
+          tenantId,
+          applicationId: id,
+          outboxId: locked.id,
+          kind: 'resumed',
+          occurredAt: now,
+          actorUserId: auth.user.id,
+          code: 'CONTEXTO',
         },
       });
       await this.audit.record(
@@ -1100,7 +1149,7 @@ export class ApplicationsService {
       const now = this.clock.now();
       await tx.rndsOutbox.update({
         where: { id: target.id },
-        data: { status: 'pending', nextAttemptAt: now, updatedAt: now },
+        data: { status: 'pending', nextAttemptAt: now, updatedAt: now, failures: 0 },
       });
       const view = await this.view(tx, tenantId, app.id);
       await this.audit.record(
@@ -1129,10 +1178,11 @@ function canCompleteRia(row: {
   lastErrorCode: string | null;
 }): boolean {
   return (
-    !row.contextSealed &&
+    // A BCG informada sem o contato com hanseníase volta para completar (`RNDS-CONTEXTO`).
+    (!row.contextSealed || row.lastErrorCode === 'RNDS-CONTEXTO') &&
     !row.externalId &&
     ['pending', 'error'].includes(row.status) &&
     ((row.status === 'pending' && row.attempts === 0 && !row.lastErrorCode) ||
-      ['RNDS-FALTA', 'RNDS-CREDENCIAMENTO'].includes(row.lastErrorCode ?? ''))
+      ['RNDS-FALTA', 'RNDS-CONTEXTO', 'RNDS-CREDENCIAMENTO'].includes(row.lastErrorCode ?? ''))
   );
 }

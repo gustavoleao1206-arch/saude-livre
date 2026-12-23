@@ -119,7 +119,7 @@ export const navigation: NavigationGroup[] = [
       },
       {
         id: "application-sends",
-        label: "Envios ao DataSUS",
+        label: "Envio ao DATASUS",
         href: "/aplicacoes/envios",
         icon: Send,
         permission: "applications.read",
