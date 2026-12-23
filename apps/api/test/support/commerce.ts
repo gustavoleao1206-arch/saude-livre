@@ -42,6 +42,8 @@ export interface Comercial {
   /** (ADR-0067) Importação de um contrato em PDF e o documento dela. */
   readonly importacaoContratoId: string;
   readonly documentoContratoId: string;
+  /** Aditivo esperando decisão (gravado direto no banco, por `semearAditivo`). */
+  readonly aditivoContratoId: string;
   /** (Etapa 4b, parte 3) Conta a pagar manual em aberto (contraparte em texto, categoria de despesa). */
   readonly tituloId: string;
   /** (0.85.0) O arquivo original guardado nessa conta. */
@@ -291,6 +293,7 @@ export async function semearComercial(
     contratoId: contrato.id,
     importacaoContratoId: importado.importId,
     documentoContratoId: importado.documentId,
+    aditivoContratoId: '',
     tituloId: titulos.items[0]!.id,
     arquivoDaContaId: (
       await created<{ id: string }>(
@@ -341,6 +344,27 @@ export async function semearDevolucao(owner: PrismaClient, tenantId: string, c: 
   return { ...c, devolucaoId: row!.id };
 }
 
+export async function semearAditivo(
+  owner: PrismaClient,
+  tenantId: string,
+  createdBy: string,
+  c: Comercial,
+): Promise<Comercial> {
+  const { id } = await inTenant(owner, tenantId, (tx) =>
+    tx.companyContractAmendment.create({
+      data: {
+        tenantId,
+        contractId: c.contratoId,
+        sequence: 1,
+        effectiveOn: new Date('2027-01-01'),
+        changes: { terms: [], prices: [], keptPrices: 0 },
+        createdBy,
+      },
+    }),
+  );
+  return { ...c, aditivoContratoId: id };
+}
+
 /** Ids da configuração comercial (para conferir que nenhuma resposta do outro tenant os traz). */
 export const idsComerciais = (c: Comercial): string[] => [
   c.servicoId,
@@ -364,6 +388,7 @@ export const idsComerciais = (c: Comercial): string[] => [
   c.contratoId,
   c.importacaoContratoId,
   c.documentoContratoId,
+  c.aditivoContratoId,
   c.tituloId,
   c.despesaFixaId,
   c.baixaId,

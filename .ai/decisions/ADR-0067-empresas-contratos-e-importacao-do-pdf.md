@@ -47,6 +47,20 @@ unidade só e nenhum documento. No contrato ativo nada muda, nem por aditivo. Pa
     contrato de 12 MB chegaria pela metade. Quem recusa continua sendo a API, em 15 MB. Vale para qualquer pedido que passa pelo proxy: o custo é até 6 MB a mais
     de memória por envio simultâneo.
 17. **Escolha recusada em definitivo não segura a fila.** Na conferência, cada campo é gravado sozinho. Se o servidor recusa um valor, a tela avisa e grava o resto.
+    Vale também para uma linha de preço.
+18. **Os aditivos entram em ordem de data.** Um aditivo não vale antes do início do contrato, do último aditivo aprovado nem da última tabela aprovada. Sem isso,
+    um aditivo atrasado apagaria, sem ninguém ver, o que o mais novo mudou. A conferência já avisa, antes de confirmar.
+19. **Tabela com fim não deixa o contrato sem preço.** Quando a tabela mais nova termina, volta a valer a anterior que ainda não terminou.
+20. **Quem lança o aditivo não aprova.** Conta quem confirmou a importação. Quem só anexou o PDF pode aprovar o que outra pessoa conferiu e confirmou: são
+    sempre duas pessoas.
+21. **A conta lançada guarda a multa e os juros do dia do lançamento.** Aditivo aprovado depois, mesmo com data de antes, não muda a conta.
+22. **A correção de preço acompanha a linha, não a posição.** O nome da linha vem do que ela diz (item, tipo, doses e unidade), sem o preço. Reler o PDF ou trocar o arquivo
+    leva só as correções das linhas que continuam iguais. A linha corrigida que sumiu na releitura fica, com aviso.
+23. **A releitura pior não apaga a boa.** Se a nova leitura falha ou lê menos páginas, fica a anterior, com o motivo na tela.
+24. **O direito ao convênio é conferido por pessoa.** Trocar quem paga ou quem recebe a dose pede outra confirmação, e a venda guarda quem confirmou.
+25. **A fila do reconhecimento de imagem é a mesma de Contas a pagar.** Uma página por vez, para não pesar no servidor. O arquivo trocado, retirado ou descartado
+    para de ser lido na hora.
+26. **A chave do aviso visto aceita `companies:`.** A regra antiga do banco recusava o lote inteiro quando havia um aviso de contrato no meio.
 
 ## 3. O que a importação não faz
 

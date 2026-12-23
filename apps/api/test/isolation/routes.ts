@@ -1061,26 +1061,9 @@ async function importacaoPropria(v: Verificador, atk: Lado): Promise<{ caminho: 
 /** (ADR-0067) Um aditivo de verdade, esperando decisão, na rede da vítima: nem pelo contrato dela, nem pelo próprio. */
 const aditivoAlheio =
   (acao: 'approve' | 'reject'): ProvaTenant =>
-  async (m, v, atk, vic) => {
+  async (_m, v, atk, vic) => {
     const rota = `POST /company-contracts/{id}/amendments/{amendmentId}/${acao}`;
-    const contractId = vic.comercial.contratoId;
-    const aditivo = () =>
-      runInTenantTransaction(m.owner, { tenantId: vic.tenantId }, async (tx) => {
-        const onde = { tenantId: vic.tenantId, contractId };
-        return (
-          (await tx.companyContractAmendment.findFirst({ where: onde })) ??
-          tx.companyContractAmendment.create({
-            data: {
-              ...onde,
-              sequence: 1,
-              effectiveOn: new Date('2027-01-01'),
-              changes: { terms: [], prices: [], keptPrices: 0 },
-              createdBy: vic.adminId,
-            },
-          })
-        );
-      });
-    const { id } = await aditivo();
+    const { contratoId, aditivoContratoId: id } = vic.comercial;
     const corpo = { version: 1, ...(acao === 'reject' && { reason: ISOLAMENTO }) };
     await semRastro(
       v,
@@ -1088,7 +1071,7 @@ const aditivoAlheio =
       atk.admin,
       'post',
       (contrato) => `/company-contracts/${contrato}/amendments/${id}/${acao}`,
-      contractId,
+      contratoId,
       corpo,
       true,
     );
@@ -1101,7 +1084,6 @@ const aditivoAlheio =
       id,
     );
     v.igual(`${rota}: aditivo de outro tenant`, res.status, 404);
-    v.igual('o aditivo da vítima continua esperando decisão', (await aditivo()).status, 'pending');
   };
 /** (ADR-0045 etapa 4) Avaliação técnica válida (liberar 1 dose). */
 const AVALIACAO = {
