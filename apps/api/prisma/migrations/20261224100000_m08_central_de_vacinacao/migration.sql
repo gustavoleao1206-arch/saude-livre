@@ -1,4 +1,4 @@
--- ADR-0068: Central de Vacinação. Só acrescenta: cinco colunas vazias em vaccine_applications e quatro tabelas. Nenhuma linha
+-- ADR-0068: Central de Vacinação. Só acrescenta: quatro colunas vazias em vaccine_applications e quatro tabelas. Nenhuma linha
 -- existente muda. A API anterior continua funcionando com ela aplicada: as colunas são opcionais, e as funções trocadas
 -- fazem o mesmo de antes para tudo o que não é correção de registro. Voltar atrás: docs/central-vacinacao/README.md.
 BEGIN;

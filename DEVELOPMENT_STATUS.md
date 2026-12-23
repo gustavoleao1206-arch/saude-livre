@@ -1,6 +1,22 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 22/12/2026 pelo Claude._
+_Atualizado em 23/12/2026 pelo Claude._
+
+## Central de Vacinação no lugar da tela Aplicações (23/12/2026, contratos 0.90.0, ADR-0068, T-0105)
+
+- **Por quê:** pedido do proprietário de 22/12/2026. A equipe precisava passar por telas separadas para achar a dose, conferir a venda, aplicar e marcar o retorno.
+- **Uma fila:** cada dose contratada aparece uma vez, com o próximo passo. Cinco números que abrem a lista que contam, busca no servidor em todas as datas e
+  a visão "Todas as unidades", só para consulta.
+- **O atendimento:** quatro etapas num painel ao lado (na tela inteira, no celular). Só a confirmação registra, pela mesma transação de antes
+  (`POST /applications`): uma aplicação, uma baixa.
+- **Corrigir não é estornar:** a correção guarda o original e não devolve ao saldo a dose usada; o estorno pergunta o que houve com ela.
+- **Retornos e reações:** previsão definida ou validada por profissional, sem reservar horário nem estoque; reação com relato, acompanhamento e encerramento. O cálculo pelo
+  calendário fica "para revisão" até o responsável técnico aprovar as regras.
+- **Lembrete:** aplicar a dose ou cancelar a venda cancela o lembrete que ainda está na fila (vale também na tela anterior).
+- **Migração** `20261224100000_m08_central_de_vacinacao`: quatro colunas vazias, quatro tabelas novas e quatro regras do banco atualizadas. Nenhuma linha existente muda. A publicação
+  exige o backup do proprietário.
+- **Desligada por padrão.** `VACCINATION_CENTER_UNITS` liga por unidade. Como ligar, conferir e voltar: `docs/central-vacinacao/README.md`.
+- **Fora da `develop`.** Juntar depois do Envio ao DATASUS (T-0103). Parecer e dez cenários em `.ai/reports/T-0105-review.md` e `docs/central-vacinacao/CENARIOS.md`.
 
 ## Cadastro de pacientes e Termo do Pacote preenchido pela contratação (22/12/2026, contratos 0.87.0, ADR-0065, T-0102)
 
