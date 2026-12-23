@@ -45,6 +45,7 @@ nota de entrega.
 | Contratos | 801 de 801 |
 | Telas (componentes), site inteiro | 4.897 de 4.897 |
 | Os 12 cenários e o DATASUS, montagem de produção, Chrome e Firefox | 80 de 80 |
+| A sala na versão final, com o tema escuro e a altura das linhas, montagem de produção, Chrome e Firefox | 50 de 50 |
 | Os 12 cenários e a tela da matriz (T-0112), as duas ligadas, Chrome e Firefox | 70 de 70, depois do ajuste explicado abaixo |
 | Da chegada à última dose, com a API e o banco de teste | 20 de 20 |
 | Aplicações, agenda, vendas, pacotes, estoque e DATASUS no navegador, com a sala **desligada** ¹ | 213 passaram, 33 pulados pelo próprio teste, 3 falhas explicadas abaixo |
@@ -71,6 +72,10 @@ nota de entrega.
 - **A busca por nome na sala dava erro com muitos pacientes.** Achada pela medição, e não pelos testes, que usam poucas pessoas. O banco comparava todos os cadastros entre si: 9
   segundos por consulta, e a operação era cortada aos 15. Corrigida em `person-search.ts`, que as outras listas da Central também usam. O resultado da busca é o mesmo, e
   `queue.e2e` ganhou o caso do cadastro repetido.
+- **Na CI, uma linha da fila passou de 72 para 86 px** (execução 51459084071, um teste do grupo `vacinas`; os outros oito grupos passaram). O Linux desenha a letra um pouco mais larga
+  que o Mac, e em 1073 px as colunas tinham de 2 a 4% de folga: o texto quebrava. Medindo as outras listas, "A chegar" já passava de 72 px até no Mac, e o teste não olhava para
+  ela. As colunas ganharam folga, a linha ficou mais baixa por dentro, e um teste novo mede as três listas em três larguras, com a letra 4% mais larga e com nome e vacina longos.
+  Só passa de 72 px quem tem nome longo e dois atendimentos no mesmo dia, em 1073 px.
 - O cenário 8 de `envio-matriz.spec.ts` (T-0112) procurava o atalho do DATASUS na primeira tela. Com a sala ligada, `/aplicacoes` abre na fila, e o atalho fica na Visão geral e no
   menu. O teste passou a abrir a Visão geral, e passa com a sala ligada e desligada.
 - `rnds-scenarios.e2e`, caso 08c (estorno e exclusão no DATASUS), falhou uma vez em cinco, com a máquina carregada, e não se repetiu. Não achei a causa. Esta entrega não toca na fila de

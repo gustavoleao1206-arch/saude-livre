@@ -245,12 +245,17 @@ export function AttendanceRow({
       </td>
       <td role="cell" data-cell="main">
         <span className={styles.name}>{name}</span>
-        <span className={quiet}>{personText(a.patient, today)}</span>
-        {(repeated || showUnit) && (
-          <span className={cn(quiet, "font-medium text-foreground")}>
-            {[showUnit && a.unit.name, repeated && a.code && `Atendimento ${a.code}`].filter(Boolean).join(" · ")}
-          </span>
-        )}
+        <span className={quiet}>
+          {personText(a.patient, today)}
+          {(repeated || showUnit) && (
+            <span className="font-medium text-foreground">
+              {[showUnit && a.unit.name, repeated && a.code && `Atend.\u00a0${a.code}`]
+                .filter(Boolean)
+                .map((text) => ` · ${text}`)
+                .join("")}
+            </span>
+          )}
+        </span>
       </td>
       <td role="cell" data-cell="doses">
         <span className="line-clamp-2 font-medium">{first?.vaccine.name ?? "Nenhuma dose neste atendimento"}</span>
@@ -268,7 +273,7 @@ export function AttendanceRow({
               aria-controls={listId}
               aria-label={`${expanded ? "Fechar" : "Mostrar"} as ${a.doses.length} doses de ${name}`}
               onClick={() => setExpanded(!expanded)}
-              className="inline-flex min-h-6 items-center gap-0.5 rounded-md px-1 text-xs font-semibold text-link outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+              className="-my-0.5 inline-flex min-h-6 items-center gap-0.5 rounded-md px-1 text-xs font-semibold text-link outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
             >
               +{rest} {rest === 1 ? "dose" : "doses"}
               <ChevronDown

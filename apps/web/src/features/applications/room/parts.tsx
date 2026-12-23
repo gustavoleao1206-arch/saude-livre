@@ -20,6 +20,7 @@ export function OriginChip({ origin, title }: { origin: C.VaccinationOrigin | nu
   const Icon = ORIGIN[origin];
   return (
     <span
+      data-origin={origin}
       title={title ?? undefined}
       className={cn(
         "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-semibold whitespace-nowrap",

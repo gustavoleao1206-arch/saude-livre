@@ -234,7 +234,7 @@ describe("a fila por atendimento", () => {
     open("/aplicacoes?etapa=chegar");
     const rows = (await list("A chegar")).filter((r) => r.textContent!.includes("Ana Exemplo"));
     expect(rows).toHaveLength(2);
-    expect(rows.map((r) => /Atendimento (\d{6})/.exec(r.textContent!)?.[1])).toEqual([
+    expect(rows.map((r) => /Atend\.\s(\d{6})/.exec(r.textContent!)?.[1])).toEqual([
       C.attendanceCode(centerId(170)),
       C.attendanceCode(centerId(171)),
     ]);

@@ -86,15 +86,30 @@
   }
 }
 
-/* A fila: uma linha por atendimento. As colunas são as mesmas em todas as linhas, para o olho descer reto. A da ação tem a
-   largura do botão de cada lista: o que sobra fica para o nome e a vacina. */
+/* A fila: uma linha por atendimento. As colunas são as mesmas em todas as linhas, para o olho descer reto. As da hora, do
+   tempo e da ação têm a largura do que cada lista mostra: o que sobra fica para o nome e a vacina. A letra sai até 6% mais
+   larga conforme o sistema, então o texto precisa de folga: sem ela, quebra, e a linha passa de 72 px. */
 .queue {
+  --when: 5.25rem;
+  --main: 1.18fr;
+  --time: 5rem;
   --action: 11.5rem;
 }
 .queue[data-stage="waiting"],
 .queue[data-stage="in_service"],
 .queue[data-stage="started"] {
   --action: 7.25rem;
+}
+.queue[data-stage="in_service"] {
+  --when: 5rem;
+  --time: 5.75rem;
+  --action: 7.75rem;
+}
+.queue[data-stage="expected"] {
+  --when: 4.5rem;
+  --main: 1.28fr;
+  --time: 4.75rem;
+  --action: 10.75rem;
 }
 .queue,
 .queue thead,
@@ -104,7 +119,7 @@
 }
 .queue tr {
   display: grid;
-  grid-template-columns: 5.25rem minmax(0, 1fr) minmax(0, 1fr) 5rem var(--action);
+  grid-template-columns: var(--when) minmax(0, var(--main)) minmax(0, 1fr) var(--time) var(--action);
   grid-template-areas:
     "when main doses time action"
     "more more more more more";
@@ -132,7 +147,7 @@
 }
 .queue tbody tr {
   min-height: 4rem;
-  padding-block: 0.4375rem;
+  padding-block: 0.3125rem;
 }
 .queue tbody tr:last-child {
   border-bottom: 0;
@@ -189,8 +204,14 @@
 }
 @container (min-width: 60rem) {
   .queue tr {
-    grid-template-columns: 6rem minmax(0, 1.2fr) minmax(0, 1.2fr) 8rem var(--action);
+    grid-template-columns: 6rem minmax(0, 1.3fr) minmax(0, 1.1fr) 8rem var(--action);
     column-gap: 1rem;
+  }
+}
+/* Com o menu aberto em 1073 px falta largura: a origem da dose fica só com o nome, que é o que se lê. */
+@container (min-width: 42rem) and (max-width: 59.99rem) {
+  .queue [data-cell="doses"] [data-origin] svg {
+    display: none;
   }
 }
 /* Celular e tablet com o menu aberto: um bloco por atendimento. */
@@ -211,6 +232,9 @@
       "more more";
     row-gap: 0.375rem;
     padding: 0.75rem 1rem;
+  }
+  .queue tbody tr {
+    padding-block: 0.625rem;
   }
   .queue [data-cell="time"] {
     align-self: start;

@@ -39,18 +39,14 @@ const fits = async (page: Page, name: string) => {
     page.evaluate(() => {
       const out: string[] = [];
       for (const row of document.querySelectorAll("table[data-stage] tbody tr")) {
+        // Só o que aparece: um elemento escondido mede a posição zero.
+        const seen = (c: Element) => [...c.querySelectorAll("*")].filter((e) => e.getClientRects().length > 0);
         const cells = [...row.querySelectorAll<HTMLElement>("td")].map((c) => ({
           name: c.dataset.cell!,
           box: c.getBoundingClientRect(),
           // O conteúdo de verdade: um botão pode ser maior que a célula.
-          right: Math.max(
-            c.getBoundingClientRect().left,
-            ...[...c.querySelectorAll("*")].map((e) => e.getBoundingClientRect().right),
-          ),
-          left: Math.min(
-            c.getBoundingClientRect().right,
-            ...[...c.querySelectorAll("*")].map((e) => e.getBoundingClientRect().left),
-          ),
+          right: Math.max(c.getBoundingClientRect().left, ...seen(c).map((e) => e.getBoundingClientRect().right)),
+          left: Math.min(c.getBoundingClientRect().right, ...seen(c).map((e) => e.getBoundingClientRect().left)),
         }));
         for (const a of cells)
           for (const b of cells)
@@ -263,6 +259,49 @@ test("[02] em 1073 × 817, com o menu aberto, cabem quatro atendimentos completo
     .evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
   expect(type).toBeGreaterThanOrEqual(14);
   expect(type).toBeLessThanOrEqual(16);
+});
+
+test("[02] a linha não passa de 72 px com a letra mais larga de outro sistema, nem com nome e vacina longos", async ({
+  page,
+  context,
+}) => {
+  // Cada sistema desenha a mesma letra com uma largura um pouco diferente: a folga das colunas tem de cobrir isso.
+  const lists = [
+    ["Na fila", /Na fila/, 4],
+    ["Em atendimento", /Em atendimento/, 2],
+    ["A chegar", /A chegar/, 4],
+  ] as const;
+  const tallest = (list: string) =>
+    rows(page, list).evaluateAll((all) => Math.max(...all.map((row) => row.getBoundingClientRect().height)));
+  for (const [width, height] of [
+    [1073, 817],
+    [1280, 720],
+    [1366, 768],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await enter(page, context);
+    const wider = await page.addStyleTag({ content: "main table * { letter-spacing: 0.02em !important }" });
+    for (const [list, button, count] of lists) {
+      await counter(page, button).click();
+      await expect(rows(page, list)).toHaveCount(count);
+      expect.soft(await tallest(list), `${list} em ${width} px, letra 4% mais larga`).toBeLessThanOrEqual(72);
+    }
+    await wider.evaluate((e) => (e as HTMLElement).remove());
+    for (const [list, button, count] of lists) {
+      await counter(page, button).click();
+      await expect(rows(page, list)).toHaveCount(count);
+      await rows(page, list).evaluateAll((all, name) => {
+        for (const row of all) {
+          // Quem tem dois atendimentos no dia mostra também o código: é o único caso que pode ter mais uma linha.
+          if (/Atend\./.test(row.textContent!)) row.remove();
+          row.querySelector('[data-cell="main"] > span')!.firstChild!.nodeValue = name;
+          row.querySelector('[data-cell="doses"] > span')!.firstChild!.nodeValue =
+            "Pneumocócica 20-valente conjugada de demonstração";
+        }
+      }, LONG);
+      expect.soft(await tallest(list), `${list} em ${width} px, nome e vacina longos`).toBeLessThanOrEqual(72);
+    }
+  }
 });
 
 test("[02] só com o teclado: do indicador ao painel, e o foco volta para a linha", async ({ page, context }) => {
