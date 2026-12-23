@@ -203,6 +203,12 @@ export const ApplicationOptionsSchema = z
     }),
     vaccine: z.object({ id: UuidSchema, name: z.string(), route: VaccineRouteSchema }),
     lots: z.array(ApplicationLotOptionSchema),
+    /**
+     * (0.90.0, ADR-0068) Lotes que não servem para aplicar agora, porque o que resta deles está num frasco aberto já
+     * vencido, mas de onde pode ter saído uma dose aplicada antes: só valem com `appliedAt` anterior a
+     * `openVial.expiresAt`. Fora da ordem FEFO, sem motivo a informar.
+     */
+    lateLots: z.array(ApplicationLotOptionSchema).optional(),
     /** Sem lote elegível, causas encontradas na unidade, sem quantidades ou dados de terceiros. */
     rndsMissing: z.array(z.string()).optional(),
     lotUnavailability: z

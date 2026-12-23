@@ -94,6 +94,37 @@ describe('Central de Vacinação: efeitos da correção e do estorno em outro di
       ),
       200,
     );
+  /** Um lote de apresentação multidose: frascos de 10 doses, válidos por 6 horas depois de abertos. */
+  const multidose = async (lote: string, doses: number) => {
+    const produto = await c.admin.post(
+      '/vaccine-products',
+      {
+        vaccineId: c.sup.vacinaId,
+        manufacturer: 'Fabricante A',
+        tradeName: 'Produto Multidose',
+        anvisaRegistration: '1234567890999',
+        dosesPerVial: 10,
+        vialsPerPack: 1,
+        openVialHours: 6,
+      },
+      chave(),
+    );
+    expectStatus(produto, 201);
+    return receber(lote, doses, { apresentacaoId: (produto.body as { id: string }).id });
+  };
+  /** Abertura, validade, doses usadas, situação e motivo do fechamento. */
+  const todosOsFrascos = () =>
+    c.db(async (tx) =>
+      (await tx.stockOpenVial.findMany({ orderBy: [{ openedAt: 'asc' }, { id: 'asc' }] })).map((v) => [
+        v.openedAt.toISOString(),
+        v.expiresAt.toISOString(),
+        v.dosesUsed,
+        v.status,
+        v.closeReason,
+      ]),
+    );
+  const livres = async (nav: TestBrowser, direito: string, lote: string) =>
+    (await c.opcoes(nav, direito)).lots.find((l) => l.lotId === lote)?.availableDoses ?? 0;
   /** Sem a hora informada, o banco grava a dele; aqui vale a do relógio do teste. */
   const aplicar = (nav: TestBrowser, direito: string, over: Record<string, unknown> = {}) =>
     c.aplicar(nav, direito, { appliedAt: c.t.clock.now().toISOString(), ...over });
@@ -243,6 +274,30 @@ describe('Central de Vacinação: efeitos da correção e do estorno em outro di
     expect(await divergencias(owner, c.net.tenantId)).toBe(0);
   });
 
+  it('estornar uma nota depois da correção no mesmo lote devolve a posição ao que ela era sem a nota', async () => {
+    const [um] = await vender(1);
+    const a = await aplicar(c.aplicadora, um!);
+    await receber('CARO0001', 10, { valor: '500.00' });
+    const semANota = await posicao();
+    const lote = await receber('ENGANO01', 10, { valor: '1000.00' });
+    await corrigir(c.gerente, a, { site: 'right_deltoid' });
+    const nota = await c.db((tx) =>
+      tx.stockMovement.findFirstOrThrow({ where: { lotId: lote, kind: 'entry' }, select: { receiptId: true } }),
+    );
+    const pedido = await c.admin.post(
+      `/stock/receipts/${nota.receiptId}/reversal`,
+      { reason: 'Nota lançada em duplicidade' },
+      chave(),
+    );
+    expectStatus(pedido, 201);
+    expectStatus(
+      await c.gerente.post(`/stock/requests/${(pedido.body as { id: string }).id}/approve`, { reason: null }),
+      200,
+    );
+    expect(await posicao()).toEqual(semANota);
+    expect(await divergencias(owner, c.net.tenantId)).toBe(0);
+  });
+
   it('o acerto entre CNPJs da dose corrigida repete a taxa e o custo combinados na aplicação', async () => {
     const { nav: daOutra } = await c.usuario('unit_manager', c.outra, true);
     const { nav: conferente } = await c.usuario('unit_manager', c.outra, true);
@@ -276,32 +331,11 @@ describe('Central de Vacinação: efeitos da correção e do estorno em outro di
   });
 
   it('frasco multidose: a dose registrada depois sai do frasco daquela hora, e não abre outro', async () => {
-    const produto = await c.admin.post(
-      '/vaccine-products',
-      {
-        vaccineId: c.sup.vacinaId,
-        manufacturer: 'Fabricante A',
-        tradeName: 'Produto Multidose',
-        anvisaRegistration: '1234567890999',
-        dosesPerVial: 10,
-        vialsPerPack: 1,
-        openVialHours: 6,
-      },
-      chave(),
-    );
-    expectStatus(produto, 201);
-    const lote = await receber('MULTI001', 30, { apresentacaoId: (produto.body as { id: string }).id });
+    const lote = await multidose('MULTI001', 30);
     const direitos = await vender(4);
     const abertura = c.t.clock.now();
     const naHora = (h: number) => new Date(abertura.getTime() + h * HOUR).toISOString();
-    const frascos = () =>
-      c.db(async (tx) =>
-        (await tx.stockOpenVial.findMany({ orderBy: { openedAt: 'asc' } })).map((v) => [
-          v.openedAt.toISOString(),
-          v.expiresAt.toISOString(),
-          v.dosesUsed,
-        ]),
-      );
+    const frascos = async () => (await todosOsFrascos()).map((f) => f.slice(0, 3));
     const doLote = { lotId: lote, lotReason: 'Frasco separado para o teste' };
     await aplicar(c.gerente, direitos[0]!, doLote);
     expect(await frascos()).toEqual([[naHora(0), naHora(6), 1]]);
@@ -328,6 +362,188 @@ describe('Central de Vacinação: efeitos da correção e do estorno em outro di
     await corrigir(conferente, comum, { lotId: lote });
     expect((await frascos()).map((f) => f[2])).toEqual([3, 1]);
     expect(await divergencias(owner, c.net.tenantId)).toBe(0);
+  });
+
+  it('frasco multidose: corrigir a hora de quem abriu o frasco corrige a validade dele', async () => {
+    const lote = await multidose('MULTI002', 30);
+    const direitos = await vender(3);
+    // A venda foi uma hora antes: a hora certa da aplicação não pode ser anterior a ela.
+    c.t.clock.advance(HOUR);
+    await c.entrarDeNovo();
+    const abertura = c.t.clock.now();
+    const naHora = (h: number) => new Date(abertura.getTime() + h * HOUR).toISOString();
+    const doLote = { lotId: lote, lotReason: 'Frasco separado para o teste' };
+    const errada = await aplicar(c.aplicadora, direitos[0]!, doLote);
+    c.t.clock.advance(3 * HOUR);
+    await c.entrarDeNovo();
+    const segunda = await aplicar(c.aplicadora, direitos[1]!, { ...doLote, dose: 'D2' });
+    expect(await todosOsFrascos()).toEqual([[naHora(0), naHora(6), 2, 'open', null]]);
+
+    // O frasco foi aberto meia hora antes do que constava: vence meia hora antes, com as mesmas doses usadas.
+    const certa = await corrigir(c.gerente, errada, { appliedAt: naHora(-0.5) });
+    expect(await todosOsFrascos()).toEqual([[naHora(-0.5), naHora(5.5), 2, 'open', null]]);
+    // A hora de quem veio depois não muda a abertura, e corrigir o local também não.
+    const outra = await corrigir(c.gerente, segunda, { appliedAt: naHora(2) });
+    await corrigir(c.gerente, outra, { site: 'right_deltoid' });
+    expect(await todosOsFrascos()).toEqual([[naHora(-0.5), naHora(5.5), 2, 'open', null]]);
+    // Corrigida para depois da segunda dose, quem abriu o frasco foi a segunda.
+    await corrigir(c.gerente, certa, { appliedAt: naHora(2.5) });
+    expect(await todosOsFrascos()).toEqual([[naHora(2), naHora(8), 2, 'open', null]]);
+    expect(await divergencias(owner, c.net.tenantId)).toBe(0);
+  });
+
+  it('frasco multidose: o lote errado não deixa um frasco que ninguém abriu, e as doses dele continuam boas', async () => {
+    const lote = await multidose('MULTI003', 10);
+    const direitos = await vender(4);
+    const abertura = c.t.clock.now();
+    const naHora = (h: number) => new Date(abertura.getTime() + h * HOUR).toISOString();
+    const doLote = { lotId: lote, lotReason: 'Frasco separado para o teste' };
+    const errada = await aplicar(c.aplicadora, direitos[0]!, doLote);
+    await corrigir(c.gerente, errada, { lotId: c.sup.loteId });
+    expect(await todosOsFrascos()).toEqual([[naHora(0), naHora(6), 0, 'discarded', 'not_opened']]);
+    // Um dia depois, as dez doses do lote continuam disponíveis: nenhum frasco venceu.
+    c.t.clock.advance(DIA);
+    await c.entrarDeNovo();
+    expect(await livres(c.aplicadora, direitos[1]!, lote)).toBe(10);
+
+    // Com outra dose no frasco, ele foi aberto por ela, e a validade conta dali.
+    const engano = await aplicar(c.aplicadora, direitos[1]!, { ...doLote, dose: 'D2' });
+    c.t.clock.advance(2 * HOUR);
+    await c.entrarDeNovo();
+    const outra = await aplicar(c.aplicadora, direitos[2]!, { ...doLote, dose: 'D3' });
+    await corrigir(c.gerente, engano, { lotId: c.sup.loteId });
+    const validade = new Date(Date.parse(outra.applied.at) + 6 * HOUR).toISOString();
+    expect((await todosOsFrascos())[1]).toEqual([outra.applied.at, validade, 1, 'open', null]);
+    expect(await divergencias(owner, c.net.tenantId)).toBe(0);
+  });
+
+  it('frasco multidose: a última dose boa do lote pode ser registrada depois que o frasco venceu', async () => {
+    const lote = await multidose('MULTI004', 10);
+    const direitos = await vender(4);
+    const abertura = c.t.clock.now();
+    const naHora = (h: number) => new Date(abertura.getTime() + h * HOUR).toISOString();
+    const doLote = { lotId: lote, lotReason: 'Frasco separado para o teste' };
+    await aplicar(c.gerente, direitos[0]!, doLote);
+    // Só este lote tem estoque: as doses livres do outro saem.
+    const comum = await c.estoque(c.sup.loteId);
+    await c.db((tx) =>
+      postStock(tx, {
+        unitId: c.unidade,
+        lotId: c.sup.loteId,
+        kind: 'loss',
+        onHand: comum.blocked - comum.onHand,
+        reason: 'broken',
+        note: 'Esvazia o lote no teste',
+        recordedBy: c.net.admin.id,
+      }),
+    );
+
+    // Cinco minutos depois de vencer, a aplicadora registra a dose aplicada cinco minutos antes disso.
+    c.t.clock.advance(6 * HOUR + HOUR / 12);
+    await c.entrarDeNovo();
+    const opcoes = await c.opcoes(c.aplicadora, direitos[1]!);
+    expect(opcoes.lots).toEqual([]);
+    expect(opcoes.lateLots).toMatchObject([
+      { lotId: lote, availableDoses: 9, openVial: { remainingDoses: 9, expiresAt: naHora(6) } },
+    ]);
+    expect((await c.conferir(c.aplicadora, direitos[1]!)).blocks).toEqual([]);
+    const antesDeVencer = new Date(abertura.getTime() + 6 * HOUR - HOUR / 12).toISOString();
+    expectProblem(
+      await c.tentar(c.aplicadora, direitos[1]!, { lotId: lote, dose: 'D2' }),
+      422,
+      'application.lot_unavailable',
+    );
+    expectProblem(
+      await c.tentar(c.aplicadora, direitos[1]!, { lotId: lote, dose: 'D2', appliedAt: naHora(6.05) }),
+      422,
+      'application.lot_unavailable',
+    );
+    const registrada = await aplicar(c.aplicadora, direitos[1]!, { lotId: lote, dose: 'D2', appliedAt: antesDeVencer });
+    expect(registrada.alerts).toEqual([]);
+    expect(await todosOsFrascos()).toEqual([[naHora(0), naHora(6), 2, 'open', null]]);
+
+    // No dia seguinte, só quem pode corrigir ainda registra.
+    c.t.clock.advance(DIA);
+    await c.entrarDeNovo();
+    expect((await c.opcoes(c.aplicadora, direitos[2]!)).lateLots).toBeUndefined();
+    expect((await c.conferir(c.aplicadora, direitos[2]!)).blocks).toContain('lot_expired_vial');
+    expect((await c.conferir(c.gerente, direitos[2]!)).blocks).toEqual([]);
+    const tardia = { lotId: lote, dose: 'D3', appliedAt: naHora(5), backdateReason: 'Sistema fora do ar na sala' };
+    await aplicar(c.gerente, direitos[2]!, tardia);
+    expect((await c.estoque(lote)).onHand).toBe(7);
+    expect(await todosOsFrascos()).toEqual([[naHora(0), naHora(6), 3, 'open', null]]);
+
+    // E a correção aceita o lote do frasco vencido quando ele valia na hora da aplicação.
+    await c.entrarAdmin();
+    const novo = await receber('COMUM002', 5);
+    const engano = await aplicar(c.gerente, direitos[3]!, { ...tardia, lotId: novo, dose: 'D4', lotReason: undefined });
+    const { nav: conferente } = await c.usuario('unit_manager', c.unidade, true);
+    await corrigir(conferente, engano, { lotId: lote });
+    expect(await todosOsFrascos()).toEqual([[naHora(0), naHora(6), 4, 'open', null]]);
+    expect(await divergencias(owner, c.net.tenantId)).toBe(0);
+  });
+
+  it('retorno: corrigir a dose do esquema cumpre a previsão certa e devolve a que tinha sido cumprida por engano', async () => {
+    const prever = (dose: string) =>
+      c.gerente
+        .post(
+          '/vaccination-center/forecasts',
+          {
+            unitId: c.unidade,
+            personId: pessoa,
+            vaccineId: c.sup.vacinaId,
+            basis: 'manual',
+            confirm: true,
+            dueOn: addDays(c.ag.hoje(), 30),
+            dose,
+          },
+          chave(),
+        )
+        .then((r) => expectStatus(r, 201));
+    const situacoes = async () =>
+      (await c.db((tx) => tx.doseForecast.findMany({ orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }))).map((f) => [
+        f.dose,
+        f.status,
+        f.applicationId,
+      ]);
+    const [um] = await vender(1);
+    await prever('D2');
+    // Era a segunda dose, e saiu como primeira: a previsão da segunda ficaria em atraso para sempre.
+    const a = await aplicar(c.aplicadora, um!, { dose: 'D1' });
+    expect(await situacoes()).toEqual([['D2', 'confirmed', null]]);
+    const b = await corrigir(c.gerente, a, { dose: 'D2' });
+    expect(await situacoes()).toEqual([['D2', 'done', b.id]]);
+    // Ao contrário: registrada como segunda por engano, o retorno da segunda volta para revisão, com a data combinada.
+    const d = await corrigir(c.gerente, b, { dose: 'D1' });
+    expect(await situacoes()).toEqual([
+      ['D2', 'done', b.id],
+      ['D2', 'review', null],
+    ]);
+    const eventos = await c.db((tx) =>
+      tx.auditEvent.findMany({ where: { action: 'application.rectified' }, orderBy: { occurredAt: 'asc' } }),
+    );
+    expect(eventos.map((e) => e.changes)).toMatchObject([
+      { closedForecasts: 1, reopenedForecasts: 0 },
+      { closedForecasts: 0, reopenedForecasts: 1 },
+    ]);
+    // Estornar a primeira não mexe no retorno da segunda; com o descarte, a auditoria também conta o que voltou.
+    await estornar(d.id);
+    expect(await situacoes()).toHaveLength(2);
+    const outra = await aplicar(c.aplicadora, um!, { dose: 'D2' });
+    expect((await situacoes())[1]).toEqual(['D2', 'done', outra.id]);
+    expectStatus(
+      await c.gerente.post(
+        `/applications/${outra.id}/reversal`,
+        { reason: 'Registro sem aplicação', doseOutcome: 'discarded', lossReason: 'broken' },
+        chave(),
+      ),
+      200,
+    );
+    expect((await situacoes()).at(-1)).toEqual(['D2', 'review', null]);
+    const estornos = await c.db((tx) =>
+      tx.auditEvent.findMany({ where: { action: 'application.reversed' }, orderBy: { occurredAt: 'asc' } }),
+    );
+    expect(estornos.map((e) => (e.changes as Record<string, unknown>).reopenedForecasts)).toEqual([undefined, 1]);
   });
 
   it('retorno: só a dose prevista cumpre a previsão, a correção não a reabre, e o estorno a devolve para revisão', async () => {

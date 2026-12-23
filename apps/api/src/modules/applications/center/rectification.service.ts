@@ -18,9 +18,10 @@ import type { TenantTransactionClient } from '../../../core/tenancy/tenant-trans
 import { postDoseRepasse, reverseDoseRepasse } from '../../finance/intercompany-ledger.js';
 import { isoDateOf } from '../../patients/patient-rules.js';
 import { hasAt } from '../../purchases/purchase-rules.js';
-import { returnDoseToVial, useOpenVial } from '../../stock/open-vials.js';
+import { correctVialUse, useOpenVial } from '../../stock/open-vials.js';
 import { activeRecallOf, holdForRecall, lockLotNumber, lockStockCosts, postStock } from '../../stock/stock-ledger.js';
 import { ApplicationsService, assertPossibleTime, lockSaleOfDose } from '../applications.service.js';
+import { settleForecasts } from './forecasts-sql.js';
 import { requeueRectified } from './official-queue.js';
 
 export type ApplicationRectificationInput = z.output<typeof ApplicationRectificationRequestSchema>;
@@ -28,8 +29,9 @@ export type ApplicationRectificationInput = z.output<typeof ApplicationRectifica
 /**
  * Corrigir o registro de uma dose que foi mesmo aplicada (ADR-0068): o lote, a dose do esquema, o local ou a hora saíram
  * errados. O original fica guardado como substituído, e nasce o certo, na mesma transação. O estoque muda só quando o lote
- * muda: a dose volta para o lote errado e sai do certo. A dose contratada, a receita, o repasse e o custo ficam contados
- * uma vez. Trocar a pessoa, a vacina ou o vacinador não é correção: é estorno e novo registro.
+ * muda: a dose volta para o lote errado e sai do certo. O frasco multidose e o retorno acompanham a hora e a dose certas. A
+ * dose contratada, a receita, o repasse e o custo ficam contados uma vez. Trocar a pessoa, a vacina ou o vacinador não é
+ * correção: é estorno e novo registro.
  */
 @Injectable()
 export class RectificationService {
@@ -50,7 +52,10 @@ export class RectificationService {
         include: { product: { select: { tradeName: true, manufacturer: true } } },
       });
       const expiresOn = isoDateOf(lot.expiresOn)!;
-      const free = await this.applications.lots(tx, unit.id, unit.timezone, row.vaccineId);
+      const free = [
+        ...(await this.applications.lots(tx, unit.id, unit.timezone, row.vaccineId)),
+        ...(await this.applications.lateLots(tx, unit, row.vaccineId, null, { at: row.appliedAt })),
+      ];
       const current: ApplicationLotOption = free.find((l) => l.lotId === lot.id) ?? {
         lotId: lot.id,
         lotNumber: lot.lotNumber,
@@ -131,9 +136,13 @@ export class RectificationService {
       const sameLot = input.lotId === row.lotId;
       const lot = sameLot
         ? null
-        : (await this.applications.lots(tx, unit.id, unit.timezone, row.vaccineId)).find(
+        : ((await this.applications.lots(tx, unit.id, unit.timezone, row.vaccineId)).find(
             (l) => l.lotId === input.lotId,
-          );
+          ) ??
+          // O frasco aberto do lote certo já venceu, mas valia na hora da aplicação.
+          (await this.applications.lateLots(tx, unit, row.vaccineId, null, { at: appliedAt })).find(
+            (l) => l.lotId === input.lotId,
+          ));
       if (lot === undefined) throw new ProblemException('application.rectification_lot_unavailable');
 
       const now = this.clock.now();
@@ -158,9 +167,6 @@ export class RectificationService {
             recall,
             recordedBy: auth.user.id,
           });
-        } else if (row.openVialId) {
-          // Ela nunca saiu deste frasco: volta para ele mesmo que já tenha vencido, e o descarte conta as doses certas.
-          await returnDoseToVial(tx, row.openVialId, row.appliedAt);
         }
       }
       await tx.vaccineApplication.update({
@@ -185,17 +191,31 @@ export class RectificationService {
         reversesId: sameLot ? reversalMovementId : null,
         by: auth.user.id,
       });
-      const openVialId = lot
-        ? await useOpenVial(tx, {
+      const sameTime = appliedAt === row.appliedAt;
+      let openVialId = row.openVialId;
+      if (lot || !sameTime) {
+        const stays =
+          row.openVialId !== null &&
+          (await correctVialUse(tx, {
+            openVialId: row.openVialId,
+            applicationId: id,
+            appliedAt: row.appliedAt,
+            correctedTo: lot ? null : appliedAt,
+            userId: auth.user.id,
+            now,
+          }));
+        if (lot || !stays) {
+          openVialId = await useOpenVial(tx, {
             tenantId,
             unitId: unit.id,
-            lotId: lot.lotId,
-            productId: lot.productId,
+            lotId: input.lotId,
+            productId: lot ? lot.productId : row.productId,
             userId: auth.user.id,
             now,
             at: appliedAt,
-          })
-        : row.openVialId;
+          });
+        }
+      }
       // O aviso "fora do lote que vence primeiro" era do lote antigo.
       const alerts = sameLot ? row.alerts : row.alerts.filter((a) => a !== 'lot_outside_fefo');
       const created = await tx.vaccineApplication.create({
@@ -255,6 +275,10 @@ export class RectificationService {
         toId: created.id,
         now,
       });
+      const forecasts =
+        input.dose === row.dose
+          ? null
+          : await settleForecasts(tx, { fromId: id, toId: created.id, userId: auth.user.id, now });
       const view = await this.applications.view(tx, tenantId, created.id);
       await this.audit.record(
         {
@@ -265,7 +289,7 @@ export class RectificationService {
           entityType: 'vaccine_application',
           entityId: created.id,
           entityLabel: view.vaccine.name,
-          changes: { rectifiesId: id, changed, sameLot, movementId },
+          changes: { rectifiesId: id, changed, sameLot, movementId, ...forecasts },
         },
         tx,
       );

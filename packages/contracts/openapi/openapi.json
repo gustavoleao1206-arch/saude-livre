@@ -94808,7 +94808,8 @@
             "type": "string",
             "enum": [
               "loss",
-              "inventory"
+              "inventory",
+              "not_opened"
             ]
           }
         },
@@ -125684,6 +125685,12 @@
             "additionalProperties": false
           },
           "lots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApplicationLotOption"
+            }
+          },
+          "lateLots": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ApplicationLotOption"

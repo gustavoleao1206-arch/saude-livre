@@ -21,6 +21,7 @@ import type {
 } from '@sl/contracts';
 import {
   APPLICATION_BACKDATE_MAX_DAYS,
+  APPLICATION_TIME_TOLERANCE_MINUTES,
   isBackdated,
   OFFICIAL_RECORD_REVIEW_CODES,
   type ScheduleDose,
@@ -51,6 +52,7 @@ import { expiredVialDoses, lotUnderRecall } from '../stock/lot-eligibility.js';
 import { returnDoseToVial, useOpenVial } from '../stock/open-vials.js';
 import { postDoseRepasse, reverseDoseRepasse } from '../finance/intercompany-ledger.js';
 import { requireUnit } from '../stock/stock-reads.service.js';
+import { sql } from '../../core/tenancy/sql.js';
 import { reopenForecasts } from './center/forecasts-sql.js';
 import { DEFAULT_SCREENING_QUESTIONS } from './default-screening.js';
 import { externalScheduleDose, ExternalDosesService } from './external-doses.service.js';
@@ -255,13 +257,9 @@ export class ApplicationsService {
         select: { dose: true, appliedAt: true },
       });
       const isMinor = this.isMinor(patient.birthDate, unit.timezone);
-      const lots = await this.lots(
-        tx,
-        unit.id,
-        unit.timezone,
-        vaccine.id,
-        await reservationOfEntitlement(tx, entitlement.id),
-      );
+      const reservation = await reservationOfEntitlement(tx, entitlement.id);
+      const lots = await this.lots(tx, unit.id, unit.timezone, vaccine.id, reservation);
+      const lateLots = await this.lateLots(tx, unit, vaccine.id, reservation, { since: this.lateSince(auth, unit.id) });
       return {
         entitlementId: entitlement.id,
         rndsMissing: preflight?.missing ?? [],
@@ -274,6 +272,7 @@ export class ApplicationsService {
         },
         vaccine: { id: vaccine.id, name: vaccine.name, route: vaccine.route as VaccineRoute },
         lots,
+        ...(lateLots.length ? { lateLots } : {}),
         ...(lots.length
           ? {}
           : { lotUnavailability: await this.unavailableLots(tx, unit.id, unit.timezone, vaccine.id) }),
@@ -335,7 +334,15 @@ export class ApplicationsService {
       // primeiro (o reservado ou o do FEFO), com motivo.
       const reservation = await reservationOfEntitlement(tx, entitlement.id);
       const lots = await this.lots(tx, unit.id, unit.timezone, entitlement.vaccineId, reservation);
-      const lot = lots.find((l) => l.lotId === input.lotId);
+      const listed = lots.find((l) => l.lotId === input.lotId);
+      // ADR-0068: a dose aplicada antes de o frasco vencer pode ser a última que restava boa no lote.
+      const lot =
+        listed ??
+        (moment
+          ? (await this.lateLots(tx, unit, entitlement.vaccineId, reservation, { at: moment.at })).find(
+              (l) => l.lotId === input.lotId,
+            )
+          : undefined);
       if (
         !lot ||
         (input.verifiedLot &&
@@ -343,7 +350,7 @@ export class ApplicationsService {
       ) {
         throw new ProblemException('application.lot_unavailable');
       }
-      if (lots[0]!.lotId !== lot.lotId) {
+      if (listed && lots[0] !== listed) {
         if (!input.lotReason) throw field('lotReason', 'Informe o motivo de não usar o lote que vence primeiro');
         alerts.push('lot_outside_fefo');
       }
@@ -647,14 +654,16 @@ export class ApplicationsService {
           entityType: 'vaccine_application',
           entityId: row.id,
           entityLabel: view.vaccine.name,
-          changes: input.lossReason
-            ? { productDiscarded: true, lossReason: input.lossReason, lossMovementId: reversalLossMovementId }
-            : {
-                productDiscarded: false,
-                ...(recall ? { recallId: recall.id } : {}),
-                ...(input.doseOutcome ? { doseOutcome } : {}),
-                ...(reopenedForecasts ? { reopenedForecasts } : {}),
-              },
+          changes: {
+            ...(input.lossReason
+              ? { productDiscarded: true, lossReason: input.lossReason, lossMovementId: reversalLossMovementId }
+              : {
+                  productDiscarded: false,
+                  ...(recall ? { recallId: recall.id } : {}),
+                  ...(input.doseOutcome ? { doseOutcome } : {}),
+                }),
+            ...(reopenedForecasts ? { reopenedForecasts } : {}),
+          },
         },
         tx,
       );
@@ -1020,6 +1029,78 @@ export class ApplicationsService {
             : null,
       };
     });
+  }
+
+  /**
+   * (ADR-0068) Os lotes que `lots` não oferece porque o que resta deles está num frasco aberto já vencido. Agora não servem;
+   * a dose aplicada antes do vencimento, porém, saiu de lá, e o registro dela não pode ser recusado. `at`: a hora da
+   * aplicação, com as mesmas condições de `useOpenVial`. `since`: os que venceram depois desse instante, para a tela oferecer.
+   */
+  async lateLots(
+    tx: TenantTransactionClient,
+    unit: { id: string; timezone: string },
+    vaccineId: string,
+    reservation: { lotId: string; unitId: string } | null,
+    when: { at: Date } | { since: Date },
+  ): Promise<ApplicationLotOption[]> {
+    const now = this.clock.now();
+    const reservedLot = reservation && reservation.unitId === unit.id ? reservation.lotId : null;
+    const mine = sql`(CASE WHEN b.lot_id = ${reservedLot}::uuid AND b.reserved > 0 THEN 1 ELSE 0 END)`;
+    const open =
+      'at' in when
+        ? sql`o.expires_at > ${when.at} AND o.opened_at < ${when.at}::timestamptz + make_interval(hours => o.open_vial_hours)`
+        : sql`o.expires_at > ${when.since}`;
+    const rows = await tx.$queryRaw<
+      {
+        lot_id: string;
+        lot_number: string;
+        expires_on: Date;
+        product_id: string;
+        trade_name: string;
+        manufacturer: string;
+        reserved: boolean;
+        left: number;
+        vial_expires_at: Date;
+      }[]
+    >`SELECT l.id AS lot_id, l.lot_number, l.expires_on, p.id AS product_id, p.trade_name, p.manufacturer,
+             ${mine} = 1 AS reserved, least(v.vial_left, b.on_hand - b.blocked - b.reserved + ${mine})::int AS left,
+             v.vial_expires_at
+        FROM stock_balances b
+        JOIN stock_lots l ON l.tenant_id = b.tenant_id AND l.id = b.lot_id
+        JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
+        ${expiredVialDoses(now)}
+        JOIN LATERAL (
+          SELECT (o.doses_per_vial - o.doses_used)::int AS vial_left, o.expires_at AS vial_expires_at
+            FROM stock_open_vials o
+           WHERE o.tenant_id = b.tenant_id AND o.unit_id = b.unit_id AND o.lot_id = b.lot_id AND o.status = 'open'
+             AND o.expires_at <= ${now} AND ${open}
+           ORDER BY o.expires_at DESC, o.id
+           LIMIT 1) v ON true
+       WHERE b.unit_id = ${unit.id}::uuid AND p.vaccine_id = ${vaccineId}::uuid
+         AND NOT ${lotUnderRecall}
+         AND b.on_hand - b.blocked - b.reserved + ${mine} > 0
+         AND b.on_hand - b.blocked - b.reserved + ${mine} <= vencido.doses
+         AND l.expires_on >= ${todayIn(unit.timezone, now)}::date
+       ORDER BY v.vial_expires_at DESC, l.lot_number, l.id`;
+    return rows.map((r) => ({
+      lotId: r.lot_id,
+      lotNumber: r.lot_number,
+      expiresOn: isoDate(r.expires_on),
+      productId: r.product_id,
+      tradeName: r.trade_name,
+      manufacturer: r.manufacturer,
+      availableDoses: r.left,
+      reserved: r.reserved,
+      openVial: { remainingDoses: r.left, expiresAt: r.vial_expires_at.toISOString() },
+    }));
+  }
+
+  /** Até quando a pessoa pode registrar uma dose já aplicada nesta unidade (a regra de `effectiveTime`). */
+  lateSince(auth: RequestAuth, unitId: string): Date {
+    const back = hasAt(auth.grants, unitId, 'applications.reverse')
+      ? APPLICATION_BACKDATE_MAX_DAYS * DAY_MS
+      : APPLICATION_TIME_TOLERANCE_MINUTES * 60_000;
+    return new Date(this.clock.now().getTime() - back);
   }
 
   /**

@@ -121,11 +121,16 @@ export async function liveForecastId(
 /**
  * O estorno desfaz o cumprimento: a previsão que a aplicação encerrou volta como outra, para revisão, com a mesma data. Ela
  * pode ter sido encerrada pelo registro original de uma correção. Se a dose já tem outra previsão, fica a que existe.
+ *
+ * `released`: quais previsões desta aplicação voltam. No estorno, as que ela ainda cumpre; na correção da dose do esquema, só
+ * a que dizia a dose errada (a da dose contratada e a que não disse qual continuam cumpridas).
  */
 export async function reopenForecasts(
   tx: TenantTransactionClient,
-  input: { applicationId: string; userId: string },
+  input: { applicationId: string; userId: string; released?: 'fulfilled' | 'wrong_dose' },
 ): Promise<number> {
+  const open = sql`(f.entitlement_id IS NOT NULL OR f.dose IS NULL)`;
+  const same = sql`f.dose = (SELECT a.dose FROM vaccine_applications a WHERE a.id = ${input.applicationId}::uuid)`;
   return tx.$executeRaw`
     WITH RECURSIVE records AS (
       SELECT a.id, a.rectifies_id FROM vaccine_applications a WHERE a.id = ${input.applicationId}::uuid
@@ -136,12 +141,34 @@ export async function reopenForecasts(
     SELECT f.tenant_id, f.unit_id, f.patient_person_id, f.vaccine_id, f.entitlement_id, f.dose, f.due_on, f.basis,
            f.rule_version, 'review', f.note, ${input.userId}::uuid
       FROM dose_forecasts f JOIN records r ON r.id = f.application_id
-     WHERE f.status = 'done'
+     WHERE f.status = 'done' AND ${input.released === 'wrong_dose' ? sql`NOT ${open} AND ${same}` : sql`(${open} OR ${same})`}
        AND NOT EXISTS (
          SELECT 1 FROM dose_forecasts x
           WHERE x.ended_at IS NULL AND x.patient_person_id = f.patient_person_id AND x.vaccine_id = f.vaccine_id
             AND x.entitlement_id IS NOT DISTINCT FROM f.entitlement_id)
     ON CONFLICT DO NOTHING`;
+}
+
+/**
+ * A correção mudou a dose do esquema: a previsão da dose certa fica cumprida, e a que o registro errado tinha cumprido volta
+ * para revisão. A certa sai primeiro, porque a pessoa só tem uma previsão valendo por vacina sem dose contratada.
+ */
+export async function settleForecasts(
+  tx: TenantTransactionClient,
+  input: { fromId: string; toId: string; userId: string; now: Date },
+): Promise<{ closedForecasts: number; reopenedForecasts: number }> {
+  const closedForecasts = await tx.$executeRaw`
+    UPDATE dose_forecasts f
+       SET status = 'done', application_id = a.id, ended_at = ${input.now}, ended_by = ${input.userId}::uuid
+      FROM vaccine_applications a
+     WHERE a.id = ${input.toId}::uuid AND f.tenant_id = a.tenant_id AND f.ended_at IS NULL AND f.entitlement_id IS NULL
+       AND f.patient_person_id = a.patient_person_id AND f.vaccine_id = a.vaccine_id AND f.dose = a.dose`;
+  const reopenedForecasts = await reopenForecasts(tx, {
+    applicationId: input.fromId,
+    userId: input.userId,
+    released: 'wrong_dose',
+  });
+  return { closedForecasts, reopenedForecasts };
 }
 
 export const forecastById = (id: string): Sql => sql`f.id = ${id}::uuid`;

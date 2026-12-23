@@ -167,7 +167,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'external_dose.recorded': ['dose', 'place', 'source'],
   'external_dose.voided': [],
   // (ADR-0068) Só códigos e datas; motivos, relatos e observações são texto livre e ficam de fora.
-  'application.rectified': ['rectifiesId', 'changed', 'sameLot', 'movementId'],
+  'application.rectified': ['rectifiesId', 'changed', 'sameLot', 'movementId', 'closedForecasts', 'reopenedForecasts'],
   'application.document_printed': ['kind'],
   'vaccination_center.dose_viewed': ['blocks'],
   'vaccination_center.history_viewed': ['results', 'byPerson', 'byLot'],

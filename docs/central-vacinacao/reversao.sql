@@ -381,6 +381,95 @@ BEGIN
 END
 $$;
 
+CREATE OR REPLACE FUNCTION "stock_cost_without"(
+  p_tenant uuid, p_entity uuid, p_product uuid, p_entry_id uuid, p_doses integer, p_expected_doses integer
+) RETURNS numeric
+  LANGUAGE plpgsql STABLE SECURITY DEFINER
+  SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  v_entry public.stock_movements%ROWTYPE;
+  v_from bigint;
+  v_skip_doses integer := 0;
+  v_skip_value numeric := 0;
+  v_doses numeric;
+  v_value numeric;
+  r record;
+BEGIN
+  SELECT * INTO v_entry FROM public.stock_movements WHERE tenant_id = p_tenant AND id = p_entry_id;
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+  v_from := v_entry.cost_seq;
+  IF v_from IS NULL THEN
+    -- Recebimento anterior à etapa: sai o valor com que aquelas doses entraram no ponto de partida.
+    SELECT a.cost_seq, p_doses, round(a.total_cost * p_doses / a.doses, 4) INTO v_from, v_skip_doses, v_skip_value
+      FROM public.stock_cost_adjustments a
+     WHERE a.tenant_id = p_tenant AND a.legal_entity_id = p_entity AND a.product_id = p_product
+       AND a.unit_id = v_entry.unit_id AND a.lot_id = v_entry.lot_id AND a.kind = 'opening' AND a.doses >= p_doses;
+    IF v_from IS NULL THEN
+      RETURN NULL;
+    END IF;
+  END IF;
+
+  v_doses := -v_skip_doses;
+  v_value := -v_skip_value;
+  FOR r IN
+    SELECT * FROM (
+      SELECT m.cost_seq AS seq, m.id, m.kind,
+             sign(m.on_hand_delta)::integer * (abs(m.on_hand_delta) - m.uncosted_doses) AS doses,
+             sign(m.on_hand_delta)::integer * m.total_cost AS value,
+             -- O que volta de uma saída posterior à entrada volta pela média refeita, e não pelo custo que ela levou.
+             (m.kind = 'adjust_in' OR (m.on_hand_delta < 0 AND m.kind <> 'reversal')
+               OR coalesce(src.cost_seq >= v_from AND su.legal_entity_id = p_entity, false)) AS at_average
+        FROM public.stock_movements m
+        JOIN public.units u ON u.tenant_id = m.tenant_id AND u.id = m.unit_id
+        JOIN public.stock_lots l ON l.tenant_id = m.tenant_id AND l.id = m.lot_id
+        LEFT JOIN public.stock_movements src ON src.tenant_id = m.tenant_id AND src.id = m.cost_source_id
+        LEFT JOIN public.units su ON su.tenant_id = src.tenant_id AND su.id = src.unit_id
+       WHERE m.tenant_id = p_tenant AND m.cost_seq IS NOT NULL AND u.legal_entity_id = p_entity
+         AND l.product_id = p_product
+      UNION ALL
+      SELECT a.cost_seq, a.id, a.kind, a.doses, a.total_cost, false
+        FROM public.stock_cost_adjustments a
+       WHERE a.tenant_id = p_tenant AND a.legal_entity_id = p_entity AND a.product_id = p_product
+    ) e ORDER BY e.seq
+  LOOP
+    CONTINUE WHEN r.id = p_entry_id OR r.doses = 0;
+    IF r.seq > v_from AND r.at_average AND v_doses > 0 THEN
+      v_value := v_value + round(v_value * r.doses / v_doses, 4);
+    ELSE
+      v_value := v_value + r.value;
+    END IF;
+    v_doses := v_doses + r.doses;
+    IF r.seq > v_from AND v_doses <= 0 THEN
+      IF v_doses < 0 THEN
+        RETURN NULL;
+      END IF;
+      v_value := 0;
+    END IF;
+  END LOOP;
+  IF v_doses <> p_expected_doses THEN
+    RETURN NULL;
+  END IF;
+  RETURN greatest(v_value, 0);
+END
+$$;
+
+-- O fechamento do frasco multidose, como em 20261204100000.
+REVOKE UPDATE ("opened_at", "expires_at") ON "stock_open_vials" FROM sl_app;
+ALTER TABLE "stock_open_vials"
+  DROP CONSTRAINT "stock_open_vials_closed_check",
+  ADD CONSTRAINT "stock_open_vials_closed_check" CHECK (
+    ("status" = 'discarded') = ("closed_at" IS NOT NULL)
+    AND ("closed_at" IS NULL) = ("close_reason" IS NULL)
+    AND ("closed_at" IS NULL) = ("closed_by" IS NULL)
+    AND ("close_reason" IS NULL OR "close_reason" IN ('loss', 'inventory'))
+    AND ("close_reason" IS DISTINCT FROM 'loss' OR num_nonnulls("loss_movement_id", "loss_request_id") = 1)
+    AND ("close_reason" IS DISTINCT FROM 'inventory' OR "inventory_id" IS NOT NULL)
+    AND ("close_reason" = 'loss' OR ("loss_movement_id" IS NULL AND "loss_request_id" IS NULL))
+    AND ("close_reason" = 'inventory' OR "inventory_id" IS NULL));
+
 ALTER TABLE "sale_revenue_entries"
   DROP CONSTRAINT "sale_revenue_entries_origin_check",
   ADD CONSTRAINT "sale_revenue_entries_origin_check" CHECK (

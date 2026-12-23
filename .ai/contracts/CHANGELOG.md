@@ -30,6 +30,9 @@ ADR-0068, T-0105. Migração `20261224100000_m08_central_de_vacinacao`, só de a
 ### Alterado (compatível)
 - `ApplicationCreateRequest`: `appliedAt`, `backdateReason`, `notes` e `guidance`, opcionais.
 - `ApplicationReversalRequest`: `doseOutcome` opcional. Ausente, vale a regra de antes (`lossReason` descarta; sem ele, a dose volta).
+- `ApplicationOptions.lateLots`, opcional: lotes cujo resto está num frasco aberto que já venceu. Só valem com `appliedAt` anterior a
+  `openVial.expiresAt`, para registrar com atraso, e ficam fora da ordem de validade (FEFO). A tela anterior ignora o campo.
+- `STOCK_OPEN_VIAL_CLOSE_REASONS` ganha `not_opened`: o frasco que só existia pelo registro errado, corrigido para outro lote.
 - Erros novos: `application.backdate_not_allowed`, `application.nothing_to_rectify`, `application.rectification_lot_unavailable`,
   `forecast.changed`, `forecast.rules_not_approved`, `forecast.other_unit` e `reaction.changed`.
 

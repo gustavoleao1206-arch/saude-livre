@@ -9,6 +9,7 @@ import type { TenantTransactionClient } from '../../core/tenancy/tenant-transact
  */
 
 const HOUR_MS = 3_600_000;
+const MINUTE_MS = 60_000;
 
 /**
  * A dose aplicada sai do frasco aberto e não vencido do lote na unidade (o mais antigo); sem frasco, abre um. Só na
@@ -77,6 +78,79 @@ export async function returnDoseToVial(tx: TenantTransactionClient, openVialId: 
     where: { id: vial.id },
     data: { dosesUsed: vial.doses_used - 1, status: 'open', version: { increment: 1 } },
   });
+}
+
+/**
+ * ADR-0068: o registro de uma dose deste frasco foi corrigido. Com a hora certa (`correctedTo`), a dose continua nele se os
+ * horários fecham; se ela foi a que abriu o frasco, a abertura e a validade passam a contar da hora certa. Sem a hora, ou
+ * fora da validade, a dose não era deste frasco e sai da conta dele. O frasco de onde nenhuma dose saiu nunca foi aberto:
+ * fecha sem perda, e as doses do lote continuam boas. O já baixado (perda ou inventário) não muda.
+ *
+ * Diz se a dose continua no frasco. Chamada depois da baixa, com a linha do saldo travada.
+ */
+export async function correctVialUse(
+  tx: TenantTransactionClient,
+  args: {
+    openVialId: string;
+    applicationId: string;
+    appliedAt: Date;
+    correctedTo: Date | null;
+    userId: string;
+    now: Date;
+  },
+): Promise<boolean> {
+  const [vial] = await tx.$queryRaw<
+    { id: string; doses_used: number; status: string; opened_at: Date; open_vial_hours: number }[]
+  >`SELECT id, doses_used, status, opened_at, open_vial_hours FROM stock_open_vials
+     WHERE id = ${args.openVialId}::uuid FOR UPDATE`;
+  if (!vial || vial.status === 'discarded') return true;
+  // Os outros usos do frasco. O registro substituído por uma correção não é um uso: vale o que o substituiu. O que entrou
+  // com hora anterior à abertura chegou fora de ordem, e não foi ele que abriu o frasco (`useOpenVial`).
+  const [others] = await tx.$queryRaw<{ first: Date | null; last: Date | null; opening: Date | null }[]>`
+    SELECT min(a.applied_at) AS first, max(a.applied_at) AS last,
+           min(a.applied_at) FILTER (WHERE a.applied_at >= ${new Date(vial.opened_at.getTime() - MINUTE_MS)}) AS opening
+      FROM vaccine_applications a
+     WHERE a.open_vial_id = ${vial.id}::uuid AND a.id <> ${args.applicationId}::uuid
+       AND NOT EXISTS (SELECT 1 FROM vaccine_applications n
+                        WHERE n.tenant_id = a.tenant_id AND n.rectifies_id = a.id)`;
+  // A abertura guarda a hora do servidor, e a aplicação sem hora informada, a do banco: a diferença é de instantes.
+  const opener = Math.abs(vial.opened_at.getTime() - args.appliedAt.getTime()) <= MINUTE_MS;
+  const window = vial.open_vial_hours * HOUR_MS;
+  const rest = opener ? (others!.opening ?? others!.first) : vial.opened_at;
+  const reopened = (openedAt: Date) =>
+    openedAt.getTime() === vial.opened_at.getTime()
+      ? {}
+      : { openedAt, expiresAt: new Date(openedAt.getTime() + window) };
+
+  if (args.correctedTo) {
+    const to = args.correctedTo.getTime();
+    const opening = opener ? Math.min(rest?.getTime() ?? to, to) : vial.opened_at.getTime();
+    const first = Math.min(others!.first?.getTime() ?? to, to);
+    const last = Math.max(others!.last?.getTime() ?? to, to);
+    if (last < opening + window && first + window > opening) {
+      const data = reopened(new Date(opening));
+      if (Object.keys(data).length) {
+        await tx.stockOpenVial.update({ where: { id: vial.id }, data: { ...data, version: { increment: 1 } } });
+      }
+      return true;
+    }
+  }
+
+  const used = Math.max(0, vial.doses_used - 1);
+  await tx.stockOpenVial.update({
+    where: { id: vial.id },
+    data: used
+      ? { dosesUsed: used, status: 'open', ...(rest ? reopened(rest) : {}), version: { increment: 1 } }
+      : {
+          dosesUsed: 0,
+          status: 'discarded',
+          closedAt: args.now,
+          closedBy: args.userId,
+          closeReason: 'not_opened',
+          version: { increment: 1 },
+        },
+  });
+  return false;
 }
 
 /**

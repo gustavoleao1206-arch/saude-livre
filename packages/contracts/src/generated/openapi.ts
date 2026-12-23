@@ -14982,7 +14982,7 @@ export interface components {
       /** Format: date-time */
       closedAt: string | null;
       /** @enum {string|null} */
-      closeReason: 'loss' | 'inventory' | null;
+      closeReason: 'loss' | 'inventory' | 'not_opened' | null;
     };
     StockInventoryPage: {
       items: {
@@ -23496,6 +23496,7 @@ export interface components {
         route: 'intramuscular' | 'subcutaneous' | 'intradermal' | 'oral' | 'intranasal';
       };
       lots: components['schemas']['ApplicationLotOption'][];
+      lateLots?: components['schemas']['ApplicationLotOption'][];
       rndsMissing?: string[];
       lotUnavailability?: ('empty' | 'pending' | 'reserved' | 'blocked' | 'recalled' | 'expired' | 'expired_vial')[];
       screening: components['schemas']['ScreeningQuestionnaire'];

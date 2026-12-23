@@ -1714,8 +1714,11 @@ export const STOCK_OPEN_VIAL_STATUS_LABELS: Record<StockOpenVialStatus, string> 
   used_up: 'Doses usadas',
   discarded: 'Descartado',
 };
-/** Quem fechou o frasco descartado: a perda lançada (ou o pedido de perda) ou a aprovação de um inventário. */
-export const STOCK_OPEN_VIAL_CLOSE_REASONS = ['loss', 'inventory'] as const;
+/**
+ * Quem fechou o frasco descartado: a perda lançada (ou o pedido de perda) ou a aprovação de um inventário. (0.90.0,
+ * ADR-0068) `not_opened`: ninguém abriu este frasco; a dose que constava nele era de outro lote, e o registro foi corrigido.
+ */
+export const STOCK_OPEN_VIAL_CLOSE_REASONS = ['loss', 'inventory', 'not_opened'] as const;
 export const StockOpenVialCloseReasonSchema = z.enum(STOCK_OPEN_VIAL_CLOSE_REASONS);
 export type StockOpenVialCloseReason = z.infer<typeof StockOpenVialCloseReasonSchema>;
 

@@ -409,6 +409,110 @@ BEGIN
 END
 $$;
 
+-- O estorno de um recebimento refaz a conta sem ele: a mesma função de 20261218190000, com o caso da correção.
+CREATE OR REPLACE FUNCTION "stock_cost_without"(
+  p_tenant uuid, p_entity uuid, p_product uuid, p_entry_id uuid, p_doses integer, p_expected_doses integer
+) RETURNS numeric
+  LANGUAGE plpgsql STABLE SECURITY DEFINER
+  SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  v_entry public.stock_movements%ROWTYPE;
+  v_from bigint;
+  v_skip_doses integer := 0;
+  v_skip_value numeric := 0;
+  v_doses numeric;
+  v_value numeric;
+  -- A última volta (estorno da aplicação) e o que ela somou à posição refeita.
+  v_back_id uuid;
+  v_back_value numeric;
+  v_before numeric;
+  r record;
+BEGIN
+  SELECT * INTO v_entry FROM public.stock_movements WHERE tenant_id = p_tenant AND id = p_entry_id;
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+  v_from := v_entry.cost_seq;
+  IF v_from IS NULL THEN
+    -- Recebimento anterior à etapa: sai o valor com que aquelas doses entraram no ponto de partida.
+    SELECT a.cost_seq, p_doses, round(a.total_cost * p_doses / a.doses, 4) INTO v_from, v_skip_doses, v_skip_value
+      FROM public.stock_cost_adjustments a
+     WHERE a.tenant_id = p_tenant AND a.legal_entity_id = p_entity AND a.product_id = p_product
+       AND a.unit_id = v_entry.unit_id AND a.lot_id = v_entry.lot_id AND a.kind = 'opening' AND a.doses >= p_doses;
+    IF v_from IS NULL THEN
+      RETURN NULL;
+    END IF;
+  END IF;
+
+  v_doses := -v_skip_doses;
+  v_value := -v_skip_value;
+  FOR r IN
+    SELECT * FROM (
+      SELECT m.cost_seq AS seq, m.id, m.kind, m.reverses_id,
+             sign(m.on_hand_delta)::integer * (abs(m.on_hand_delta) - m.uncosted_doses) AS doses,
+             sign(m.on_hand_delta)::integer * m.total_cost AS value,
+             -- O que volta de uma saída posterior à entrada volta pela média refeita, e não pelo custo que ela levou.
+             (m.kind = 'adjust_in' OR (m.on_hand_delta < 0 AND m.kind <> 'reversal')
+               OR coalesce(src.cost_seq >= v_from AND su.legal_entity_id = p_entity, false)) AS at_average
+        FROM public.stock_movements m
+        JOIN public.units u ON u.tenant_id = m.tenant_id AND u.id = m.unit_id
+        JOIN public.stock_lots l ON l.tenant_id = m.tenant_id AND l.id = m.lot_id
+        LEFT JOIN public.stock_movements src ON src.tenant_id = m.tenant_id AND src.id = m.cost_source_id
+        LEFT JOIN public.units su ON su.tenant_id = src.tenant_id AND su.id = src.unit_id
+       WHERE m.tenant_id = p_tenant AND m.cost_seq IS NOT NULL AND u.legal_entity_id = p_entity
+         AND l.product_id = p_product
+      UNION ALL
+      SELECT a.cost_seq, a.id, a.kind, NULL::uuid, a.doses, a.total_cost, false
+        FROM public.stock_cost_adjustments a
+       WHERE a.tenant_id = p_tenant AND a.legal_entity_id = p_entity AND a.product_id = p_product
+    ) e ORDER BY e.seq
+  LOOP
+    CONTINUE WHEN r.id = p_entry_id OR r.doses = 0;
+    v_before := v_value;
+    IF r.seq > v_from AND r.kind = 'consume' AND r.reverses_id = v_back_id THEN
+      -- ADR-0068: a correção no mesmo lote tira a própria dose que acabou de voltar, pelo valor com que ela voltou aqui.
+      v_value := v_value - v_back_value;
+    ELSIF r.seq > v_from AND r.at_average AND v_doses > 0 THEN
+      v_value := v_value + round(v_value * r.doses / v_doses, 4);
+    ELSE
+      v_value := v_value + r.value;
+    END IF;
+    IF r.kind = 'application_reversal' THEN
+      v_back_id := r.id;
+      v_back_value := v_value - v_before;
+    END IF;
+    v_doses := v_doses + r.doses;
+    IF r.seq > v_from AND v_doses <= 0 THEN
+      IF v_doses < 0 THEN
+        RETURN NULL;
+      END IF;
+      v_value := 0;
+    END IF;
+  END LOOP;
+  IF v_doses <> p_expected_doses THEN
+    RETURN NULL;
+  END IF;
+  RETURN greatest(v_value, 0);
+END
+$$;
+
+-- O frasco multidose (ADR-0038) na correção do registro. A hora errada de quem abriu o frasco muda a abertura e a validade
+-- dele. O lote errado pode ter deixado um frasco que ninguém abriu: ele fecha com o motivo próprio, sem perda.
+ALTER TABLE "stock_open_vials"
+  DROP CONSTRAINT "stock_open_vials_closed_check",
+  ADD CONSTRAINT "stock_open_vials_closed_check" CHECK (
+    ("status" = 'discarded') = ("closed_at" IS NOT NULL)
+    AND ("closed_at" IS NULL) = ("close_reason" IS NULL)
+    AND ("closed_at" IS NULL) = ("closed_by" IS NULL)
+    AND ("close_reason" IS NULL OR "close_reason" IN ('loss', 'inventory', 'not_opened'))
+    AND ("close_reason" IS DISTINCT FROM 'not_opened' OR "doses_used" = 0)
+    AND ("close_reason" IS DISTINCT FROM 'loss' OR num_nonnulls("loss_movement_id", "loss_request_id") = 1)
+    AND ("close_reason" IS DISTINCT FROM 'inventory' OR "inventory_id" IS NOT NULL)
+    AND ("close_reason" = 'loss' OR ("loss_movement_id" IS NULL AND "loss_request_id" IS NULL))
+    AND ("close_reason" = 'inventory' OR "inventory_id" IS NULL));
+GRANT UPDATE ("opened_at", "expires_at") ON "stock_open_vials" TO sl_app;
+
 -- =====================================================================
 -- 3. Receita e custo da correção ficam no dia dela e se anulam (ADR-0055 e ADR-0056 não mudam para as outras doses)
 -- =====================================================================
@@ -826,7 +930,8 @@ BEGIN
   RETURN NULL;
 END
 $$;
--- A correção de um registro não cumpre previsão: a dose já tinha sido aplicada antes.
+-- A correção de um registro não cumpre previsão: a dose já tinha sido aplicada antes. Quando a correção muda a dose do
+-- esquema, a API troca a previsão cumprida pela certa, na mesma transação.
 CREATE TRIGGER "vaccine_applications_close_forecast" AFTER INSERT ON "vaccine_applications"
   FOR EACH ROW WHEN (NEW."rectifies_id" IS NULL) EXECUTE FUNCTION "dose_forecasts_close"();
 CREATE TRIGGER "dose_entitlements_close_forecast" AFTER UPDATE OF "status", "beneficiary_person_id" ON "dose_entitlements"

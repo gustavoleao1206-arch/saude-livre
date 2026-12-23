@@ -95,7 +95,13 @@ export class DoseContextService {
         if (isMinor && guardians.length === 0) blocks.push('guardian_missing');
         const reservation = await reservationOfEntitlement(tx, entitlementId);
         const lots = await this.applications.lots(tx, unit.id, unit.timezone, row.vaccine_id, reservation);
-        if (lots.length === 0) {
+        const late = lots.length
+          ? []
+          : await this.applications.lateLots(tx, unit, row.vaccine_id, reservation, {
+              since: this.applications.lateSince(auth, unit.id),
+            });
+        // Só resta o frasco que venceu: dá para registrar a dose que saiu dele antes, e a etapa do lote explica.
+        if (lots.length === 0 && late.length === 0) {
           const causes = await this.applications.unavailableLots(tx, unit.id, unit.timezone, row.vaccine_id);
           blocks.push(...causes.map((c) => LOT_BLOCKS[c]!));
         }
