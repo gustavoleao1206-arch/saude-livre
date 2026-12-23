@@ -114,6 +114,7 @@ describe('Central de Vacinação: conferência, bloqueios, concorrência e hora 
     expect(await c.db((tx) => tx.vaccineApplication.count())).toBe(1);
     expect(await contar('application.created')).toBe(1);
     expect(await c.db((tx) => tx.rndsOutbox.count())).toBe(1);
+    expect((await c.historico(c.gerente)).items).toHaveLength(1);
 
     // A mesma confirmação enviada de novo (a rede caiu) devolve o mesmo registro.
     const [outro] = await vender(pessoa);
@@ -159,7 +160,7 @@ describe('Central de Vacinação: conferência, bloqueios, concorrência e hora 
     expect((await c.conferir(c.gerente, perdeu)).blocks).not.toEqual([]);
   });
 
-  it('cenário 05: lote vencido, bloqueado, em quarentena, recolhido ou de outra unidade é recusado e explicado', async () => {
+  it('cenário 05: lote vencido, bloqueado, em quarentena, recolhido, de outra vacina ou de outra unidade é recusado e explicado', async () => {
     await esvaziarSemente();
     const pessoa = await c.pessoa();
     const [direito] = await vender(pessoa);
@@ -173,6 +174,30 @@ describe('Central de Vacinação: conferência, bloqueios, concorrência e hora 
     // Só lote de outra unidade: aqui, não há dose.
     const deFora = await receber('DEFORA01', 90, 3, c.outra);
     expect(await recusa(deFora)).toBe('application.lot_unavailable');
+
+    // Lote bom, com saldo aqui, mas de outra vacina: não aparece para escolher, e mandar o número dele é recusado.
+    const criar = async (path: string, corpo: object) => {
+      const res = await c.admin.post(path, corpo, naUnidade(c.unidade));
+      expectStatus(res, 201);
+      return (res.body as { id: string }).id;
+    };
+    const outraVacina = await criar('/vaccines', { name: 'Vacina Fictícia Diferente', route: 'intramuscular' });
+    const apresentacaoId = await criar('/vaccine-products', {
+      vaccineId: outraVacina,
+      manufacturer: 'Fabricante Fictício',
+      tradeName: 'Produto Fictício Diferente',
+      anvisaRegistration: '1112223334445',
+      dosesPerVial: 1,
+      vialsPerPack: 10,
+    });
+    const incompativel = await receberLote(c.admin, { ...c.sup, apresentacaoId }, c.unidade, {
+      lote: 'OUTRAVAC',
+      validade: addDays(c.ag.hoje(), 90),
+      doses: 3,
+      hoje: c.ag.hoje(),
+    });
+    expect((await c.opcoes(c.gerente, direito!)).lots.map((l) => l.lotId)).not.toContain(incompativel);
+    expect(await recusa(incompativel)).toBe('application.lot_unavailable');
 
     const parado = await receber('PARADO01', 90, 2);
     await bloquear(parado, 2);

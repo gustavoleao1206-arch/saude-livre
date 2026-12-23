@@ -25,7 +25,7 @@ import { personAliases } from '../../sales/sales.service.js';
 import { clinicalUnits, idsOf, queueUnits, readsText, scopeOf } from './center-access.js';
 import { readForecasts } from './forecasts-sql.js';
 import { type DoseRow, doseColumns, doseJoins, doseSortKey, openDoses, personOf, toDose } from './open-doses.js';
-import { parseSearch, searchFilter } from './person-search.js';
+import { mainPatientId, parseSearch, searchFilter } from './person-search.js';
 import { unwrapLookup, VaccinationQueueService } from './queue.service.js';
 
 export type PeopleInput = z.output<typeof VaccinationPeopleRequestSchema>;
@@ -80,7 +80,7 @@ export class VaccinationPeopleService {
       async (tx) => {
         const [person] = await tx.$queryRaw<{ person_id: string; person_name: string; birth_date: Date | null }[]>`
           SELECT p.id AS person_id, coalesce(p.social_name, p.full_name) AS person_name, p.birth_date
-            FROM patients o JOIN patients p ON p.tenant_id = o.tenant_id AND p.id = coalesce(o.duplicate_of_id, o.id)
+            FROM patients o JOIN patients p ON p.tenant_id = o.tenant_id AND p.id = ${mainPatientId(sql`o.id`, sql`o.duplicate_of_id`)}
            WHERE o.id = ${id}::uuid AND (${this.readsPatients(auth)} OR ${this.seenIn(idsOf(clinical))})`;
         if (!person) throw new ProblemException('resource.not_found');
         const aliases = await personAliases(tx, person.person_id);

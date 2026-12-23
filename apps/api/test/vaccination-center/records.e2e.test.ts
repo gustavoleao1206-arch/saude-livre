@@ -11,8 +11,10 @@ import {
   type VaccineApplication,
   VaccineApplicationSchema,
 } from '@sl/contracts';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { RNDS_PROVIDER, type RndsProvider } from '../../src/modules/official-records/rnds-provider.js';
+import { RndsQueueService } from '../../src/modules/official-records/rnds-queue.service.js';
 import { expectProblem, expectStatus, type TestBrowser } from '../support/auth-app.js';
 import { createOwnerClient } from '../support/db.js';
 import { chave } from '../support/patients.js';
@@ -273,14 +275,53 @@ describe('Central de Vacinação: histórico, correção, estorno, reações e c
     expect(await divergencias(owner, c.net.tenantId)).toBe(0);
   });
 
-  it('cenário 08: comprovante, etiqueta, reação e nova tentativa de envio não mexem no estoque nem criam registro', async () => {
+  it('cenário 08: com o DataSUS fora do ar, a aplicação vale, o envio espera e tentar de novo não repete nada', async () => {
+    const provedor = c.t.app.get<RndsProvider>(RNDS_PROVIDER);
+    const fila = c.t.app.get(RndsQueueService);
+    const enviar = vi.spyOn(provedor, 'submit');
+    const foraDoAr = (retryable: boolean) =>
+      enviar.mockResolvedValueOnce({ ok: false, retryable, code: 'RNDS-FORA', message: 'Serviço fora do ar (teste).' });
+    const [direito] = await vender();
+    const a = await c.aplicar(c.aplicadora, direito!);
+    const antes = await contar();
+    expect(antes).toMatchObject({ registros: 1, envios: 1 });
+    const situacao = async () => (await c.historico(c.gerente)).items.map((i) => [i.applicationId, i.official?.status]);
+    const minhas = () => enviar.mock.calls.filter(([e]) => e.applicationId === a.id).length;
+
+    // Queda passageira: a pendência continua na fila, e a tela nunca diz que foi confirmado.
+    foraDoAr(true);
+    await fila.runOnce();
+    expect(minhas()).toBe(1);
+    expect(await situacao()).toEqual([[a.id, 'pending']]);
+    expect(await contar()).toEqual(antes);
+
+    // A nova tentativa também falha, agora com recusa: vira erro, com o motivo, e a aplicação segue valendo.
+    c.t.clock.advance(2 * MINUTO);
+    foraDoAr(false);
+    await fila.runOnce();
+    expect(minhas()).toBe(2);
+    expect(await situacao()).toEqual([[a.id, 'error']]);
+    expect((await ver(c.gerente, a.id)).status).toBe('valid');
+    expect(await contar()).toEqual(antes);
+
+    // Reprocessar é o mesmo evento: confirma uma vez, sem outra aplicação, outra baixa ou outro envio.
+    const reenviar = () => c.gerente.post(`/applications/${a.id}/official-record/retry`, {}, naUnidade(c.unidade));
+    expectStatus(await reenviar(), 200);
+    await fila.runOnce();
+    expect(minhas()).toBe(3);
+    expect(await situacao()).toEqual([[a.id, 'confirmed']]);
+    expectProblem(await reenviar(), 409, 'application.official_record_not_retryable');
+    await fila.runOnce();
+    expect(minhas()).toBe(3);
+    expect(await contar()).toEqual(antes);
+  });
+
+  it('cenário 08: comprovante, etiqueta e reação não mexem no estoque nem criam registro', async () => {
     const [direito] = await vender();
     const a = await c.aplicar(c.aplicadora, direito!, { guidance: 'Volte se tiver febre alta.' });
     const antes = await contar();
-    // O registro oficial espera o envio, e isso não impede nada na sala.
-    const envio = await c.db((tx) => tx.rndsOutbox.findFirstOrThrow());
-    expect(envio.status).not.toBe('accepted');
-    expect((await c.historico(c.gerente)).items[0]!.official).not.toMatchObject({ status: 'accepted' });
+    // O envio espera na fila, e isso não impede nada na sala.
+    expect((await c.historico(c.gerente)).items[0]!.official).toMatchObject({ status: 'pending' });
 
     for (const kind of ['receipt', 'label', 'receipt', 'receipt']) {
       const res = await c.aplicadora.post(`/vaccination-center/applications/${a.id}/document`, { kind });
@@ -293,8 +334,11 @@ describe('Central de Vacinação: histórico, correção, estorno, reações e c
     const reacao = await relatar(c.aplicadora, a.id);
     expectStatus(reacao, 201);
     // Reenviar o que ainda está na fila é recusado, sem efeito.
-    const de_novo = await c.gerente.post(`/applications/${a.id}/official-record/retry`, {}, naUnidade(c.unidade));
-    expect([200, 409, 422]).toContain(de_novo.status);
+    expectProblem(
+      await c.gerente.post(`/applications/${a.id}/official-record/retry`, {}, naUnidade(c.unidade)),
+      409,
+      'application.official_record_not_retryable',
+    );
     expect(await contar()).toEqual(antes);
 
     // Estornada: não sai comprovante.

@@ -1,6 +1,7 @@
 import type { VaccinationReturnView } from '@sl/contracts';
 import { type Sql, sql } from '../../../core/db/sql.js';
 import { openDoses } from './open-doses.js';
+import { mainPatientId } from './person-search.js';
 
 /**
  * Os retornos (ADR-0068): as doses contratadas que têm data ou esperam uma, e as previsões de doses que a pessoa ainda não
@@ -34,7 +35,7 @@ export function returnsRows(input: { tenantId: string; now: Date; unitIds: reado
       JOIN units u ON u.tenant_id = f.tenant_id AND u.id = f.unit_id
       CROSS JOIN LATERAL (SELECT (${input.now}::timestamptz AT TIME ZONE u.timezone)::date AS today) x
       JOIN patients p0 ON p0.tenant_id = f.tenant_id AND p0.id = f.patient_person_id
-      JOIN patients p ON p.tenant_id = f.tenant_id AND p.id = coalesce(p0.duplicate_of_id, p0.id)
+      JOIN patients p ON p.tenant_id = f.tenant_id AND p.id = ${mainPatientId(sql`p0.id`, sql`p0.duplicate_of_id`)}
      WHERE f.ended_at IS NULL AND f.entitlement_id IS NULL AND f.unit_id = ANY (${units}::uuid[])
        AND NOT EXISTS (SELECT 1 FROM dose_entitlements o
                         WHERE o.tenant_id = f.tenant_id AND o.beneficiary_person_id = f.patient_person_id

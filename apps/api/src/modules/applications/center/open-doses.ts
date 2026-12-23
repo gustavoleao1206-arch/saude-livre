@@ -10,6 +10,7 @@ import type {
 import { patientCode } from '@sl/contracts';
 import { type Sql, sql } from '../../../core/db/sql.js';
 import { isoDateOf } from '../../patients/patient-rules.js';
+import { mainPatientId } from './person-search.js';
 
 /*
  * A dose contratada em aberto, uma linha por direito (ADR-0068). A fila, os indicadores, os retornos, a ficha da pessoa e o
@@ -61,7 +62,7 @@ export function openDoses(input: { tenantId: string; now: Date; where: Sql; at?:
       JOIN units u ON u.tenant_id = b.tenant_id AND u.id = b.unit_id
       JOIN units tu ON tu.tenant_id = b.tenant_id AND tu.id = ${at}
       LEFT JOIN patients p0 ON p0.tenant_id = b.tenant_id AND p0.id = b.raw_person_id
-      LEFT JOIN patients p ON p.tenant_id = b.tenant_id AND p.id = coalesce(p0.duplicate_of_id, p0.id)
+      LEFT JOIN patients p ON p.tenant_id = b.tenant_id AND p.id = ${mainPatientId(sql`p0.id`, sql`p0.duplicate_of_id`)}
       LEFT JOIN vaccine_package_versions pv ON pv.tenant_id = b.tenant_id AND pv.id = b.package_version_id
       LEFT JOIN vaccine_package_items pi
         ON pi.tenant_id = b.tenant_id AND pi.version_id = b.package_version_id AND pi.position = b.position

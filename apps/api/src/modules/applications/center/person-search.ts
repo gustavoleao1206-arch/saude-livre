@@ -12,6 +12,13 @@ export interface PersonSearch {
 const NOTHING: PersonSearch = { people: null, saleNumber: null, byCpf: false, impossible: false };
 const IMPOSSIBLE: PersonSearch = { ...NOTHING, impossible: true };
 
+/**
+ * O cadastro que vale para a linha `o`: o principal, quando ela é um cadastro repetido. Escrito com `CASE` porque, com o RLS, o
+ * PostgreSQL não usa o índice de `patients` numa condição com `coalesce`: cada dose leria o cadastro inteiro.
+ */
+export const mainPatientId = (id: Sql, duplicateOfId: Sql): Sql =>
+  sql`CASE WHEN ${duplicateOfId} IS NULL THEN ${id} ELSE ${duplicateOfId} END`;
+
 /** As pessoas do filtro e os cadastros repetidos já unidos a elas (as doses antigas ficam no cadastro de origem). */
 const withDuplicates = (match: Sql): Sql => sql`
   SELECT x.id FROM patients x WHERE EXISTS (

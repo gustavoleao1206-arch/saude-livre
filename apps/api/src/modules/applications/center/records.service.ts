@@ -28,7 +28,7 @@ import { personAliases } from '../../sales/sales.service.js';
 import { ApplicationsService } from '../applications.service.js';
 import { clinicalUnits, idsOf, readsText, scopeOf, zoneOf } from './center-access.js';
 import { openDoses, personOf } from './open-doses.js';
-import { containsText, parseSearch, searchFilter } from './person-search.js';
+import { containsText, mainPatientId, parseSearch, searchFilter } from './person-search.js';
 import { VaccinationQueueService, unwrapLookup } from './queue.service.js';
 import { type ReactionSqlRow, reactionRows, toReaction } from './reactions-sql.js';
 import { officialStatusOf, RECORD_STATUS } from './record-status.js';
@@ -130,7 +130,7 @@ export class VaccinationRecordsService {
             JOIN sale_items i ON i.tenant_id = e.tenant_id AND i.id = e.sale_item_id
             LEFT JOIN vaccine_packages vp ON vp.tenant_id = i.tenant_id AND vp.id = i.package_id
             JOIN patients p0 ON p0.tenant_id = a.tenant_id AND p0.id = a.patient_person_id
-            JOIN patients p ON p.tenant_id = a.tenant_id AND p.id = coalesce(p0.duplicate_of_id, p0.id)
+            JOIN patients p ON p.tenant_id = a.tenant_id AND p.id = ${mainPatientId(sql`p0.id`, sql`p0.duplicate_of_id`)}
             JOIN vaccines v ON v.tenant_id = a.tenant_id AND v.id = a.vaccine_id
             JOIN vaccine_products r ON r.tenant_id = a.tenant_id AND r.id = a.product_id
             JOIN users w ON w.tenant_id = a.tenant_id AND w.id = a.applied_by
@@ -373,7 +373,7 @@ export class VaccinationRecordsService {
   private async person(tx: TenantTransactionClient, id: string) {
     const [p] = await tx.$queryRaw<{ person_id: string; person_name: string; birth_date: Date | null }[]>`
       SELECT p.id AS person_id, coalesce(p.social_name, p.full_name) AS person_name, p.birth_date
-        FROM patients o JOIN patients p ON p.tenant_id = o.tenant_id AND p.id = coalesce(o.duplicate_of_id, o.id)
+        FROM patients o JOIN patients p ON p.tenant_id = o.tenant_id AND p.id = ${mainPatientId(sql`o.id`, sql`o.duplicate_of_id`)}
        WHERE o.id = ${id}::uuid`;
     if (!p) throw new ProblemException('resource.not_found');
     return personOf(p);

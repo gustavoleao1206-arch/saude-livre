@@ -2,6 +2,7 @@ import type { ReactionNotification, ReactionRow, ReactionSeverity, ReactionStatu
 import { type Sql, sql } from '../../../core/db/sql.js';
 import { isoDateOf } from '../../patients/patient-rules.js';
 import { personOf } from './open-doses.js';
+import { mainPatientId } from './person-search.js';
 
 export interface ReactionSqlRow {
   id: string;
@@ -52,7 +53,7 @@ export const reactionRows = (now: Date): Sql => sql`
       JOIN stock_lots t ON t.tenant_id = a.tenant_id AND t.id = a.lot_id
       JOIN units u ON u.tenant_id = x.tenant_id AND u.id = x.unit_id
       JOIN patients p0 ON p0.tenant_id = x.tenant_id AND p0.id = x.patient_person_id
-      JOIN patients p ON p.tenant_id = x.tenant_id AND p.id = coalesce(p0.duplicate_of_id, p0.id)
+      JOIN patients p ON p.tenant_id = x.tenant_id AND p.id = ${mainPatientId(sql`p0.id`, sql`p0.duplicate_of_id`)}
       JOIN LATERAL (SELECT y.* FROM adverse_event_entries y
                      WHERE y.tenant_id = x.tenant_id AND y.event_id = x.id ORDER BY y.seq DESC LIMIT 1) n ON true
   )`;
