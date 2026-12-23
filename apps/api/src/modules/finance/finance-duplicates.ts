@@ -52,7 +52,8 @@ export async function sameDocument(
 
 /**
  * (ADR-0071) Uma compra é uma conta só: antes de lançar outra, procura a que já existe. Conta com o mesmo número do mesmo
- * fornecedor, em qualquer situação, ou, sem número, com o mesmo valor e ainda sem vencimento (a nota que chegou sem boleto).
+ * fornecedor, em qualquer situação, ou, sem número, com o mesmo valor e ainda sem vencimento (a nota que chegou sem boleto, ou
+ * o saldo dela que ainda espera boleto).
  * Achar não prova: a pessoa abre a que existe ou confirma que é outra compra.
  */
 export async function assertNotDuplicated(
@@ -66,7 +67,9 @@ export async function assertNotDuplicated(
   const byNumber = input.documentNumber ? await sameDocument(tx, input, input.documentNumber) : [];
   const byAmount = input.documentNumber
     ? []
-    : (await samePayee(tx, input, 'no_due')).filter((r) => moneyToCents(r.total) === moneyToCents(input.amount));
+    : (await samePayee(tx, input, 'no_due')).filter((r) =>
+        [r.total, r.amount].some((v) => moneyToCents(v) === moneyToCents(input.amount)),
+      );
   const found = byNumber[0] ?? byAmount[0];
   if (!found) return;
   // A conta de uma unidade que a pessoa não lê: avisa, sem dizer qual é.

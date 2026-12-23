@@ -2,7 +2,7 @@
 
 **Tarefa:** boletos vinculados à nota que já está em Contas a pagar (ADR-0071, contratos 0.94.0)
 **Branch:** `feature/claude-boletos-notas` · **Data:** 23/12/2026 · **Construída e revisada pelo Claude Code** (ADR-0051)
-**Decisão:** @@DECISAO@@
+**Decisão:** aprovada tecnicamente. Juntar, publicar e ligar esperam o OK do proprietário.
 
 ## 1. O que muda
 
@@ -73,6 +73,9 @@ detalhes de foco e de nomes para o leitor de tela.
 **No ensaio completo, mais quatro:** as sugestões traziam todas as contas do fornecedor (agora, até três, e só as que esperam boleto); a sobra do saldo pedia confirmação com
 um boleto ainda sem valor; a caixa de confirmar só marcava depois da resposta do servidor; e o rodapé fixo cobria o campo com o foco.
 
+**Na última rodada, mais um:** depois de dividir uma nota, a despesa lançada à mão com o valor da parcela que ainda espera boleto passava sem aviso. Agora o aviso
+compara o valor com o total da nota e com o da parcela (`boleto-linking.e2e`, teste 05).
+
 ### Segurança e LGPD
 
 - Rede e unidade vêm da sessão. As quinze rotas novas estão no teste de isolamento entre redes, nos dois sentidos.
@@ -94,7 +97,22 @@ um boleto ainda sem valor; a caixa de confirmar só marcava depois da resposta d
 
 ## 5. Verificações executadas
 
-@@VERIFICACOES@@
+Na máquina de desenvolvimento, em 23/12/2026, com dados sintéticos:
+
+| Verificação | Resultado |
+|---|---|
+| `pnpm typecheck`, `pnpm lint`, `pnpm format:check` | sem erros (o lint mostra 2 avisos no site) |
+| Contratos | 769 testes passaram |
+| API com banco, em duas partes | 2.830 passaram e 44 foram pulados. Depois veio o ajuste do aviso de compra repetida, e os três arquivos ligados a ele passaram de novo (30) |
+| Site | 4.792 testes passaram |
+| Boletos e Financeiro no navegador, API fictícia, Chrome e Firefox, chaves ligadas | 80 passaram, 6 pulados (o caminho antigo, que roda com a chave desligada) |
+| Financeiro novo com a chave dos boletos desligada, Chrome | 36 passaram |
+| Telas anteriores (comércio, Financeiro, ações, menu), sem chaves, Chrome | 40 passaram |
+| Ensaio completo dos boletos (navegador, API e PostgreSQL) | 29 passaram |
+| Ensaio completo do Financeiro novo com a chave dos boletos desligada | 27 passaram |
+| Ensaio completo do Financeiro anterior e do comércio, sem chaves | 60 passaram, com `CI=1` (sem isso a API local usa a leitura simulada, e o ensaio da DANFE falha) |
+| Montagem do site como no servidor | passa com 1.750 MB de limite, como na versão anterior; o servidor usa 2.048 MB |
+| CI da branch | ver a nota de entrega: a execução é a do último commit |
 
 ## 6. O que não foi verificado
 

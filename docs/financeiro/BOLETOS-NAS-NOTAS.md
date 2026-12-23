@@ -39,7 +39,8 @@ dividiu a conta continua sem poder aprová-la. Se as duas pessoas mexerem na mes
 Nas duas unidades, porque são regras do servidor:
 
 - **Compra repetida:** ao lançar uma despesa com o mesmo fornecedor e o mesmo número de uma conta que já existe, a tela mostra essa conta.
-  Sem número, compara o valor com as contas ainda sem vencimento. Para lançar assim mesmo, é preciso dizer que é outra compra.
+  Sem número, compara o valor com o total e com o saldo das contas ainda sem vencimento. Para lançar assim mesmo, é preciso dizer que é
+  outra compra.
 - **Ler documento:** o boleto de uma conta "em aberto", já conferida, também completa ou divide essa conta. Antes, só a conta "a conferir"
   se dividia.
 - **Conta aprovada com boleto:** só quem pode aprovar troca ou apaga o código dela, em qualquer tela.

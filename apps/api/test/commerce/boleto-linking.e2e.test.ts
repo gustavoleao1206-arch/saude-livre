@@ -308,6 +308,29 @@ describe('ADR-0071: boletos vinculados à nota (sl_test)', () => {
       summary: { amount: '900.00', openAmount: '900.00' },
     });
     expect(now.parcels.map((p) => p.title.dueOn)).toEqual([w.due(25), null]);
+
+    // O boleto do resto lançado à mão, sem o número da nota: aponta a parcela que o espera. Outro valor segue livre.
+    const expense = (amount: string, extra: object = {}) =>
+      w.admin.post(
+        '/finance/titles',
+        {
+          direction: 'payable',
+          unitId: w.unit,
+          counterparty: { kind: 'supplier', supplierId: w.suppliers.get(SUPPLIER_CNPJ) },
+          categoryId: w.categoryId,
+          description: 'Boleto sem o número da nota',
+          dueOn: w.due(40),
+          amount,
+          ...extra,
+        },
+        chave(),
+      );
+    const waiting = now.parcels.find((p) => p.title.dueOn === null)!.title.id;
+    for (const amount of ['300.00', '900.00']) {
+      expect(expectProblem(await expense(amount), 409, 'finance.possible_duplicate').existingId).toBe(waiting);
+    }
+    expectStatus(await expense('301.00'), 201);
+    expectStatus(await expense('300.00', { acknowledgeDuplicate: true }), 201);
   });
 
   it('06: o pagamento parcial fica como está e só o saldo se distribui', async () => {
