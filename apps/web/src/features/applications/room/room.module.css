@@ -1,11 +1,13 @@
 /* A sala por atendimento (ADR-0074). O roxo existe só aqui: pacotes e previsões, sempre com o texto ao lado. A largura que vale
    é a da área útil (`@container`), e não a da janela, porque o menu lateral pode estar aberto. */
-.room {
+.room,
+.plan {
   --plan: #5a3f94;
   --plan-soft: #f2eefb;
   --plan-line: #cfc2ec;
 }
-:global(.dark) .room {
+:global(.dark) .room,
+:global(.dark) .plan {
   --plan: #cdbdf3;
   --plan-soft: #2c2347;
   --plan-line: #56468a;
@@ -84,7 +86,16 @@
   }
 }
 
-/* A fila: uma linha por atendimento. As colunas são as mesmas em todas as linhas, para o olho descer reto. */
+/* A fila: uma linha por atendimento. As colunas são as mesmas em todas as linhas, para o olho descer reto. A da ação tem a
+   largura do botão de cada lista: o que sobra fica para o nome e a vacina. */
+.queue {
+  --action: 11.5rem;
+}
+.queue[data-stage="waiting"],
+.queue[data-stage="in_service"],
+.queue[data-stage="started"] {
+  --action: 7.25rem;
+}
 .queue,
 .queue thead,
 .queue tbody {
@@ -93,11 +104,11 @@
 }
 .queue tr {
   display: grid;
-  grid-template-columns: 5.25rem minmax(0, 1.15fr) minmax(0, 1fr) 6.25rem 10rem;
+  grid-template-columns: 5.25rem minmax(0, 1fr) minmax(0, 1fr) 5rem var(--action);
   grid-template-areas:
     "when main doses time action"
     "more more more more more";
-  column-gap: 0.75rem;
+  column-gap: 0.5rem;
   align-items: center;
   border-bottom: 1px solid var(--border);
   padding-inline: 1rem 0.75rem;
@@ -178,7 +189,7 @@
 }
 @container (min-width: 60rem) {
   .queue tr {
-    grid-template-columns: 6rem minmax(0, 1.2fr) minmax(0, 1.2fr) 8rem 12rem;
+    grid-template-columns: 6rem minmax(0, 1.2fr) minmax(0, 1.2fr) 8rem var(--action);
     column-gap: 1rem;
   }
 }

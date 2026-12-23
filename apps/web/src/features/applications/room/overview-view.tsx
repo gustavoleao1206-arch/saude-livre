@@ -248,15 +248,7 @@ function Management() {
               note: untouched(m),
               onOpen: evidence(m, unitId),
             }))}
-            extra={officialUnits.map((u) => (
-              <OfficialTile
-                key={u.unit.id}
-                official={u.official!}
-                unit={scope.network ? u.unit.name : null}
-                note={untouched("official")}
-                here={u.unit.id === session.activeUnitId}
-              />
-            ))}
+            extra={officialUnits.length > 0 && <OfficialTile units={officialUnits} note={untouched("official")} />}
           />
           <Tiles
             title="No período"
@@ -341,12 +333,13 @@ const TONES: Partial<Record<Metric, string>> = {
   wait: "var(--warning)",
   revenue: "var(--primary)",
 };
-const NO_ACCESS = <span className="text-base font-semibold text-muted-foreground">Sem acesso</span>;
+const EMPTY = "text-[0.8em] font-semibold text-muted-foreground";
+const NO_ACCESS = <span className={EMPTY}>Sem acesso</span>;
 function valueOf(metric: Metric, n: Numbers): React.ReactNode {
   switch (metric) {
     case "wait":
       return n.wait.averageMinutes === null ? (
-        <span className="text-base font-semibold text-muted-foreground">Sem registro</span>
+        <span className={EMPTY}>Sem registro</span>
       ) : (
         minutesText(n.wait.averageMinutes)
       );
@@ -428,37 +421,36 @@ function TileContent({
     </>
   );
 }
+const officialText = (o: C.VaccinationOfficialState) =>
+  [
+    plural(o.pending, "registro guardado", "registros guardados"),
+    o.errors && `${o.errors.toLocaleString("pt-BR")} com erro`,
+    o.review && `${o.review.toLocaleString("pt-BR")} para conferir`,
+    o.late && `${o.late.toLocaleString("pt-BR")} fora do prazo`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 /** A fila do DATASUS como ela está. Desligado, nada é enviado, e a tela diz isso com todas as letras. */
-function OfficialTile({
-  official: o,
-  unit,
-  note,
-  here,
-}: {
-  official: C.VaccinationOfficialState;
-  unit: string | null;
-  note: string | null;
-  here: boolean;
-}) {
-  const waiting = o.pending + o.errors;
+function OfficialTile({ units, note }: { units: C.VaccinationOverview["units"]; note: string | null }) {
+  const { session } = useCenter();
+  const all = units.map((u) => u.official!);
+  const sum = (key: "pending" | "errors" | "review" | "late") => all.reduce((n, o) => n + o[key], 0);
+  const total = { pending: sum("pending"), errors: sum("errors"), review: sum("review"), late: sum("late") };
+  const on = all.filter((o) => o.enabled).length;
   const content = (
     <TileContent
-      label={`${METRICS.official.label}${unit ? ` · ${unit}` : ""}`}
-      value={o.enabled ? waiting.toLocaleString("pt-BR") : "Envio desligado"}
-      when={[
-        `${plural(o.pending, "registro guardado", "registros guardados")}`,
-        o.errors && `${o.errors.toLocaleString("pt-BR")} com erro`,
-        o.review && `${o.review.toLocaleString("pt-BR")} para conferir`,
-        o.late && `${o.late.toLocaleString("pt-BR")} fora do prazo`,
-      ]
-        .filter(Boolean)
-        .join(" · ")}
+      label={METRICS.official.label}
+      value={on ? (total.pending + total.errors).toLocaleString("pt-BR") : "Envio desligado"}
+      when={
+        officialText({ enabled: on > 0, ...total }) +
+        (on && on < all.length ? ` · ligado em ${on} de ${all.length} unidades` : "")
+      }
       note={note}
     />
   );
-  const style = { "--tone": o.errors ? "var(--danger)" : "var(--border)" } as React.CSSProperties;
+  const style = { "--tone": total.errors ? "var(--danger)" : "var(--border)" } as React.CSSProperties;
   // A tela dos envios é a da unidade ativa: a de outra unidade só abre depois da troca, no alto do menu.
-  return here ? (
+  return units.some((u) => u.unit.id === session.activeUnitId) ? (
     <Link href={OFFICIAL_HREF} style={style} className={styles.tile}>
       {content}
     </Link>
@@ -536,6 +528,25 @@ function Compare({
                 })}
               </tr>
             ))}
+            {d.units.some((u) => u.official) && (
+              <tr>
+                <th scope="row">
+                  {METRICS.official.label}
+                  <span className="block text-xs font-normal text-muted-foreground">Agora</span>
+                </th>
+                {d.units.map((u) => (
+                  <td key={u.unit.id}>
+                    <span className="font-semibold">
+                      {!u.official ? "Sem acesso" : u.official.enabled ? "Ligado" : "Desligado"}
+                    </span>
+                    {u.official && (
+                      <span className="block text-xs text-muted-foreground">{officialText(u.official)}</span>
+                    )}
+                  </td>
+                ))}
+                <td>–</td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>

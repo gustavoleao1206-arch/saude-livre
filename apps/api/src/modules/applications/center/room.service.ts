@@ -470,7 +470,8 @@ export class VaccinationRoomService {
       })),
       permissions: {
         checkIn: row.stage === 'expected' && dayOfVisit === today && can('appointments.manage'),
-        start: row.stage === 'waiting' && attends,
+        // Na Central, inicia quem vai aplicar. A recepção continua chamando e iniciando pela fila da agenda (ADR-0044).
+        start: row.stage === 'waiting' && attends && can('applications.write'),
         transfer: row.stage === 'in_service' && !attendance!.mine && attends && can('applications.write'),
         apply: row.stage === 'in_service' && attendance!.mine && can('applications.write'),
         complete: row.stage === 'in_service' && attends,

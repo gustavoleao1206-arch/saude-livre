@@ -28,7 +28,7 @@ import { oneOf, useCenterScope, useCenterUrl, useSearch, validDate, validId } fr
 import { LiveStatus, useLive } from "./live";
 import { RoomPanels } from "./panels";
 import type { Stage } from "./parts";
-import { AppliedRow, AttendanceRow, QUEUE_COLUMNS, QueueTable } from "./row";
+import { AppliedRow, AttendanceRow, QueueTable } from "./row";
 import styles from "./room.module.css";
 
 /** A etapa no endereço, em português e sem dado de ninguém. */
@@ -195,7 +195,7 @@ function DayRoom() {
   const elsewhere = narrowed && fresh?.matches ? othersWith(fresh.matches, stage) : [];
   const text = STAGE_TEXT[stage];
   const nobody = !!meta && !meta.next;
-  const canAttend = can("appointments.attend") && !scope.all;
+  const canAttend = can("appointments.attend") && can("applications.write") && !scope.all;
   const agendaIsMain = canAttend && nobody && can("appointments.read");
   // Com a última resposta válida na tela, a falha da atualização vira um aviso: a fila não some.
   const kept = !!list.error && !!fresh;
@@ -373,7 +373,7 @@ function DayRoom() {
             </p>
           )}
         </div>
-        {stage !== "purchase" && stage !== "started" && !!meta?.counts?.purchase && !narrowed && (
+        {(stage === "waiting" || stage === "expected") && !!meta?.counts?.purchase && !narrowed && (
           <p className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b bg-info-soft px-4 py-1.5 text-sm text-info">
             {plural(meta.counts.purchase, "pessoa comprou", "pessoas compraram")} hoje para aplicar agora, sem chegada
             registrada.
@@ -398,7 +398,7 @@ function DayRoom() {
         ) : (
           <>
             {list.items.length > 0 && (
-              <QueueTable caption={text.label} columns={QUEUE_COLUMNS[stage]}>
+              <QueueTable caption={text.label} stage={stage}>
                 {list.items.map((a) => (
                   <AttendanceRow
                     key={a.id}
@@ -676,7 +676,7 @@ function AppliedToday({
   return (
     <>
       {list.items.length > 0 && (
-        <QueueTable caption="Doses aplicadas hoje" columns={QUEUE_COLUMNS.applied}>
+        <QueueTable caption="Doses aplicadas hoje" stage="applied">
           {list.items.map((r) => (
             <AppliedRow
               key={r.id}

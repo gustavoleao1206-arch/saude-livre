@@ -26,19 +26,19 @@ export const QUEUE_COLUMNS = {
 } as const;
 export function QueueTable({
   caption,
-  columns,
+  stage,
   children,
 }: {
   caption: string;
-  columns: readonly string[];
+  stage: keyof typeof QUEUE_COLUMNS;
   children: React.ReactNode;
 }) {
   return (
-    <table role="table" className={styles.queue}>
+    <table role="table" className={styles.queue} data-stage={stage}>
       <caption className="sr-only">{caption}</caption>
       <thead role="rowgroup">
         <tr role="row">
-          {[...columns, "Próxima ação"].map((c, i) => (
+          {[...QUEUE_COLUMNS[stage], "Próxima ação"].map((c, i) => (
             <th key={c} role="columnheader" scope="col" data-cell={["when", "main", "doses", "time", "action"][i]}>
               {i === 4 ? <span className="sr-only">{c}</span> : c}
             </th>
@@ -158,7 +158,6 @@ export function AttendanceRow({
   const rest = a.doses.length - 1;
   const blocked = a.doses.filter((d) => d.block);
   const { name, personId } = a.patient;
-  const origins = [...new Set(a.doses.flatMap((d) => (d.origin ? [d.origin] : [])))];
   const run = (send: () => Promise<void>, done: string) => {
     void (async () => {
       setBusy(true);
@@ -195,7 +194,7 @@ export function AttendanceRow({
     a.stage === "purchase"
       ? null
       : a.stage === "waiting"
-        ? can("appointments.attend")
+        ? can("appointments.attend") && can("applications.write")
           ? "Conferir"
           : "Ver"
         : a.stage === "in_service" && a.mine
@@ -204,7 +203,7 @@ export function AttendanceRow({
             ? "Ver"
             : a.stage === "expected"
               ? null
-              : "Ver atendimento";
+              : "Ver";
   const actions: RecordAction[] = [
     ...(a.stage === "expected" && canArrive ? [{ key: "ver", label: "Ver o atendimento", onSelect: onOpen }] : []),
     ...(direct && canArrive
@@ -242,11 +241,14 @@ export function AttendanceRow({
         )}
       </td>
       <td role="cell" data-cell="doses">
-        <span className="line-clamp-2">{first ? doseText(first) : "Nenhuma dose neste atendimento"}</span>
-        <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
-          {origins.map((o) => (
-            <OriginChip key={o} origin={o} title={a.doses.find((d) => d.origin === o)?.packageName} />
-          ))}
+        <span className="line-clamp-2 font-medium">{first?.vaccine.name ?? "Nenhuma dose neste atendimento"}</span>
+        <span className="flex flex-wrap items-center gap-x-1.5">
+          {first && (
+            <span className="text-xs text-muted-foreground">
+              {first.number && first.count && first.count > 1 ? `Dose ${first.number} de ${first.count}` : "Dose única"}
+            </span>
+          )}
+          <OriginChip origin={first?.origin ?? null} title={first?.packageName} />
           {rest > 0 && (
             <button
               type="button"
@@ -312,7 +314,7 @@ export function AttendanceRow({
               {main}
             </Button>
           )}
-          <RowMenu label={name} actions={actions} links={links} />
+          <RowMenu compact label={name} actions={actions} links={links} />
         </div>
       </td>
       {expanded && (
@@ -332,6 +334,7 @@ export function AttendanceRow({
                       .join(" · ")}
                   </span>
                 </span>
+                <OriginChip origin={d.origin} title={d.packageName} />
                 <span className="text-xs font-medium">{DOSE_STATUS[d.status][0]}</span>
                 {d.payment && <PaymentChip status={d.payment} />}
                 {d.block && (

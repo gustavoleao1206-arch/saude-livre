@@ -472,7 +472,7 @@ describe('Sala de vacinação por atendimento', () => {
     expect(recepcao.alerts).toBeNull();
     expect(recepcao.sales[0]).toMatchObject({ showsPeople: true, term: 'not_required' });
     expect(recepcao.sales[0]!.buyer).toBeTruthy();
-    expect(recepcao.permissions).toMatchObject({ start: true, transfer: false, apply: false, leave: true });
+    expect(recepcao.permissions).toMatchObject({ start: false, transfer: false, apply: false, leave: true });
     const aplicadora = await abrir(c.aplicadora, a.id);
     expect(aplicadora.alerts).toEqual([]);
     expect(aplicadora.sales[0]).toMatchObject({ showsPeople: false, buyer: null, financialResponsible: null });

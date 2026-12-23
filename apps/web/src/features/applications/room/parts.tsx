@@ -11,7 +11,7 @@ export type Stage = (typeof STAGES)[number];
 
 /** "19 min" e "1 h 05 min". O número vem do servidor; a tela só escreve. */
 export const minutesText = (n: number) =>
-  n < 60 ? `${n} min` : `${Math.floor(n / 60)} h ${String(n % 60).padStart(2, "0")} min`;
+  (n < 60 ? `${n} min` : `${Math.floor(n / 60)} h ${String(n % 60).padStart(2, "0")} min`).replaceAll(" ", "\u00a0");
 
 const ORIGIN = { package: Package, company: Building2, private: User } as const;
 /** De onde vem a dose: pacote em roxo, sempre com o nome escrito. */
@@ -39,7 +39,9 @@ export const doseText = (d: C.VaccinationAttendanceDose) =>
   [d.vaccine.name, doseNumber(d.number, d.count)].filter(Boolean).join(" · ");
 /** O que a identificação mostra sempre: nascimento, idade e código. Homônimos se separam aqui, sem CPF. */
 export const personText = (p: C.VaccinationPerson, today: string) =>
-  [p.birthDate && shortDate(p.birthDate), ageText(p.birthDate, today), `cód. ${p.code}`].filter(Boolean).join(" · ");
+  [p.birthDate && shortDate(p.birthDate), ageText(p.birthDate, today), `cód.\u00a0${p.code}`]
+    .filter(Boolean)
+    .join(" · ");
 
 export const DOSE_STATUS: Record<
   C.VaccinationAttendanceDose["status"],

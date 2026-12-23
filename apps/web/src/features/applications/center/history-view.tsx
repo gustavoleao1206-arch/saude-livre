@@ -16,6 +16,7 @@ import {
   Toolbar,
 } from "@/features/finance/workspace/ui";
 import { useLoad } from "@/features/purchases/shared";
+import { useOfficialLabel } from "../room/official-label";
 import { useRoomView } from "../room/rollout";
 import { LotBox, RangeBox } from "./filters";
 import { CenterFrame } from "./frame";
@@ -40,6 +41,7 @@ export function HistoryView() {
   const { api, session, can } = useCenter();
   const scope = useCenterScope();
   const { params, update } = useCenterUrl();
+  const official = useOfficialLabel();
   const { typed, setTyped, search } = useSearch("historico");
   const today = C.localDateTimeOf(new Date(), scope.timezone).date;
   const customFrom = validDate(params.get("de"));
@@ -308,7 +310,7 @@ export function HistoryView() {
                   <CenterCell kind="extra">
                     <span className="block">{r.vaccinatorName}</span>
                     <span className="block text-xs text-muted-foreground">
-                      DataSUS: {r.official ? C.officialRecordLabel(r.official) : "fora da fila"}
+                      DataSUS: {r.official ? official(r.official) : "fora da fila"}
                     </span>
                   </CenterCell>
                   <CenterCell kind="action">

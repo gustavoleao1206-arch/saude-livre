@@ -794,7 +794,6 @@ function Ended({ detail: d, zone, onQueue }: { detail: Detail; zone: string; onQ
   const [forecasting, setForecasting] = useState<ForecastTarget>();
   const { attendance: a, patient: p } = d;
   const applied = a.doses.filter((v) => v.status === "applied").length;
-  const { isMinor: _minor, guardians: _guardians, ...person } = p;
   return (
     <section aria-labelledby="concluido" className="space-y-4">
       <Steps at={3} />
@@ -842,7 +841,7 @@ function Ended({ detail: d, zone, onQueue }: { detail: Detail; zone: string; onQ
                   className="h-9"
                   aria-label={`Programar retorno de ${doseText(v)}`}
                   onClick={() =>
-                    setForecasting({ unitId: a.unit.id, person, vaccine: v.vaccine, entitlementId: v.entitlementId })
+                    setForecasting({ unitId: a.unit.id, person: p, vaccine: v.vaccine, entitlementId: v.entitlementId })
                   }
                 >
                   Programar retorno

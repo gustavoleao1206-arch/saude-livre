@@ -262,7 +262,7 @@ export function createRoomMock(x: RoomContext): RoomApi {
       transfers: a.transfers,
       permissions: {
         checkIn: seen.stage === "expected" && can("appointments.manage"),
-        start: seen.stage === "waiting" && attends,
+        start: seen.stage === "waiting" && attends && can("applications.write"),
         transfer: seen.stage === "in_service" && !seen.mine && attends && can("applications.write"),
         apply: seen.stage === "in_service" && seen.mine && can("applications.write"),
         complete: seen.stage === "in_service" && attends,

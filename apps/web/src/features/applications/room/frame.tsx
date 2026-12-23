@@ -45,7 +45,7 @@ export function RoomFrame({ view, action, agenda = true, children }: CenterFrame
             {!scope.many && ` · ${scope.activeName}`}
           </p>
         </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-2 print:hidden">
+        <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2 max-sm:w-full print:hidden">
           {scope.many && <ScopeChoice />}
           {agenda && s.permissions.includes("appointments.read") && (
             <Button asChild variant="outline" className="bg-card">
@@ -230,13 +230,13 @@ export function ScopeChoice() {
   const s = useSession();
   const scope = useCenterScope();
   return (
-    <label className="flex h-10 max-w-full min-w-0 items-center gap-2 rounded-lg border border-input bg-card pl-3 text-sm focus-within:ring-2 focus-within:ring-ring">
+    <label className="flex h-10 max-w-full min-w-0 items-center gap-2 rounded-lg max-sm:flex-1 max-sm:basis-44 border border-input bg-card pl-3 text-sm focus-within:ring-2 focus-within:ring-ring">
       <MapPin className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <span className="sr-only">Unidade da consulta</span>
       <select
         value={scope.network ? "rede" : (scope.other?.id ?? "")}
         onChange={(e) => scope.setScope(e.target.value || null)}
-        className="h-full min-w-0 bg-transparent pr-2 font-medium text-ellipsis outline-none [&>option]:bg-card"
+        className="h-full w-full min-w-0 bg-transparent pr-2 sm:w-60 font-medium text-ellipsis outline-none [&>option]:bg-card"
       >
         <option value="">{scope.activeName}</option>
         {s.units

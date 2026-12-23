@@ -22,6 +22,7 @@ import {
   toLocalInput,
   useSaving,
 } from "./form";
+import { useOfficialLabel } from "../room/official-label";
 import { LeaveQuestion, useLeaveGuard } from "./guard";
 import { useRia } from "./ria";
 import {
@@ -1097,6 +1098,7 @@ function Done({
   const { can } = useCenter();
   const { timezone } = useCenterScope();
   const { go } = useCenterUrl();
+  const official = useOfficialLabel();
   const [printing, setPrinting] = useState<"receipt" | "label">();
   const [forecasting, setForecasting] = useState<ForecastTarget>();
   const ok = useRef<HTMLParagraphElement>(null);
@@ -1124,7 +1126,7 @@ function Done({
             "Profissional",
             `${a.applied.name} · ${a.vaccinatorRegistry.council} ${a.vaccinatorRegistry.number}/${a.vaccinatorRegistry.uf}`,
           ],
-          !!a.officialRecord && ["Envio ao DataSUS", C.officialRecordLabel(a.officialRecord)],
+          !!a.officialRecord && ["Envio ao DataSUS", official(a.officialRecord)],
         ]}
       />
       {visit?.done?.(a)}
