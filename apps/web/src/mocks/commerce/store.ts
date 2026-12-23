@@ -4,6 +4,8 @@ import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { getPatientStore } from "@/mocks/patients/store";
 import { getSuppliesStore } from "@/mocks/supplies/store";
 import type { StoredTermDocument, StoredTermSettings } from "@/mocks/packages/terms";
+import type { StoredImport } from "./contract-imports";
+import type { StoredAmendment } from "./contract-terms";
 import { seedCommerce } from "./seed";
 
 export const commerceId = (n: number) => `90000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -166,6 +168,9 @@ export interface CommerceStore {
 
   companies: C.ClientCompany[];
   contracts: C.CompanyContract[];
+  /** (ADR-0067) As importações de contrato e o que cada aditivo pendente muda. */
+  imports: StoredImport[];
+  amendmentDrafts: Record<string, StoredAmendment>;
   batches: C.SettlementBatch[];
   financeTransfers: C.FinanceTransfer[];
   paymentKeys: Record<string, string>;

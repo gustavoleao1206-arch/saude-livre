@@ -21,6 +21,8 @@ export function seedCommerce(session: C.SessionContext): CommerceStore {
     packageTermSettings: {},
     companies: [],
     contracts: [],
+    imports: [],
+    amendmentDrafts: {},
     batches: [],
     financeTransfers: [],
     paymentKeys: {},

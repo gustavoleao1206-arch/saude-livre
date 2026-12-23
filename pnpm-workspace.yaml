@@ -36,6 +36,11 @@ allowBuilds:
   sharp: false
   unrs-resolver: false
 
+# O `pdfjs-dist` (o contrato em PDF na tela, ADR-0067) só roda no navegador, que já tem canvas. Sem isto viria um
+# binário nativo de 13 MB, usado por ele só no Node.
+ignoredOptionalDependencies:
+  - '@napi-rs/canvas'
+
 # Correções de segurança em dependências transitivas (pnpm audit), revisadas em 2026-11-06:
 # - multer 2.4.0 (fixado por @nestjs/platform-express) → GHSA-q7qp-rjg7-q26m (DoS, alta)
 # - valibot <=1.4.1 (via @hookform/resolvers) → GHSA-5qjj-4xww-7phc (moderada)

@@ -6,6 +6,7 @@ import { SaleFiscalSection } from "@/features/fiscal/sale-section";
 import { CommerceForm } from "@/features/sales/form-errors";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { PriceSource } from "./quick-sale-agreement";
 import { useFrontDesk, usePdv } from "./rollout";
 import { TermStatus } from "@/features/packages/contract/status";
 import { recordHref } from "@/features/patients/redesign/return";
@@ -223,6 +224,12 @@ function SaleDetail({ id, receive }: { id: string; receive: boolean }) {
               <strong>{sale.company?.corporateName ?? sale.payer?.name}</strong> · {sale.unitName}
               {sale.company && <> · Contrato nº {sale.company.contractNumber}</>}
             </p>
+            {sale.agreement && (
+              <p>
+                Convênio: <strong>{sale.agreement.companyName}</strong> · contrato nº {sale.agreement.contractNumber} ·
+                direito conferido por <Stamp value={sale.agreement.confirmed} />
+              </p>
+            )}
             <p>
               Criada por <Stamp value={sale.created} />
             </p>
@@ -292,6 +299,7 @@ function SaleDetail({ id, receive }: { id: string; receive: boolean }) {
                   <td>
                     <p>{i.itemName}</p>
                     <p>{i.beneficiary?.name}</p>
+                    <PriceSource item={i} />
                     <PackageWarnings item={i} />
                     {i.package && (
                       <Link

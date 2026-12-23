@@ -8,6 +8,7 @@ import { PackageWarnings } from "@/features/packages/shared";
 import { ProblemError, problemFieldErrors, problemMessage } from "@/lib/api/problem";
 import { Modal, formatMoney, useCommerce } from "./shared";
 import { SaleRecordControls } from "./detail";
+import { PriceSource } from "./quick-sale-agreement";
 import { DiscountField } from "./quick-sale-items";
 import type { Cart, Discount, Quote } from "./quick-sale-model";
 import type { useSaleDraft } from "./use-sale-draft";
@@ -52,6 +53,12 @@ export function SaleReview({
         <p>
           {sale.unitName} · Pagador e tomador fiscal <strong>{sale.payer?.name ?? sale.company?.corporateName}</strong>
         </p>
+        {sale.agreement && (
+          <p>
+            Convênio <strong>{sale.agreement.companyName}</strong> · contrato nº {sale.agreement.contractNumber} · a
+            pessoa paga no caixa
+          </p>
+        )}
         <ol className="space-y-2">
           {sale.items.map((item) => (
             <li key={item.id} className="rounded-lg bg-muted/60 p-3">
@@ -61,6 +68,7 @@ export function SaleReview({
                 </span>
                 <strong>{formatMoney(item.total)}</strong>
               </div>
+              <PriceSource item={item} />
               {item.itemKind !== "service" && (
                 <p>
                   Beneficiário · <strong>{item.beneficiary?.name ?? "Empresa"}</strong> ·{" "}
@@ -183,6 +191,7 @@ export function Summary({
   draft,
   quote,
   limit,
+  agreed,
   changeDiscount,
   busy,
   online,
@@ -197,6 +206,8 @@ export function Summary({
   draft: ReturnType<typeof useSaleDraft>;
   quote: Quote;
   limit: string;
+  /** Há item pelo preço do convênio: a venda não aceita desconto geral. */
+  agreed: boolean;
   changeDiscount: (discount: Discount) => void;
   busy: boolean;
   online: boolean;
@@ -251,7 +262,11 @@ export function Summary({
           </div>
         </dl>
         <fieldset disabled={busy || uncertain || conflict}>
-          <DiscountField label="Desconto na venda" value={cart.discount} change={changeDiscount} />
+          {agreed && !cart.discount.value ? (
+            <p className="text-xs text-muted-foreground">O preço do convênio não aceita outro desconto na venda.</p>
+          ) : (
+            <DiscountField label="Desconto na venda" value={cart.discount} change={changeDiscount} />
+          )}
         </fieldset>
         <details className="text-xs text-muted-foreground">
           <summary className="cursor-pointer py-1">Sua alçada · {limit.replace(".", ",")}%</summary>

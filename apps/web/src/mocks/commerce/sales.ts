@@ -1,7 +1,6 @@
 import { checkPackageDraft, refreshPackageDates } from "./packages";
 import { cancelSentTerms, draftParties, freshParties } from "@/mocks/packages/terms";
 import { applicationsStore } from "@/mocks/applications/store";
-import { saleContract } from "./companies";
 import { assertInvoiceReduction, reduceInvoice } from "./invoice";
 import { getPatientStore } from "@/mocks/patients/store";
 import * as C from "@sl/contracts";
@@ -43,13 +42,26 @@ import {
   applyCancellation,
   cancellation,
   confirmSale,
+  contractPricing,
   exceedsLimit,
   nextReceipt,
   priceItems,
   requestBase,
   settlementDate,
+  unitAgreements,
   validateRefundPlan,
 } from "./sale-rules";
+
+/** O convênio como a venda o guarda, com quem conferiu o direito da pessoa. */
+const agreementOf = (
+  s: C.SessionContext,
+  { contract }: NonNullable<ReturnType<typeof contractPricing>>,
+): NonNullable<C.Sale["agreement"]> => ({
+  contractId: contract.id,
+  contractNumber: contract.number,
+  companyName: contract.company.tradeName ?? contract.company.corporateName,
+  confirmed: stamp(s),
+});
 
 export function createSalesMock(s: C.SessionContext): SalesData {
   const db = () => getCommerceStore(s);
@@ -198,6 +210,12 @@ export function createSalesMock(s: C.SessionContext): SalesData {
     },
     deactivateService: (key, v) => mutateService(key, v, "inactive"),
     reactivateService: (key, v) => mutateService(key, v, "active"),
+    async agreements(input) {
+      await authorize(s, "sales.write");
+      const q = parse(C.SaleAgreementQuerySchema, input);
+      unit(s, q.unitId, "sales.write");
+      return parse(C.SaleAgreementListSchema, unitAgreements(db(), s, q.unitId));
+    },
     async currentPrices(input) {
       await authorize(s, "sales.read");
       const q = parse(C.SaleCurrentPriceQuerySchema, input);
@@ -459,9 +477,13 @@ export function createSalesMock(s: C.SessionContext): SalesData {
       const v = parse(C.SaleCreateRequestSchema, input);
       const u = unit(s, v.unitId, "sales.write");
       return atomic(db(), () => {
-        const contract = v.customerKind === "company" ? saleContract(db(), s, v.contractId!, u.id) : null;
+        const pricing = contractPricing(db(), s, u.id, {
+          company: v.customerKind === "company" ? { contractId: v.contractId! } : null,
+          agreement: v.agreement,
+        });
+        const contract = pricing?.payer === "company" ? pricing.contract : null;
         const payer = contract ? null : person(s, v.payerPersonId!, false, true, false),
-          items = priceItems(db(), s, u.id, v.items, v.saleDiscount, contract?.id);
+          items = priceItems(db(), s, u.id, v.items, v.saleDiscount, pricing);
         draftParties(db(), s, u.id, [], v.items, items);
         const sale: StoredSale = {
           id: id(),
@@ -481,6 +503,7 @@ export function createSalesMock(s: C.SessionContext): SalesData {
                 contractNumber: contract.number,
               }
             : null,
+          ...(pricing?.payer === "beneficiary" && { agreement: agreementOf(s, pricing) }),
           billing: contract ? "invoice" : "counter",
           invoice: [],
           status: "draft",
@@ -521,7 +544,12 @@ export function createSalesMock(s: C.SessionContext): SalesData {
           fail("validation_failed", "payerPersonId", "Selecione o pagador");
         r.payer = r.customerKind === "person" ? person(s, v.payerPersonId!, false, true, false) : null;
         const previous = r.items;
-        r.items = priceItems(db(), s, r.unitId, v.items, v.saleDiscount, r.company?.contractId);
+        // Sem o campo, o rascunho continua com o convênio que tem; nulo tira.
+        const agreement = v.agreement === undefined ? r.agreement : v.agreement;
+        const pricing = contractPricing(db(), s, r.unitId, { company: r.company, agreement });
+        if (v.agreement) r.agreement = agreementOf(s, pricing!);
+        if (v.agreement === null) delete r.agreement;
+        r.items = priceItems(db(), s, r.unitId, v.items, v.saleDiscount, pricing);
         draftParties(db(), s, r.unitId, previous, v.items, r.items);
         r.saleDiscount = v.saleDiscount ? { ...v.saleDiscount, value: money(cents(v.saleDiscount.value)) } : null;
         r.notes = v.notes;
@@ -543,12 +571,12 @@ export function createSalesMock(s: C.SessionContext): SalesData {
         version(r, v);
         if (r.status !== "draft") fail("sale.invalid_transition");
         if (r.payer) person(s, r.payer.personId);
-        const contract = r.company ? saleContract(db(), s, r.company.contractId, r.unitId) : null;
+        const pricing = contractPricing(db(), s, r.unitId, r);
         for (const i of r.items) {
           checkPackageDraft(db(), s, r, i);
           if (
-            (contract
-              ? contract.prices.find((p) => p.itemKind === i.itemKind && p.itemId === i.itemId)?.price
+            (pricing?.find(i) || pricing?.payer === "company"
+              ? pricing.find(i)?.price
               : currentPrice(db(), s, r.unitId, i.itemKind, i.itemId).price) !== i.listPrice
           )
             fail(
@@ -870,15 +898,16 @@ export function createSalesMock(s: C.SessionContext): SalesData {
         version(sale, { version: r.saleVersion });
         if (r.kind === "discount") {
           if (sale.payer) person(s, sale.payer.personId);
-          const contract = sale.company ? saleContract(db(), s, sale.company.contractId, sale.unitId, false) : null;
+          const pricing = contractPricing(db(), s, sale.unitId, sale, false);
           for (const i of sale.items) {
             checkPackageDraft(db(), s, sale, i);
             if (i.beneficiary) person(s, i.beneficiary.personId, true);
             let price: string | undefined;
             try {
-              price = contract
-                ? contract.prices.find((p) => p.itemKind === i.itemKind && p.itemId === i.itemId)?.price
-                : currentPrice(db(), s, sale.unitId, i.itemKind, i.itemId).price;
+              price =
+                pricing?.find(i) || pricing?.payer === "company"
+                  ? pricing.find(i)?.price
+                  : currentPrice(db(), s, sale.unitId, i.itemKind, i.itemId).price;
             } catch {
               fail("sale.price_changed");
             }
