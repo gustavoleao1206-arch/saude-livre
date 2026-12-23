@@ -119,7 +119,7 @@ export function ImportCard({
           </p>
         )}
         {loading ? (
-          <div aria-label="Carregando importações" aria-busy="true" className="space-y-3">
+          <div role="status" aria-label="Carregando importações" aria-busy="true" className="space-y-3">
             <Skeleton className="h-8 motion-reduce:animate-none" />
             <Skeleton className="h-24 motion-reduce:animate-none" />
           </div>

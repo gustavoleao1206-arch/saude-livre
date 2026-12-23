@@ -259,6 +259,12 @@ export const PROBLEM_CODES = [
     status: 409,
     message: 'Os números mudaram desde a prévia. Confira a prévia nova antes de ligar.',
   },
+  /** ADR-0069: o número de cadastros a preencher mudou desde a prévia (`expectedFillable`). Nada foi gravado. */
+  {
+    code: 'patient.sex_backfill_changed',
+    status: 409,
+    message: 'Os números mudaram desde a prévia. Confira a prévia nova antes de preencher.',
+  },
   {
     code: 'patient.last_legal_guardian',
     status: 409,

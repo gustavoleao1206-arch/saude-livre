@@ -92,6 +92,16 @@ export interface PatientsData {
    * nada é ligado. Para repetir o MESMO pedido (a rede caiu antes da resposta), passe a mesma chave.
    */
   applyMotherLinks(input: C.MotherLinkApplyRequest, key?: string): Promise<C.MotherLinkResult>;
+
+  // --- O sexo pelo primeiro nome (ADR-0069; `admin.data.import` de rede + `patients.write`) ---
+  /** `GET /patients/sex-backfill/preview`: só contagens (nenhum nome). Nada é gravado. */
+  sexBackfillPreview(): Promise<C.SexBackfillPreview>;
+  /**
+   * `POST /patients/sex-backfill` (`Idempotency-Key`): grava o sexo deduzido do primeiro nome nos pacientes que estão
+   * com ele em branco. `expectedFillable` é o `fillable` da prévia mostrada; se mudou, `patient.sex_backfill_changed`
+   * (409) e nada é gravado. Para repetir o MESMO pedido (a rede caiu antes da resposta), passe a mesma chave.
+   */
+  applySexBackfill(input: C.SexBackfillApplyRequest, key?: string): Promise<C.SexBackfillResult>;
 }
 
 /** Id do caminho: fora do formato UUID não é registro de ninguém (e não vai para a URL). */
@@ -252,6 +262,19 @@ export function createPatientsData(session: C.SessionContext): PatientsData {
         await browserApi.POST("/api/v1/patients/mother-links", {
           params: { header: { ...unit, "Idempotency-Key": key } },
           body: parseInput(C.MotherLinkApplyRequestSchema, input),
+        }),
+      ),
+    sexBackfillPreview: async () =>
+      parseData(
+        C.SexBackfillPreviewSchema,
+        await browserApi.GET("/api/v1/patients/sex-backfill/preview", { params: { header: unit } }),
+      ),
+    applySexBackfill: async (input, key = idempotencyKey()) =>
+      parseData(
+        C.SexBackfillResultSchema,
+        await browserApi.POST("/api/v1/patients/sex-backfill", {
+          params: { header: { ...unit, "Idempotency-Key": key } },
+          body: parseInput(C.SexBackfillApplyRequestSchema, input),
         }),
       ),
   };

@@ -2,10 +2,38 @@
 
 _Atualizado em 23/12/2026 pelo Claude._
 
-## Três módulos juntos na `develop`, desligados (23/12/2026, contratos 0.90.0)
+## Na `develop` em 23/12/2026: dois avisos novos no sino (ADR-0025, contratos 0.92.0)
 
+Construídos em 29/11 e parados numa branch, porque a tela era de outra frente. Trazidos para a versão atual na revisão pedida pelo proprietário.
+
+- **Título vencendo nos próximos dias:** avisa a conta em aberto que vence de hoje até 7 dias (de 1 a 30, em Avisos › Configurar rotinas). Nasce ligado, nas
+  duas unidades, para quem lê o Financeiro. Conta sem vencimento não avisa.
+- **Sugestão de compra da semana:** um aviso por semana com a contagem de vacinas a comprar. Nasce desligado; ligar é escolha da rede. Nenhum pedido é criado.
+- **Correção junto:** o aviso de prazo de contrato, no ar desde a publicação 152, abria o endereço de uma venda. Agora abre o contrato.
+- **Acessibilidade:** cada campo de prazo tem o próprio nome (antes, dois teriam o mesmo).
+- **Migração** `20261224110000_m14c_avisos_titulo_e_compra`: só amplia três listas aceitas pelo banco. Nenhuma linha muda.
+
+## Na `develop` em 23/12/2026: o sexo que falta, preenchido pelo primeiro nome (ADR-0069, contratos 0.91.0, T-0106)
+
+Pedido do proprietário de 18/12/2026, que tinha ficado parado com a CI vermelha. A importação do sistema antigo não trouxe o sexo, e cerca
+de 2.300 cadastros ficaram com a pendência "Paciente sem o sexo informado".
+
+- **Onde:** Configurações › Importar planilhas, card "Sexo pelo primeiro nome". "Conferir" só conta; "Preencher" grava, até 1.000 por vez.
+  Só o administrador da rede vê.
+- **Nunca sobrescreve** quem já tem o sexo, inclusive "Não informado". Nome usado nos dois sexos ou fora da lista fica para o balcão.
+- **O que estava errado:** a gravação não subia a versão do cadastro, e o banco recusava tudo (erro 500). Corrigido, com os 12 testes verdes.
+- **A lista** tem só nomes brasileiros comuns, escolhidos sem olhar a base, porque o repositório é público. Os raros ficam para o balcão.
+- Publicar **não altera nenhum cadastro**: a rotina só grava quando o administrador clica. Sem migração.
+
+## No ar desde 23/12/2026, 10h00: DATASUS, Empresas e contratos e Central de Vacinação, desligados (contratos 0.90.0)
+
+- **Empresas e contratos está ligado na Serraria** desde 23/12/2026, 10h19 (`COMPANIES_REDESIGN_UNITS`, reinício 153), com o OK do proprietário, e conferido no login dele sem
+  gravar. DATASUS e Central continuam desligados nas duas unidades.
 - **O que entrou:** Envio ao DATASUS (T-0103), Empresas e contratos (T-0104) e Central de Vacinação (T-0105), nesta ordem, com o OK do proprietário de 23/12/2026.
-  Publicar e ligar cada um são outros OKs. A publicação leva quatro migrações e exige o backup.
+  Ligar cada um é outro OK.
+- **No ar desde 23/12/2026, 10h00** (publicação 152, `producao` d0d6a393, `main` 321dd316), com o backup e o OK do proprietário. As quatro migrações entraram na subida.
+  Conferido sem login: as telas pedem a entrada, as rotas novas respondem e nenhuma chave nova está definida.
+- **Memória da montagem:** o site monta com 1.800 MB e falha com 1.700; o servidor para em 2.048. Reduzir antes da próxima entrega grande.
 - **Ligação entre a Central e o DATASUS:** a conferência pergunta o contato com hanseníase na BCG. A dose corrigida depois de aceita pela RNDS espera a decisão de uma
   pessoa sobre o registro anterior, e nunca sai em dobro (cenário 08h de `rnds-scenarios.e2e.test.ts`).
 - **Falta antes de ligar o envio:** usar a substituição oficial (`replace`) quando a Central corrige lote, data ou dose de um registro já aceito. Hoje o caminho é
@@ -30,7 +58,7 @@ _Atualizado em 23/12/2026 pelo Claude._
 - **Migração** `20261224100000_m08_central_de_vacinacao`: quatro colunas vazias, quatro tabelas novas e cinco funções do banco atualizadas e duas restrições ampliadas. Nenhuma linha existente muda. A publicação
   exige o backup do proprietário.
 - **Desligada por padrão.** `VACCINATION_CENTER_UNITS` liga por unidade. Como ligar, conferir e voltar: `docs/central-vacinacao/README.md`.
-- **Situação:** na `develop` desde 23/12/2026, desligada. **Não publicada.** Parecer e dez cenários em `.ai/reports/T-0105-review.md` e `docs/central-vacinacao/CENARIOS.md`.
+- **Situação:** no ar desde 23/12/2026 (publicação 152), desligada. Parecer e dez cenários em `.ai/reports/T-0105-review.md` e `docs/central-vacinacao/CENARIOS.md`.
 
 ## Empresas e contratos, com importação do contrato em PDF (23/12/2026, contratos 0.89.0, ADR-0067, T-0104)
 
@@ -48,7 +76,7 @@ _Atualizado em 23/12/2026 pelo Claude._
 - **Duas migrações:** `20261223090000_m05_contratos_importacao_e_aditivos` (sete tabelas novas e seis colunas vazias nas vendas) e
   `20261223110000_m05_ativacao_por_outra_pessoa` (uma coluna vazia e a trava da ativação). A publicação exige o backup do proprietário.
 - **Desligada por padrão.** `COMPANIES_REDESIGN_UNITS` liga por unidade. Como ligar, conferir e voltar: `docs/empresas-contratos/ATIVACAO.md`.
-- **Situação:** na `develop` desde 23/12/2026, desligada. **Não publicada.** Parecer e testes em
+- **Situação:** no ar desde 23/12/2026 (publicação 152), desligada. Parecer e testes em
   `.ai/reports/T-0104-review.md`.
 
 ## Envio ao DATASUS, a RNDS (22/12/2026, contratos 0.88.0, ADR-0066, T-0103)
@@ -64,7 +92,7 @@ _Atualizado em 23/12/2026 pelo Claude._
 - **Desligado por padrão**, com duas chaves: `OFFICIAL_RECORDS_REDESIGN_UNITS` (tela) e `RNDS_PROVIDER` (envio). Como ligar, conferir e voltar:
   `docs/envio-datasus/ATIVACAO.md`.
 - **Não homologado.** Nada foi enviado à RNDS. Faltam a credencial de cada unidade, a homologação e as decisões de `docs/envio-datasus/PENDENCIAS.md`.
-- **Situação:** na `develop` desde 23/12/2026, desligado. **Não publicado.** Parecer e testes em `.ai/reports/T-0103-review.md`.
+- **Situação:** no ar desde 23/12/2026 (publicação 152), desligado. Parecer e testes em `.ai/reports/T-0103-review.md`.
 
 ## Cadastro de pacientes e Termo do Pacote preenchido pela contratação (22/12/2026, contratos 0.87.0, ADR-0065, T-0102)
 
@@ -425,7 +453,7 @@ telas em 19/12/2026. A etapa 5 só começa com novo OK.
 - **Fora desta parte:** a apuração do mês, o recolhimento do fornecedor e o cancelamento da NF-e de compra.
 - **Migração `20261219210000`**, aditiva.
 
-**Não publicada.** Antes: CI verde, backup e OK do proprietário. Com isto a etapa 3 está construída.
+**No ar desde 19/12/2026** (publicação 126, `producao` 27e4b9a1). Com isto a etapa 3 está construída.
 
 ## No ar (19/12/2026, 07h58): etapa 3 do Lucro Real, parte 3.3, nota recebida vira conta a pagar (ADR-0054 §13, contratos 0.72.0)
 
@@ -440,7 +468,7 @@ telas em 19/12/2026. A etapa 5 só começa com novo OK.
   link da nota.
 - **Migração `20261219180000`**, aditiva.
 
-**Não publicada.** Antes: CI verde, backup e OK do proprietário.
+**No ar desde 19/12/2026** (publicação 126, `producao` 27e4b9a1).
 
 ## No ar (19/12/2026, 07h58): etapa 3 do Lucro Real, parte 3.2, catálogo fiscal e insumos (ADR-0054 §10 a §12, contratos 0.71.0)
 
@@ -457,7 +485,7 @@ telas em 19/12/2026. A etapa 5 só começa com novo OK.
   bonificação sem pedido era pedido e não ficava gravado.
 - **Migrações `20261219090000`, `20261219120000` e `20261219150000`**, aditivas.
 
-**Não publicada.** Antes: CI verde, backup e OK do proprietário. Com isto a parte 3.2 está construída.
+**No ar desde 19/12/2026** (publicação 126, `producao` 27e4b9a1). Com isto a parte 3.2 está construída.
 
 ## No ar (19/12/2026, 07h58): etapa 3 do Lucro Real, parte 3.1, notas de entrada e transferência com NF-e (ADR-0054, contratos 0.68.0)
 
@@ -475,7 +503,7 @@ telas em 19/12/2026. A etapa 5 só começa com novo OK.
 - **Compra na Filial:** aviso e motivo obrigatório. Nota emitida por um CNPJ da rede não entra como compra.
 - **Migração `20261218230000`**, aditiva: três tabelas novas e duas colunas.
 
-**Não publicada.** Antes: CI verde, backup e OK do proprietário. A NF-e de transferência é emitida fora do CRM, e o XML é
+**No ar desde 19/12/2026** (publicação 126, `producao` 27e4b9a1). A NF-e de transferência é emitida fora do CRM, e o XML é
 enviado a ele; emitir pelo CRM seria módulo novo e pede a decisão do proprietário.
 
 ## No ar (18/12/2026, 22h42): etapa 2 do Lucro Real, custo gravado em cada saída (ADR-0053, contratos 0.67.0)

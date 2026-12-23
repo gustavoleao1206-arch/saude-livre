@@ -18,6 +18,8 @@ import {
   type DataImportList,
   type MotherLinkPreview,
   MotherLinkPreviewSchema,
+  type SexBackfillPreview,
+  SexBackfillPreviewSchema,
   type TenantLimits,
   type SessionContext,
   STOCK_ASSISTANT_QUESTIONS,
@@ -1351,6 +1353,81 @@ async function maesDeOutraRede(m: Mundo, v: Verificador, atk: Lado, vic: Lado, l
         'o menor da outra rede continua sem vínculo',
         await naRede((tx) => tx.patientGuardian.count({ where: { patientId: id } })),
         0,
+      );
+    }
+  } finally {
+    // Cadastro de pessoa não se exclui (trigger): sai das contas pela inativação.
+    await naRede((tx) =>
+      tx.patient.update({
+        where: { id },
+        data: {
+          status: 'inactive',
+          inactivationReason: 'other',
+          inactivatedAt: m.t.clock.now(),
+          version: { increment: 1 },
+        },
+      }),
+    );
+  }
+}
+
+/**
+ * (ADR-0069) Um paciente da vítima sem sexo e com primeiro nome inequívoco, gravado direto no banco (como a carga
+ * inicial): a prévia do atacante não o conta, e a gravação que só daria certo contando-o (`expectedFillable` + 1) é
+ * recusada sem gravar nada. A prévia da própria vítima o conta (controle positivo). No fim o cadastro é inativado.
+ */
+async function sexoDeOutraRede(m: Mundo, v: Verificador, atk: Lado, vic: Lado, gravar: boolean): Promise<void> {
+  const previa = async (nav: Navegador, contexto: string): Promise<Omit<SexBackfillPreview, 'checkedAt'> | null> => {
+    const res = await nav.get('/patients/sex-backfill/preview');
+    if (!v.status(contexto, res, 200)) return null;
+    const { checkedAt: _, ...contagens } = SexBackfillPreviewSchema.parse(res.body);
+    return contagens;
+  };
+  const doAtacante = await previa(atk.admin, 'GET /patients/sex-backfill/preview (atacante, antes)');
+  const daVitima = await previa(vic.admin, 'GET /patients/sex-backfill/preview (vítima, antes)');
+  if (!doAtacante || !daVitima) return;
+  const id = randomUUIDv7();
+  // "Mariana" está no dicionário do ADR-0069: a prévia da vítima tem de contá-lo como feminino.
+  const fullName = `Mariana Isolamento Sem Sexo ${vic.nome}`;
+  const naRede = <T>(fn: (tx: Parameters<Parameters<typeof runInTenantTransaction>[2]>[0]) => Promise<T>) =>
+    runInTenantTransaction(m.owner, { tenantId: vic.tenantId }, fn);
+  await naRede((tx) =>
+    tx.patient.create({
+      data: {
+        tenantId: vic.tenantId,
+        id,
+        fullName,
+        ...nameColumns({ fullName, socialName: null, motherName: null }),
+        birthDate: dateColumn(nascidoHa(30, m.t.clock.now())),
+        sex: null,
+        cpfPending: false,
+        registeredUnitId: vic.unitId,
+        status: 'active',
+      },
+    }),
+  );
+  try {
+    v.igual(
+      'a prévia do atacante não conta o paciente sem sexo da outra rede',
+      await previa(atk.admin, 'GET /patients/sex-backfill/preview (atacante, depois)'),
+      doAtacante,
+    );
+    v.igual(
+      'a prévia da vítima conta o paciente dela (controle positivo)',
+      (await previa(vic.admin, 'GET /patients/sex-backfill/preview (vítima, depois)'))?.female,
+      daVitima.female + 1,
+    );
+    if (gravar) {
+      const res = await atk.admin.post(
+        '/patients/sex-backfill',
+        { expectedFillable: doAtacante.fillable + 1 },
+        chave(),
+      );
+      v.problema('POST /patients/sex-backfill contando o paciente da outra rede', res, 'patient.sex_backfill_changed');
+      v.igual(
+        'o paciente da outra rede continua sem sexo',
+        await naRede((tx) => tx.patient.findUnique({ where: { id }, select: { sex: true } })),
+        { sex: null },
       );
     }
   } finally {
@@ -10609,6 +10686,28 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         'menor da outra rede é provado fora da fotografia (a ligação que o contaria é recusada)',
     ),
     tenantForaDaFotografia: (m, v, atk, vic) => maesDeOutraRede(m, v, atk, vic, true),
+    contencao: na(SEM_ALVO),
+  },
+  // ADR-0069: o sexo que falta, deduzido do primeiro nome (só contagens).
+  'GET /patients/sex-backfill/preview': {
+    acesso: permissao('admin.data.import', 'network'),
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: '/patients/sex-backfill/preview', status: [200] }),
+    tenant: na(
+      'sem id, filtro nem referência: a procura roda na transação do tenant da sessão (RLS em patients) e devolve ' +
+        'só contagens; o paciente sem sexo da outra rede é provado fora da fotografia',
+    ),
+    tenantForaDaFotografia: (m, v, atk, vic) => sexoDeOutraRede(m, v, atk, vic, false),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /patients/sex-backfill': {
+    acesso: permissao('admin.data.import', 'network'),
+    inocua: () => ({ caminho: '/patients/sex-backfill', corpo: {}, status: [400], idempotente: true }),
+    tenant: na(
+      'o corpo só leva o número da prévia; a procura e a gravação rodam na transação do tenant da sessão (RLS) e o ' +
+        'paciente da outra rede é provado fora da fotografia (a gravação que o contaria é recusada)',
+    ),
+    tenantForaDaFotografia: (m, v, atk, vic) => sexoDeOutraRede(m, v, atk, vic, true),
     contencao: na(SEM_ALVO),
   },
   'POST /patients/{id}/guardians': {

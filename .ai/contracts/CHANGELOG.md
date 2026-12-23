@@ -1,5 +1,32 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.92.0 — 2026-12-23 (central de avisos: título vencendo e sugestão de compra da semana)
+
+ADR-0025, item 4 (M14c). Migração `20261224110000`: só amplia três CHECKs.
+
+### Novo (`notifications.ts`)
+- Rotinas `title_due_soon` (de 1 a 30 dias, padrão 7) e `purchase_suggestion_weekly` (sem prazo).
+- `NOTIFICATION_ROUTINE_CATALOG[r].enabledByDefault`: a sugestão de compra da semana nasce desligada; as outras, ligadas.
+- Origem `purchases` ("Compras"), com o tipo `purchase_suggestion`, também na chave do aviso.
+- `NotificationFinanceKindSchema`: os alertas do Financeiro mais `title_due_soon`. `GET /finance/alerts` não muda.
+
+### Atenção
+- `PUT /notification-settings` pede todas as rotinas: agora são 11.
+
+## 0.91.0 — 2026-12-23 (pacientes: o sexo pelo primeiro nome)
+
+ADR-0069, T-0106, pedido do proprietário em 18/12/2026. Sem migração: a rotina só grava a coluna `sex` que já existe, nos cadastros em que ela
+está nula.
+
+### Novo (`patients.ts`)
+- `SexBackfillPreview`, `SexBackfillApplyRequest` e `SexBackfillResult`, com `SEX_BACKFILL_PER_REQUEST` (1.000):
+  `GET /patients/sex-backfill/preview` (só contagens, nenhum nome) e `POST /patients/sex-backfill`
+  (`Idempotency-Key`, `expectedFillable` da prévia exibida).
+- Permissões iguais às das mães (ADR-0040): `admin.data.import` de rede + `patients.write` na unidade ativa.
+- Problema `patient.sex_backfill_changed` (409): o número mudou desde a prévia e nada foi gravado.
+- Auditoria: `patient.sex_backfill_applied` (só contagens) e uma linha `patient.updated` por cadastro, com
+  `{ fields: ['sex'], source: 'first_name' }`.
+
 ## 0.90.0 — 2026-12-24 (Central de Vacinação)
 
 ADR-0068, T-0105. Migração `20261224100000_m08_central_de_vacinacao`, só de acréscimo: `dose_forecasts`, `vaccination_schedule_approvals`,

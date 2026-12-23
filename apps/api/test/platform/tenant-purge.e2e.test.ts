@@ -374,7 +374,8 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     // 109: a importação do contrato em PDF e os aditivos (ADR-0067): sete tabelas novas e colunas vazias.
     // 110: a Central de Vacinação (ADR-0068): quatro tabelas novas, colunas vazias, guardas e funções, sem DML.
     // 111: quem lançou ou alterou o contrato não ativa (ADR-0067, item 27): uma coluna vazia e um gatilho.
-    expect(names.length).toBe(111);
+    // 112: as rotinas do título vencendo e da sugestão de compra (ADR-0025): só listas de CHECK.
+    expect(names.length).toBe(112);
     for (const name of names) {
       const found = unfilteredTenantWrites(readFileSync(join(dir, name, 'migration.sql'), 'utf8'), tenantTables);
       problems.push(...found.map((f) => `${name}: ${f}`));

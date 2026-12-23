@@ -417,7 +417,7 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
       return json({
         items: NOTIFICATION_ROUTINES.map((routine) => ({
           routine,
-          enabled: true,
+          enabled: NOTIFICATION_ROUTINE_CATALOG[routine].enabledByDefault,
           days: NOTIFICATION_ROUTINE_CATALOG[routine].days?.default ?? null,
           updatedAt: null,
         })),

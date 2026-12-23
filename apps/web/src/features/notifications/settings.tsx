@@ -10,6 +10,13 @@ import { useSession } from "@/lib/session/session-provider";
 import { notificationScope, useNotificationsApi } from "./feed";
 import { NotificationError } from "./items";
 
+/** Cada prazo diz do que é: com um nome só, o leitor de tela anunciaria dois campos iguais. */
+const daysLabel: Partial<Record<C.NotificationRoutine, string>> = {
+  lot_expiring: "Avisar quantos dias antes de o lote vencer",
+  inventory_overdue: "Avisar depois de quantos dias sem inventário completo",
+  title_due_soon: "Avisar quantos dias antes de o título vencer",
+};
+
 export function NotificationSettingsPage() {
   const session = useSession();
   const allowed = session.networkPermissions.includes("admin.settings.manage");
@@ -88,7 +95,7 @@ function SettingsForm({ settings }: { settings: C.NotificationSettingList }) {
     const input = C.NotificationSettingsUpdateSchema.safeParse({
       items: C.NOTIFICATION_ROUTINES.map((routine) => ({
         routine,
-        enabled: enabled[routine] ?? true,
+        enabled: enabled[routine] ?? C.NOTIFICATION_ROUTINE_CATALOG[routine].enabledByDefault,
         days: C.NOTIFICATION_ROUTINE_CATALOG[routine].days ? Number(days[routine]) : null,
       })),
     });
@@ -141,7 +148,7 @@ function SettingsForm({ settings }: { settings: C.NotificationSettingList }) {
                 </div>
                 <Switch
                   id={`routine-${routine}`}
-                  checked={enabled[routine] ?? true}
+                  checked={enabled[routine] ?? C.NOTIFICATION_ROUTINE_CATALOG[routine].enabledByDefault}
                   onCheckedChange={(value) => {
                     setEnabled((previous) => ({ ...previous, [routine]: value }));
                     setFeedback("");
@@ -152,9 +159,7 @@ function SettingsForm({ settings }: { settings: C.NotificationSettingList }) {
               {entry.days && (
                 <div className="max-w-xs space-y-2">
                   <label htmlFor={`notification-days-${routine}`} className="block text-sm font-medium">
-                    {routine === "inventory_overdue"
-                      ? "Avisar depois de quantos dias sem inventário completo"
-                      : "Antecedência em dias"}
+                    {daysLabel[routine] ?? `Antecedência em dias: ${entry.label}`}
                   </label>
                   <Input
                     ref={(node) => {

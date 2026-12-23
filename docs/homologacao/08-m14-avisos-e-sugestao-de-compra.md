@@ -74,8 +74,8 @@ Os avisos não são gravados: são calculados na hora, a partir dos alertas que 
 10. Como **Gerente Teste Maceió**, abra o endereço <http://localhost:3100/configuracoes/avisos>.
     - **Esperado:** a página **Rotinas de avisos** mostra só "Esta configuração é do Administrador da rede."
 11. Como **Administrador**, na página **Avisos**, clique em **Configurar rotinas**.
-    - **Esperado:** a página **Rotinas de avisos** ("Configure os avisos automáticos de toda a rede.") explica "Ao desligar uma rotina, seus avisos deixam de aparecer para toda a rede. Os avisos sem rotina aparecem sempre." e lista seis rotinas, cada uma com uma chave e o módulo ("Estoque · Ligada", por exemplo): **Temperatura sem registro no horário**, **Lote perto do vencimento**, **Transferência a receber**, **Dose de pacote atrasada**, **Título vencido** e **Caixa aberto de um dia anterior**. O lote perto do vencimento tem **Antecedência em dias** com 30 e o texto "Escolha de 1 a 90 dias antes do vencimento.". Os botões são **Salvar** e **Voltar aos avisos**.
-12. Em **Antecedência em dias**, digite `0` e clique em **Salvar**. Depois digite `91` e clique em **Salvar**. Volte o valor para `30`.
+    - **Esperado:** a página **Rotinas de avisos** ("Configure os avisos automáticos de toda a rede.") explica "Ao desligar uma rotina, seus avisos deixam de aparecer para toda a rede. Os avisos sem rotina aparecem sempre." e lista onze rotinas, cada uma com uma chave e o módulo ("Estoque · Ligada", por exemplo): **Temperatura sem registro no horário**, **Lote perto do vencimento**, **Transferência a receber**, **Dose de pacote atrasada**, **Título vencido**, **Caixa aberto de um dia anterior**, **Conferência do estoque do dia**, **Inventário completo atrasado**, **Frasco multidose aberto vencido**, **Título vencendo nos próximos dias** e **Sugestão de compra da semana** (a única que nasce desligada). O lote perto do vencimento tem **Avisar quantos dias antes de o lote vencer** com 30 e o texto "Escolha de 1 a 90 dias.". Os botões são **Salvar** e **Voltar aos avisos**.
+12. Em **Avisar quantos dias antes de o lote vencer**, digite `0` e clique em **Salvar**. Depois digite `91` e clique em **Salvar**. Volte o valor para `30`.
     - **Esperado:** nas duas vezes, "Informe um número inteiro de 1 a 90 dias." e nada é salvo.
 13. Desligue **Transferência a receber** e clique em **Salvar**.
     - **Esperado:** "Rotinas salvas para toda a rede." e a rotina passa a "Estoque · Desligada".
@@ -122,7 +122,7 @@ Os avisos não são gravados: são calculados na hora, a partir dos alertas que 
 
 - **A inteligência artificial (M14d)**, inclusive o "Pergunte aos relatórios": fica só desenhada, sem autorização nem custo aprovados (decisão M14-3).
 - **Avisos por WhatsApp ou por e-mail:** a decisão M14-4 deixou os avisos só dentro do sistema (o sino).
-- **Rotinas ainda não construídas:** o rascunho de compra semanal e os títulos "vencendo em N dias" (ADR-0025, item 4). A rotina pronta de títulos avisa o título já vencido.
+- **Pedido de compra automático:** a sugestão de compra da semana só avisa. O rascunho continua sendo feito por uma pessoa (ADR-0025, item 4).
 - **A sugestão de transferência** junto da sugestão de compra (vem do M10, ainda não construída) e **guardar a cobertura escolhida**: a tela volta sempre para 30 dias.
 - **Aprovar, enviar e receber o pedido de compra:** seguem o fluxo de compras do M03, já homologado.
 
