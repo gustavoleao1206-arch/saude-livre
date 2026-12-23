@@ -77,6 +77,8 @@ export const VOLATILE_COLUMNS: ReadonlySet<string> = new Set([
   'rnds_outbox.failures',
   'rnds_outbox.checked_at',
   'rnds_outbox.absent_at',
+  'rnds_outbox.sent_requester_id',
+  'rnds_outbox.sent_sealed',
   'rnds_outbox.updated_at',
 ]);
 

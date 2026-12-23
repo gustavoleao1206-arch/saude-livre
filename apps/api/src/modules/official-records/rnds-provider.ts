@@ -23,6 +23,19 @@ export interface RndsSubmission {
   readonly reconcileOnly: boolean;
   /** O documento aceito que a retificação substitui, ou o que a exclusão apaga. */
   readonly registeredId: string | null;
+  /** O identificador de solicitante com que o registro procurado saiu (a credencial pode ter mudado depois). */
+  readonly sentRequesterId: string | null;
+  /**
+   * Chamada logo antes de cada envio ou exclusão: guarda o que vai sair e confere se ainda pode. `false` = nada sai. Sem
+   * isso, uma resposta perdida seria conferida contra um cadastro que pode já ter mudado.
+   */
+  sending(sent: RndsSending): Promise<boolean>;
+}
+
+/** O que vai sair agora: o solicitante e o documento (nulo na exclusão). */
+export interface RndsSending {
+  readonly requesterId: string;
+  readonly bundle: Record<string, unknown> | null;
 }
 
 export type RndsResult =
@@ -30,8 +43,6 @@ export type RndsResult =
       readonly ok: true;
       readonly environment: OfficialRecordEnvironment;
       readonly externalId: string;
-      /** O documento como foi enviado (nulo quando a confirmação veio da consulta ou da simulação). */
-      readonly document: Record<string, unknown> | null;
     }
   | {
       readonly ok: false;
@@ -39,7 +50,7 @@ export type RndsResult =
        * - `rejected`: a RNDS (ou a conferência local) recusou; espera correção;
        * - `transient`: passageiro, e com certeza nada foi gravado lá; repete com intervalo;
        * - `uncertain`: pode ter sido gravado; só consulta;
-       * - `absent`: a RNDS respondeu que o registro não existe;
+       * - `absent`: a RNDS respondeu que o registro não existe (na exclusão, que ele continua em vigor);
        * - `channel`: a unidade perdeu o acesso; a tentativa não conta.
        */
       readonly outcome: 'rejected' | 'transient' | 'uncertain' | 'absent' | 'channel';
@@ -48,6 +59,8 @@ export type RndsResult =
       readonly official?: string | null;
       readonly httpStatus?: number | null;
       readonly retryAfterMs?: number | null;
+      /** Na exclusão: a RNDS não mostra mais nenhum registro com este identificador. */
+      readonly gone?: boolean;
       /** Recusado na conferência local: nada saiu, e a tentativa não conta. */
       readonly missing?: readonly RiaMissing[];
       readonly local?: boolean;
@@ -102,7 +115,6 @@ export class SimulatedRndsProvider implements RndsProvider {
       ok: true,
       environment: 'simulated',
       externalId: `SIM-RNDS-${letter}-${digits.toUpperCase()}`,
-      document: null,
     };
   }
 }

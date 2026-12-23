@@ -66,10 +66,13 @@ export function PatientForm({
   patient,
   onReload,
   embedded: embeddedProp,
+  after,
 }: {
   patient?: C.Patient;
   onReload?: () => void;
   embedded?: EmbeddedPatientForm;
+  /** Para onde ir depois de salvar, quando a pessoa veio corrigir o documento. */
+  after?: string;
 }) {
   const embedded = patient ? undefined : embeddedProp;
   const Heading = embedded ? "h3" : "h2";
@@ -87,6 +90,10 @@ export function PatientForm({
     },
     defaultValues: { ...defaults(patient), ...(!patient && embedded ? { fullName: embedded.initialName ?? "" } : {}) },
   });
+  const { setFocus } = form;
+  useEffect(() => {
+    if (after) setFocus("cpf");
+  }, [after, setFocus]);
   const cepLookup = useCepLookup(form, "address.");
   const contactRef = useRef<ContactFieldsHandle>(null);
   const birthDate = useWatch({ control: form.control, name: "birthDate" });
@@ -206,7 +213,7 @@ export function PatientForm({
       setPending(undefined);
       form.reset();
       if (embedded) embedded.onCreated(saved);
-      else router.push(`/pacientes/${saved.id}`);
+      else router.push(after ?? `/pacientes/${saved.id}`);
     } catch (e) {
       await showError(e, { ...values, acknowledgedDuplicateIds: acknowledged });
     } finally {
@@ -403,7 +410,7 @@ export function PatientForm({
             </Button>
           ) : (
             <Button asChild variant="outline">
-              <Link href={patient ? `/pacientes/${patient.id}` : "/pacientes"}>Cancelar</Link>
+              <Link href={after ?? (patient ? `/pacientes/${patient.id}` : "/pacientes")}>Cancelar</Link>
             </Button>
           )}
         </div>
@@ -453,17 +460,19 @@ export function PatientForm({
     </FormProvider>
   );
 }
-function EditContent({ id }: { id: string }) {
+function EditContent({ id, after }: { id: string; after?: string }) {
   const result = usePatient(id);
   if (!result.data) return <LoadingPatient error={result.error} reload={result.reload} />;
   if (result.data.status === "inactive")
     return <p role="alert">Este cadastro está inativo. Reative-o antes de editar.</p>;
-  return <PatientForm key={`${id}:${result.data.version}`} patient={result.data} onReload={result.reload} />;
+  return (
+    <PatientForm key={`${id}:${result.data.version}`} patient={result.data} onReload={result.reload} after={after} />
+  );
 }
-export function PatientFormPage({ id }: { id?: string }) {
+export function PatientFormPage({ id, after }: { id?: string; after?: string }) {
   return (
     <PatientPage title={id ? "Editar cadastro" : "Novo cadastro"} permission="patients.write">
-      {id ? <EditContent id={id} /> : <PatientForm />}
+      {id ? <EditContent id={id} after={after} /> : <PatientForm />}
     </PatientPage>
   );
 }

@@ -61599,6 +61599,133 @@
         ]
       }
     },
+    "/api/v1/official-records/resume": {
+      "post": {
+        "operationId": "resumeOfficialRecordApplications",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfficialRecordResumeBatchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Quantos voltaram à fila",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfficialRecordResumeBatchResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `conflict.idempotency`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Tenta de novo, em lote, o envio parado que pode ser repetido (até 100); o incerto e o confirmado não",
+        "tags": [
+          "official-records"
+        ]
+      }
+    },
     "/api/v1/official-records/external": {
       "post": {
         "operationId": "markOfficialRecordsExternal",
@@ -134694,6 +134821,7 @@
               "retry",
               "check",
               "decide_exclusion",
+              "keep_record",
               "mark_external",
               "release",
               "replace",
@@ -134884,6 +135012,7 @@
                 "retry",
                 "check",
                 "decide_exclusion",
+                "keep_record",
                 "mark_external",
                 "release",
                 "replace",
@@ -135203,6 +135332,50 @@
             ]
           }
         ]
+      },
+      "OfficialRecordResumeBatchRequest": {
+        "type": "object",
+        "properties": {
+          "unitId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "applicationIds": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        },
+        "required": [
+          "unitId",
+          "applicationIds"
+        ]
+      },
+      "OfficialRecordResumeBatchResponse": {
+        "type": "object",
+        "properties": {
+          "resumed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "skipped": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "resumed",
+          "skipped"
+        ],
+        "additionalProperties": false
       },
       "OfficialRecordExternalBatchRequest": {
         "type": "object",

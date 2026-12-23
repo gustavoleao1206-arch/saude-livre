@@ -67,7 +67,7 @@ export function fixHref(session: C.SessionContext, item: Item, issue: C.Official
     case "vaccine":
     case "product":
       return network.includes("stock.catalog.manage")
-        ? `/catalogo?${query}&ficha=${item.vaccine.id}${issue.target === "product" ? `&item=${issue.targetId}` : ""}`
+        ? `/catalogo?${query}&ficha=${item.vaccine.id}${issue.target === "product" ? `&item=${issue.targetId}` : ""}&secao=integracoes&abrir=datasus`
         : null;
     case "settings":
       return network.includes("admin.units.manage") ? SETTINGS_PATH : null;
@@ -105,6 +105,7 @@ export const ACTION_LABELS: Record<Exclude<C.OfficialRecordAction, "fix">, strin
   retry: "Tentar de novo",
   check: "Consultar agora",
   decide_exclusion: "Decidir",
+  keep_record: "Manter como está",
   mark_external: "Já foi registrada",
   release: "Liberar para envio",
   replace: "Retificar",
@@ -112,7 +113,10 @@ export const ACTION_LABELS: Record<Exclude<C.OfficialRecordAction, "fix">, strin
 };
 
 /** As ações que mudam o registro oficial ou a fila e pedem motivo. */
-export type Decision = "exclusion" | "external" | "release" | "replace";
+export type Decision = "exclusion" | "keep" | "external" | "release" | "replace";
+/** O que parou e volta à fila sem corrigir nada antes: a tela oferece tentar todas de uma vez. */
+export const canRetryTogether = (item: Item) =>
+  item.action === "retry" && (item.state === "exhausted" || item.state === "rejected");
 
 export const ENVIRONMENT_NAMES: Record<C.OfficialRecordEnvironment, string> = {
   production: "Produção",

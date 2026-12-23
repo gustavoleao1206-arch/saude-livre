@@ -137,6 +137,13 @@ const TEXTS: Record<
   Exclude<Decision, "exclusion">,
   { title: string; description: string; reason: string; confirm: string; submit: string }
 > = {
+  keep: {
+    title: "Manter como está na RNDS",
+    description: "A RNDS recusou a mudança. O registro continua lá como foi aceito, e a pendência sai da lista.",
+    reason: "Por que manter?",
+    confirm: "Confirmo que o registro na RNDS deve ficar como está.",
+    submit: "Manter como está",
+  },
   external: {
     title: "Já foi registrada por outra via",
     description: "Esta dose sai da fila e nunca será enviada por aqui. A aplicação, o estoque e a venda não mudam.",
@@ -214,6 +221,8 @@ function ReasonDialog({
   const ria = editing ? context.value : undefined;
   const { busy, error, submit } = useSubmit(() => onSave(reason.trim(), ria));
   const replacing = decision === "replace";
+  // A dose estornada esperava a exclusão; a que continua valendo esperava a retificação.
+  const lastChance = decision === "keep" && !detail.events.some((e) => e.kind === "reversed");
   const something = !replacing || detail.changes.length > 0 || !!ria;
   const ready = reason.trim().length >= 10 && sure && something && (!editing || !!ria);
   return (
@@ -243,6 +252,11 @@ function ReasonDialog({
             {editing && <RiaContextFields {...context.fields} />}
           </div>
         )}
+        {lastChance && (
+          <p className="rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning">
+            Depois disso, esta dose não pode mais ser retificada por aqui.
+          </p>
+        )}
         <Reason label={text.reason} value={reason} onChange={setReason} />
         <Confirm checked={sure} onChange={setSure}>
           {text.confirm}
@@ -265,6 +279,11 @@ function ExclusionDialog({
   const [reason, setReason] = useState("");
   const [sure, setSure] = useState(false);
   const excluding = choice === "exclude";
+  // A confirmação vale para o que estava escolhido: mudou a escolha, confirma de novo.
+  const pick = (set: (value: string) => void) => (value: string) => {
+    set(value);
+    setSure(false);
+  };
   const parsed = C.OfficialRecordDecisionRequestSchema.safeParse({
     decision: choice,
     reason,
@@ -287,7 +306,7 @@ function ExclusionDialog({
             name="escolha"
             value="keep"
             current={choice}
-            onChange={setChoice}
+            onChange={pick(setChoice)}
             title="Manter na RNDS"
             help="A pessoa recebeu a dose. O estorno foi só para acertar o CRM."
           />
@@ -295,7 +314,7 @@ function ExclusionDialog({
             name="escolha"
             value="exclude"
             current={choice}
-            onChange={setChoice}
+            onChange={pick(setChoice)}
             title="Excluir da RNDS"
             help="O DATASUS só admite a exclusão nas duas situações abaixo."
           />
@@ -309,7 +328,7 @@ function ExclusionDialog({
                 name="causa"
                 value={c}
                 current={cause}
-                onChange={setCause}
+                onChange={pick(setCause)}
                 title={C.OFFICIAL_RECORD_EXCLUSION_CAUSE_LABELS[c]}
               />
             ))}

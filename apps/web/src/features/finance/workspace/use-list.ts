@@ -23,12 +23,13 @@ export function useList<T extends { id: string }>(loader: (cursor?: string) => P
   const shown = useRef({ loader, count: 0 });
   useEffect(() => {
     const id = ++run.current;
-    const keep = shown.current.loader === loader ? shown.current.count : 0;
+    // Lido a cada volta: quem pediu mais linhas durante a atualização não as perde.
+    const keep = () => (shown.current.loader === loader ? shown.current.count : 0);
     void (async () => {
       try {
         let page = await loader();
         let items = page.items;
-        while (items.length < keep && page.nextCursor) {
+        while (items.length < keep() && page.nextCursor) {
           page = await loader(page.nextCursor);
           items = [...items, ...page.items.filter((i) => !items.some((o) => o.id === i.id))];
         }
@@ -51,6 +52,8 @@ export function useList<T extends { id: string }>(loader: (cursor?: string) => P
   const more = useCallback(async () => {
     const id = run.current;
     if (!state.next || state.busy || state.loader !== loader) return;
+    // Se a lista se atualizar antes da resposta, a atualização já traz também a página pedida.
+    shown.current = { loader, count: state.items.length + 1 };
     setState((s) => ({ ...s, busy: true, error: undefined }));
     try {
       const page = await loader(state.next);
@@ -63,7 +66,7 @@ export function useList<T extends { id: string }>(loader: (cursor?: string) => P
     } catch (error) {
       if (run.current === id) setState((s) => ({ ...s, error, busy: false }));
     }
-  }, [loader, state.next, state.busy, state.loader]);
+  }, [loader, state.items.length, state.next, state.busy, state.loader]);
   return {
     items: same ? state.items : [],
     next: same ? state.next : null,

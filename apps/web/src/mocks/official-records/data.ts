@@ -38,7 +38,8 @@ const VACCINES = [
 const PEOPLE = ["Felipe Teste", "Bruno Modelo"].map((name, i) => ({ id: id(3, i + 1), name }));
 
 /** Como na API: retificar só aparece no painel da dose, nunca em cada linha. */
-const rowAction = (actions: readonly C.OfficialRecordAction[]) => actions.find((a) => a !== "replace") ?? null;
+const rowAction = (actions: readonly C.OfficialRecordAction[]) =>
+  actions.find((a) => a !== "replace" && a !== "keep_record") ?? null;
 
 interface Seed {
   state: C.OfficialRecordState;
@@ -56,6 +57,8 @@ interface Seed {
   attempts?: number;
   events?: [hoursAgo: number, kind: C.OfficialRecordEvent["kind"], title: string, detail?: string, actor?: string][];
   replaced?: boolean;
+  /** Há um registro aceito na RNDS (a retificação recusada não o apaga). */
+  accepted?: boolean;
   changes?: string[];
 }
 const SEEDS: Seed[] = [
@@ -218,6 +221,25 @@ const SEEDS: Seed[] = [
     ],
   })),
   { state: "external", name: "Samuel Exemplo", vaccine: 5, ago: 24 * 25 },
+  {
+    state: "rejected",
+    name: "Tereza Modelo",
+    vaccine: 2,
+    ago: 24 * 4,
+    attempts: 2,
+    accepted: true,
+    issue: {
+      code: "ERR930",
+      message: "A RNDS recusou a retificação. O registro aceito antes continua valendo lá.",
+      target: null,
+    },
+    actions: ["retry", "keep_record"],
+    events: [
+      [24 * 4 - 1, "confirmed", "Registro aceito em homologação"],
+      [30, "decision", "Retificação autorizada", undefined, "Marina Exemplo"],
+      [29, "rejected", "A RNDS recusou o registro"],
+    ],
+  },
 ];
 
 function seedRow(session: C.SessionContext, s: Seed, i: number): Row {
@@ -227,11 +249,12 @@ function seedRow(session: C.SessionContext, s: Seed, i: number): Row {
   const vaccinator = PEOPLE[s.who ?? 0]!;
   const applied = base - s.ago * HOUR;
   const group = C.OFFICIAL_RECORD_STATE_GROUP[s.state];
-  const running = !["confirmed", null].includes(group) && !["before_start", "exclusion_decision"].includes(s.state);
+  const running =
+    !s.accepted && !["confirmed", null].includes(group) && !["before_start", "exclusion_decision"].includes(s.state);
   const left = applied + DAY - base;
   const personId = id(4, i + 1);
   const target = s.issue?.target ?? null;
-  const accepted = ["homologated", "exclusion_decision"].includes(s.state);
+  const accepted = !!s.accepted || ["homologated", "exclusion_decision"].includes(s.state);
   const issue: C.OfficialRecordIssue | null = s.issue
     ? {
         ...s.issue,
@@ -391,6 +414,7 @@ const NEEDS: Partial<Record<C.OfficialRecordAction, C.PermissionCode>> = {
   check: "applications.write",
   complete_context: "applications.write",
   decide_exclusion: "applications.reverse",
+  keep_record: "applications.reverse",
   mark_external: "applications.reverse",
   release: "applications.reverse",
   replace: "applications.reverse",
@@ -524,6 +548,19 @@ export function createOfficialRecordsMock(session: C.SessionContext): OfficialRe
       else move(row, "homologated", "Registro encontrado na RNDS", "confirmed");
       return view(row);
     },
+    async resumeBatch(input) {
+      await wait();
+      need("applications.write");
+      const v = parse(C.OfficialRecordResumeBatchRequestSchema, input);
+      const rows = db.rows.filter(
+        (r) =>
+          v.applicationIds.includes(r.detail.item.applicationId) &&
+          r.detail.item.unit.id === v.unitId &&
+          r.actions.includes("retry"),
+      );
+      for (const row of rows) move(row, "queued", "Devolvida à fila", "resumed");
+      return { resumed: rows.length, skipped: v.applicationIds.length - rows.length };
+    },
     async decide(applicationId, input) {
       await wait();
       need("applications.reverse");
@@ -532,11 +569,14 @@ export function createOfficialRecordsMock(session: C.SessionContext): OfficialRe
       const action = { replace: "replace", exclude: "decide_exclusion", keep: "decide_exclusion" } as const;
       const wanted =
         v.decision === "external" ? "mark_external" : v.decision === "release" ? "release" : action[v.decision];
-      if (!row.actions.includes(wanted)) fail("application.official_record_not_retryable");
+      const giveUp = v.decision === "keep" && row.actions.includes("keep_record");
+      if (!giveUp && !row.actions.includes(wanted)) fail("official_record.not_allowed");
+      const reversed = row.detail.events.some((e) => e.kind === "reversed");
       const [state, title] = {
         replace: ["replacing", "Retificação pedida"],
         exclude: ["excluding", "Exclusão pedida"],
-        keep: ["kept", "Registro mantido na RNDS"],
+        // Desistir da retificação devolve a dose ao estado aceito.
+        keep: [giveUp && !reversed ? "homologated" : "kept", "Registro mantido na RNDS"],
         external: ["external", "Registrada por outra via"],
         release: ["queued", "Liberada para envio"],
       }[v.decision] as [C.OfficialRecordState, string];
@@ -582,7 +622,8 @@ export function createOfficialRecordsMock(session: C.SessionContext): OfficialRe
       if (unit.credential && v.version !== unit.credential.version) fail("resource.version_conflict");
       const same =
         unit.credential?.requesterId === v.requesterId && unit.credential.authorizedCnes === v.authorizedCnes;
-      if (v.enabled && !(unit.readyToEnable && same)) fail("validation_failed", "enabled");
+      if (v.enabled && !(same && (unit.readyToEnable || unit.credential?.enabled)))
+        fail("official_record.channel_not_ready");
       unit.credential = {
         requesterId: v.requesterId,
         authorizedCnes: v.authorizedCnes,

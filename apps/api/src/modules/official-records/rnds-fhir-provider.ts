@@ -15,6 +15,10 @@ import { retryAfterMs, rndsRequest, type RndsResponse } from './rnds-http.js';
 import type { RndsProvider, RndsResult, RndsSession, RndsSubmission } from './rnds-provider.js';
 
 type Failure = Extract<RndsResult, { ok: false }>;
+/** A unidade ficou sem acesso no meio: o pedido não chegou a sair. */
+interface Denied {
+  readonly denied: string;
+}
 
 const idPattern = /^[a-zA-Z0-9.-]{1,64}$/;
 /** Margem antes do vencimento informado pela RNDS. */
@@ -27,7 +31,12 @@ const uncertain = (extra: Partial<Failure> = {}): Failure => ({
   code: 'RNDS-CONFERIR',
   ...extra,
 });
-const absent = (): Failure => ({ ok: false, outcome: 'absent', code: 'RNDS-NAO-LOCALIZADO' });
+const absent = (gone = false): Failure => ({
+  ok: false,
+  outcome: 'absent',
+  code: 'RNDS-NAO-LOCALIZADO',
+  ...(gone ? { gone } : {}),
+});
 
 /** O identificador da RNDS no `Location`: nunca o número da versão, o nome do recurso ou outro cabeçalho. */
 export function rndsLocationId(location: string | string[] | undefined): string | null {
@@ -195,20 +204,18 @@ export class FhirRndsProvider implements RndsProvider {
       if (input.reconcileOnly) return uncertain();
       return this.refuse('RNDS-FALTA', { missing: ['professional_cns'], local: true });
     }
-    if (input.reconcileOnly) return this.lookup(channel, input, professional);
+    if (input.reconcileOnly)
+      return this.lookup(channel, input, professional, input.sentRequesterId ?? channel.requesterId);
 
     const { servicesUrl } = this.endpoints(channel);
     const bundleUrl = `${servicesUrl}/fhir/r4/Bundle`;
     if (input.kind === 'cancel') {
       if (!input.registeredId || !idPattern.test(input.registeredId))
         return this.refuse('RNDS-SEM-REGISTRO', { local: true });
-      return this.operate(
-        channel,
-        input,
-        professional,
-        { url: `${bundleUrl}/${input.registeredId}`, method: 'DELETE' },
-        null,
-      );
+      return this.operate(channel, input, professional, {
+        url: `${bundleUrl}/${input.registeredId}`,
+        method: 'DELETE',
+      });
     }
     if (input.kind === 'replace' && (!input.registeredId || !idPattern.test(input.registeredId)))
       return this.refuse('RNDS-SEM-REGISTRO', { local: true });
@@ -222,13 +229,7 @@ export class FhirRndsProvider implements RndsProvider {
       return this.refuse(onlyContext ? 'RNDS-CONTEXTO' : 'RNDS-FALTA', { missing: built.missing, local: true });
     }
     if (validateRiaBundle(built.bundle).length > 0) return this.refuse('RNDS-PERFIL', { local: true });
-    return this.operate(
-      channel,
-      input,
-      professional,
-      { url: bundleUrl, method: 'POST', bundle: built.bundle },
-      built.bundle,
-    );
+    return this.operate(channel, input, professional, { url: bundleUrl, method: 'POST', bundle: built.bundle });
   }
 
   private refuse(code: string, extra: Partial<Failure> = {}): Failure {
@@ -240,28 +241,33 @@ export class FhirRndsProvider implements RndsProvider {
     input: RndsSubmission,
     professional: string,
     request: { url: string; method: 'POST' | 'DELETE'; bundle?: Record<string, unknown> },
-    document: Record<string, unknown> | null,
   ): Promise<RndsResult> {
-    let res: RndsResponse | 'denied';
+    // A última conferência, com o que vai sair já guardado: a dúvida, se houver, é sobre este documento.
+    if (!(await input.sending({ requesterId: channel.requesterId, bundle: request.bundle ?? null })))
+      return { ok: false, outcome: 'transient', code: 'RNDS-FALHA', local: true };
+    const requesterId =
+      request.method === 'POST' ? channel.requesterId : (input.sentRequesterId ?? channel.requesterId);
+    let res: RndsResponse | Denied;
     try {
       res = await this.authorized(channel, professional, request.url, {
         method: request.method,
         ...(request.bundle ? { body: JSON.stringify(request.bundle) } : {}),
       });
     } catch {
-      return this.verify(channel, input, professional);
+      return this.verify(channel, input, professional, requesterId);
     }
-    if (res === 'denied') return { ok: false, outcome: 'channel', code: 'RNDS-ACESSO', httpStatus: 401 };
+    if ('denied' in res) return { ok: false, outcome: 'channel', code: res.denied };
 
     const environment = channel.environment;
-    if (request.method === 'DELETE' && res.status === 204)
-      return { ok: true, environment, externalId: input.registeredId!, document: null };
+    // 410: a RNDS responde assim ao que já foi excluído (Nota Técnica 9/2021-CGISD/DATASUS, item 4).
+    if (request.method === 'DELETE' && [204, 410].includes(res.status))
+      return { ok: true, environment, externalId: input.registeredId! };
     if (request.method === 'POST' && res.status === 201) {
       const id = rndsLocationId(res.headers.location);
       const other = rndsLocationId(res.headers['content-location']);
       const externalId = id ?? other;
-      if (externalId && (!id || !other || id === other)) return { ok: true, environment, externalId, document };
-      return this.verify(channel, input, professional);
+      if (externalId && (!id || !other || id === other)) return { ok: true, environment, externalId };
+      return this.verify(channel, input, professional, requesterId);
     }
 
     const { code, official } = classifyRndsError(res.status, res.body);
@@ -270,28 +276,42 @@ export class FhirRndsProvider implements RndsProvider {
       httpStatus: res.status,
       retryAfterMs: retryAfterMs(res.headers['retry-after'], this.clock.now()),
     };
-    if (code === RNDS_DUPLICATE_CODE) {
-      // "Já existe": pode ser o nosso próprio envio. Só o vínculo pelo identificador local confirma.
-      const found = await this.verify(channel, input, professional);
-      if (found.ok || found.outcome === 'uncertain') return found;
-      return this.refuse(RNDS_DUPLICATE_CODE, detail);
-    }
-    // Recusas que com certeza não gravaram nada: limite de pedidos, serviço fechado ou dependência fora do ar.
-    if (code === 'RNDS-INDISPONIVEL' && (official || res.status === 429 || res.status === 503))
-      return { ok: false, outcome: 'transient', code, ...detail };
-    if (RNDS_ACCESS_CODES.includes(code) && official) return { ok: false, outcome: 'channel', code, ...detail };
+    if (RNDS_ACCESS_CODES.includes(code) && official) return this.denied(channel, code, detail);
+    // Só o limite de pedidos garante que nada foi gravado: o serviço recusa antes de ler. Tempo esgotado, serviço fechado
+    // e dependência fora do ar podem ter vindo depois da gravação.
+    if (res.status === 429) return { ok: false, outcome: 'transient', code: 'RNDS-INDISPONIVEL', ...detail };
     const unproven =
       res.status < 400 ||
-      (res.status >= 500 && !official) ||
-      [408, 409].includes(res.status) ||
-      (request.method === 'DELETE' && [404, 410].includes(res.status));
-    return unproven ? this.verify(channel, input, professional) : this.refuse(code, detail);
+      code === 'RNDS-INDISPONIVEL' ||
+      res.status === 409 ||
+      (request.method === 'DELETE' && res.status === 404);
+    // Se a RNDS pediu um prazo, a consulta também espera por ele.
+    if (unproven)
+      return detail.retryAfterMs ? uncertain(detail) : this.verify(channel, input, professional, requesterId);
+    // "Já existe", "já foi substituído" e "não pode ser excluído": pode ser o nosso próprio pedido, já atendido.
+    if ([RNDS_DUPLICATE_CODE, 'RNDS-SUBSTITUICAO', 'RNDS-EXCLUSAO'].includes(code)) {
+      const found = await this.verify(channel, input, professional, requesterId);
+      if (found.ok || found.outcome === 'uncertain') return found;
+    }
+    return this.refuse(code, detail);
   }
 
   /** A consulta depois de um envio sem prova: perder o acesso no meio não apaga a dúvida. */
-  private async verify(channel: RndsOpenChannel, input: RndsSubmission, professional: string): Promise<RndsResult> {
-    const found = await this.lookup(channel, input, professional);
+  private async verify(
+    channel: RndsOpenChannel,
+    input: RndsSubmission,
+    professional: string,
+    requesterId: string,
+  ): Promise<RndsResult> {
+    const found = await this.lookup(channel, input, professional, requesterId);
     return !found.ok && found.outcome === 'channel' ? uncertain() : found;
+  }
+
+  /** O acesso recusado depois de entrar: a tela mostra a unidade parada, e a fila espera antes de tentar outra dose. */
+  private async denied(channel: RndsOpenChannel, code: string, detail: Partial<Failure> = {}): Promise<Failure> {
+    this.tokens.delete(this.tokenKey(channel));
+    await this.channels.recordConnection(channel.tenantId, channel.unitId, false, 'RNDS-ACESSO');
+    return { ok: false, outcome: 'channel', code, ...detail };
   }
 
   /** Um pedido com o token da unidade. O 401 renova o token uma vez; na segunda, o acesso foi recusado. */
@@ -300,10 +320,11 @@ export class FhirRndsProvider implements RndsProvider {
     professional: string,
     url: string,
     options: { method?: 'GET' | 'POST' | 'DELETE'; body?: string } = {},
-  ): Promise<RndsResponse | 'denied'> {
+  ): Promise<RndsResponse | Denied> {
     const key = this.tokenKey(channel);
     for (let round = 0; round < 2; round += 1) {
-      if (await this.connect(channel, false)) return 'denied';
+      const failure = await this.connect(channel, false);
+      if (failure) return { denied: failure };
       const res = await rndsRequest(url, {
         ...options,
         tls: channel.tls,
@@ -318,30 +339,41 @@ export class FhirRndsProvider implements RndsProvider {
       if (res.status !== 401 || !RNDS_ACCESS_CODES.includes(classifyRndsError(401, res.body).code)) return res;
       this.tokens.delete(key);
     }
-    return 'denied';
+    return { denied: (await this.denied(channel, 'RNDS-ACESSO')).code };
   }
 
   /** Consulta pelo identificador local. Só um resultado inequívoco confirma; só uma ausência declarada diz que não existe. */
-  private async lookup(channel: RndsOpenChannel, input: RndsSubmission, professional: string): Promise<RndsResult> {
+  private async lookup(
+    channel: RndsOpenChannel,
+    input: RndsSubmission,
+    professional: string,
+    requesterId: string,
+  ): Promise<RndsResult> {
+    const gone = input.kind === 'cancel';
     const url = new URL(`${this.endpoints(channel).servicesUrl}/identifier`);
-    url.searchParams.set('system', localIdSystem(channel.requesterId));
+    url.searchParams.set('system', localIdSystem(requesterId));
     url.searchParams.set('value', input.record.localId);
     url.searchParams.set('docType', 'RIA');
-    let res: RndsResponse | 'denied';
+    let res: RndsResponse | Denied;
     try {
       res = await this.authorized(channel, professional, url.toString());
     } catch {
       return uncertain();
     }
-    if (res === 'denied') return { ok: false, outcome: 'channel', code: 'RNDS-ACESSO', httpStatus: 401 };
-    if (res.status === 404 && officialCodes(res.body).some((c) => RNDS_NOT_FOUND.includes(c))) return absent();
+    if ('denied' in res) return { ok: false, outcome: 'channel', code: res.denied };
+    if (res.status === 404 && officialCodes(res.body).some((c) => RNDS_NOT_FOUND.includes(c))) return absent(gone);
     const rows = res.status === 200 ? identifierRows(res.body) : null;
-    if (!rows)
-      return uncertain({
+    if (!rows) {
+      const { code, official } = classifyRndsError(res.status, res.body);
+      const detail = {
         httpStatus: res.status,
         retryAfterMs: retryAfterMs(res.headers['retry-after'], this.clock.now()),
-      });
-    if (rows.length === 0) return absent();
+      };
+      return RNDS_ACCESS_CODES.includes(code) && official
+        ? this.denied(channel, code, { ...detail, official })
+        : uncertain(detail);
+    }
+    if (rows.length === 0) return absent(gone);
 
     // Mesmo identificador com outra pessoa: nunca vincula sozinho.
     const person = riaContent(input.record).person;
@@ -355,7 +387,6 @@ export class FhirRndsProvider implements RndsProvider {
       ok: true,
       environment: channel.environment,
       externalId,
-      document: null,
     });
     if (input.kind === 'cancel') {
       const target = rows.find((r) => r.id === input.registeredId);

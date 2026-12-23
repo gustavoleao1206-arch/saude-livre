@@ -66,9 +66,13 @@ export const MISSING_ISSUES: Readonly<Record<RiaMissing, RndsIssue>> = {
   ),
 };
 
+export const RNDS_INVALID_DATA_CODE = 'RNDS-DADOS';
+
 const ISSUES: readonly RndsIssue[] = [
   ...Object.values(MISSING_ISSUES),
   issue('RNDS-FALTA', null, 'Falta um dado do cadastro para enviar.'),
+  // O que falta e a lista não consegue apontar sozinha (um dado gravado que não serve): a mensagem gravada diz qual.
+  issue(RNDS_INVALID_DATA_CODE, 'responsible', MISSING_ISSUES.clinical_data.message),
   issue('RNDS-CONTEXTO', 'context', MISSING_ISSUES.leprosy_contact.message),
   issue(
     'RNDS-PERFIL',

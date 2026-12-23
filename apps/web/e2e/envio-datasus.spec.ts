@@ -1,15 +1,18 @@
 // ADR-0066 (T-0103): o Envio ao DATASUS, com a API fictícia e só dados sintéticos. Nada aqui fala com a RNDS. A lista, o
-// painel e a configuração nas quatro larguras (1440, 1158, 768 e 390 px), claro e escuro, sem nada cortado nem rolagem
+// painel e a configuração em cinco larguras (1440, 1158, 768, 390 e 320 px), claro e escuro, sem nada cortado nem rolagem
 // lateral; os indicadores iguais às linhas; a ida ao cadastro e a volta ao mesmo lugar; o teclado; os estados e os perfis.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { patientId } from "../src/mocks/patients/store";
+import { getMockSession } from "../src/mocks/session";
+import { getSuppliesStore } from "../src/mocks/supplies/store";
 import { useProfile } from "./support/env";
 
 test.skip(process.env.OFFICIAL_RECORDS_REDESIGN_UNITS !== "*", "Ative a tela nova do envio nas unidades sintéticas.");
 test.use({ reducedMotion: "reduce", timezoneId: "America/Maceio", actionTimeout: 15_000 });
 
 const PATH = "/aplicacoes/envios";
-const WIDTHS = [1440, 1158, 768, 390] as const;
+const WIDTHS = [1440, 1158, 768, 390, 320] as const;
 /** Imagens para a documentação, só quando pedidas: `ENVIO_CAPTURAS=<pasta>`. */
 const SHOTS = process.env.ENVIO_CAPTURAS;
 const shot = async (page: Page, name: string) => {
@@ -101,7 +104,7 @@ test("no escuro, a lista e o painel aberto pelo endereço passam no axe", async 
   await axe(page);
 });
 
-test("configuração: as conferências de cada unidade nas quatro larguras", async ({ page, context }) => {
+test("configuração: as conferências de cada unidade nas cinco larguras", async ({ page, context }) => {
   test.setTimeout(60_000);
   await useProfile(context, "admin");
   for (const width of WIDTHS) {
@@ -118,8 +121,11 @@ test("configuração: as conferências de cada unidade nas quatro larguras", asy
   await expect(page.getByText("A RNDS aceitou a credencial.").first()).toBeVisible();
   await unit.getByRole("button", { name: "Alterar ou pausar" }).click();
   await unit.getByRole("checkbox", { name: "Enviar as doses desta unidade" }).click();
+  await expect(unit.getByText(/Salvar vai pausar o envio desta unidade/)).toBeVisible();
   await axe(page);
-  await unit.getByRole("button", { name: "Salvar" }).click();
+  await fits(page);
+  await shot(page, "configuracao-pausar-320");
+  await unit.getByRole("button", { name: "Salvar e pausar" }).click();
   await expect(unit.getByText("Envio pausado", { exact: true })).toBeVisible();
   await expect(unit.getByRole("button", { name: "Alterar ou ligar" })).toBeVisible();
 });
@@ -172,6 +178,28 @@ test("a correção abre o cadastro no campo certo e a volta encontra os filtros 
   await expect(page.getByRole("dialog", { name: "Alice Exemplo" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(rows(page)).toHaveCount(name);
+});
+
+test("cada correção já chega com o campo em foco: CNES, código do catálogo e CPF", async ({ page, context }) => {
+  test.skip(!!process.env.PATIENTS_REDESIGN_UNITS, "Aqui, a ficha anterior; a nova tem o próprio teste.");
+  await useProfile(context, "admin");
+  const session = getMockSession("admin");
+  await page.goto(`/unidades?voltar=envio&unidade=${session.units[1]!.id}`);
+  await expect(page.getByRole("dialog", { name: "Editar unidade" }).getByLabel("CNES (opcional)")).toBeFocused();
+  await axe(page);
+
+  const vaccine = getSuppliesStore(session).vaccines[0]!;
+  await page.goto(`/catalogo?voltar=envio&ficha=${vaccine.id}&secao=integracoes&abrir=datasus`);
+  await expect(
+    page.getByRole("dialog", { name: "Editar vacina" }).getByRole("combobox", { name: "Código no SI-PNI (RNDS)" }),
+  ).toBeFocused();
+  // Recarregar a página não abre a janela de novo.
+  await expect(page).not.toHaveURL(/abrir=/);
+
+  await page.goto(`/pacientes/${patientId(1)}/editar?voltar=envio&abrir=cpf`);
+  await expect(page.getByLabel("Novo CPF")).toBeFocused();
+  await page.getByRole("link", { name: "Cancelar" }).click();
+  await expect(heading(page, "Envio ao DATASUS")).toBeVisible();
 });
 
 test("só pelo teclado: abre a dose, lê o que houve e volta ao mesmo botão", async ({ page, context }) => {

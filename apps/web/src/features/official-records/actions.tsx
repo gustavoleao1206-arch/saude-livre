@@ -24,13 +24,14 @@ export function useAct({
   onChange: () => void;
   onOpen: (applicationId: string) => void;
 }) {
-  const latch = useRef(false);
-  const [running, setRunning] = useState<string | null>(null);
-  /** A linha como estava quando a ação deu certo: o botão só volta com a leitura nova, e o segundo clique não repete. */
-  const [settled, setSettled] = useState<Item | null>(null);
+  /** As doses com um pedido em andamento: cada uma tem a própria trava, e a espera de uma não segura as outras. */
+  const latch = useRef(new Set<string>());
+  const [running, setRunning] = useState<readonly string[]>([]);
+  /** As linhas como estavam quando a ação deu certo: o botão só volta com a leitura nova, e o segundo clique não repete. */
+  const [settled, setSettled] = useState<readonly Item[]>([]);
   const [wanted, setWanted] = useState<{ id: string; action: C.OfficialRecordAction } | null>(null);
   return {
-    busy: (item: Item) => running === item.applicationId || settled === item,
+    busy: (item: Item) => running.includes(item.applicationId) || settled.includes(item),
     /** O que a lista pediu para o painel abrir. */
     wanted,
     reset: useCallback(() => setWanted(null), []),
@@ -41,20 +42,20 @@ export function useAct({
         onOpen(id);
         return false;
       }
-      if (latch.current) return false;
-      latch.current = true;
-      setRunning(id);
+      if (latch.current.has(id)) return false;
+      latch.current.add(id);
+      setRunning((all) => [...all, id]);
       try {
         await data.resume(id, action);
-        setSettled(item);
+        setSettled((all) => [...all, item]);
         toast.success(DIRECT[action]);
         return true;
       } catch (error) {
         toast.error(problemMessage(error));
         return false;
       } finally {
-        latch.current = false;
-        setRunning(null);
+        latch.current.delete(id);
+        setRunning((all) => all.filter((other) => other !== id));
         onChange();
       }
     },

@@ -1,7 +1,7 @@
 // ADR-0066 (T-0103): a tela nova do Envio ao DATASUS. O que o navegador não prova sozinho: a ativação por unidade, os totais
 // iguais às linhas, o caminho de cada correção, uma ação por clique, quem pode o quê e a leitura auditada só quando muda.
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as C from "@sl/contracts";
 import { BackToSends } from "@/features/official-records/back";
@@ -28,6 +28,7 @@ const calls = vi.hoisted(() => ({
   search: vi.fn(),
   detail: vi.fn(),
   resume: vi.fn(),
+  resumeBatch: vi.fn(),
   decide: vi.fn(),
   markExternal: vi.fn(),
   saveSettings: vi.fn(),
@@ -151,6 +152,55 @@ describe("totais e lista", () => {
     }
   });
 
+  it("indicador, situação e prazo valem um por vez: o número clicado é sempre o de linhas", async () => {
+    const user = userEvent.setup();
+    mount();
+    await table();
+    await user.click(metric("Exigem ação"));
+    const late = screen.getByRole("button", { name: /atrasadas?$/ });
+    const total = Number(/\d+/.exec(late.textContent!)![0]);
+    await user.click(late);
+    await waitFor(async () => expect(await rows()).toHaveLength(total));
+    expect(metric("Exigem ação")).toHaveAttribute("aria-pressed", "false");
+    expect(window.location.search).toBe("?prazo=atrasadas");
+    expect(calls.search).toHaveBeenLastCalledWith(expect.not.objectContaining({ group: "action" }));
+    await user.click(metric("Em conferência"));
+    expect(window.location.search).toBe("?grupo=conferencia");
+    const value = Number(within(metric("Em conferência")).getByText(/^\d+$/).textContent);
+    await waitFor(async () => expect(await rows()).toHaveLength(value));
+  });
+
+  it("um endereço com os três filtros juntos usa só um, e a etiqueta mostra o que vale", async () => {
+    window.history.replaceState(null, "", "/aplicacoes/envios?grupo=acao&situacao=exhausted&prazo=perto");
+    mount();
+    expect(await rows()).toHaveLength(1);
+    expect(calls.search).toHaveBeenLastCalledWith(expect.objectContaining({ state: "exhausted" }));
+    expect(calls.search).toHaveBeenLastCalledWith(expect.not.objectContaining({ deadline: "soon" }));
+    expect(screen.queryByRole("button", { name: /Remover.*Exigem ação/ })).not.toBeInTheDocument();
+  });
+
+  it("sem ambiente liberado, os confirmados não aparecem como teste", async () => {
+    const s = session();
+    const real = await createOfficialRecordsMock(s).overview({ unitId: s.activeUnitId! });
+    calls.overview.mockResolvedValue({ ...real, environment: null });
+    mount(s);
+    await table();
+    expect(within(metric("Confirmados")).getByText("Aceitas pela RNDS")).toBeVisible();
+    expect(screen.queryByText("Sem valor oficial")).not.toBeInTheDocument();
+    expect(screen.getByText("Não liberado")).toBeVisible();
+  });
+
+  it("o botão de atualizar diz a hora da leitura e só gira quando a pessoa clica", async () => {
+    const user = userEvent.setup();
+    mount();
+    await table();
+    const button = screen.getByRole("button", { name: /^Atualizar agora\. Última leitura às \d{2}:\d{2}$/ });
+    const reads = calls.search.mock.calls.length;
+    await user.click(button);
+    await waitFor(() => expect(calls.search.mock.calls.length).toBeGreaterThan(reads));
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Atualizar agora/ })).toBeEnabled());
+  });
+
   it("a homologação aparece em destaque, e o aceite dela não é verde nem 'confirmado'", async () => {
     mount();
     await table();
@@ -218,7 +268,7 @@ describe("correção e ação", () => {
       within(await row("Cecília Teste"))
         .getByRole("link", { name: /Abrir o catálogo/ })
         .getAttribute("href"),
-    ).toMatch(/^\/catalogo\?voltar=envio&ficha=[0-9a-f-]+&item=[0-9a-f-]+$/);
+    ).toMatch(/^\/catalogo\?voltar=envio&ficha=[0-9a-f-]+&item=[0-9a-f-]+&secao=integracoes&abrir=datasus$/);
   });
 
   it("a volta mantém os filtros e a dose aberta, e só aparece para quem saiu daqui", () => {
@@ -241,6 +291,60 @@ describe("correção e ação", () => {
     await waitFor(async () => expect(await row("Davi Exemplo")).toHaveTextContent("Na fila"));
     expect(calls.resume).toHaveBeenCalledTimes(1);
     expect(calls.resume).toHaveBeenCalledWith(sendId(4), "retry");
+  });
+
+  it("a espera de uma dose não trava as outras", async () => {
+    const user = userEvent.setup();
+    let release = () => {};
+    calls.resume.mockImplementationOnce(() => new Promise((_, reject) => (release = () => reject(new Error("x")))));
+    mount();
+    await user.click(within(await row("Davi Exemplo")).getByRole("button", { name: /Tentar de novo/ }));
+    await user.click(within(await row("Iara Exemplo")).getByRole("button", { name: /Consultar agora/ }));
+    await waitFor(() => expect(calls.resume).toHaveBeenCalledTimes(2));
+    await waitFor(async () => expect(await row("Iara Exemplo")).toHaveTextContent("Aceito em homologação"));
+    act(() => release());
+    await waitFor(async () =>
+      expect(within(await row("Davi Exemplo")).getByRole("button", { name: /Tentar de novo/ })).toBeEnabled(),
+    );
+  });
+
+  it("várias paradas voltam juntas à fila; a que precisa de correção fica de fora", async () => {
+    const user = userEvent.setup();
+    mount();
+    await table();
+    const all = screen.getByRole("button", { name: "Tentar todas de novo (2)" });
+    await user.dblClick(all);
+    await waitFor(async () => expect(await row("Davi Exemplo")).toHaveTextContent("Na fila"));
+    expect(calls.resumeBatch).toHaveBeenCalledTimes(1);
+    expect(calls.resumeBatch).toHaveBeenCalledWith({
+      unitId: session().activeUnitId,
+      applicationIds: expect.not.arrayContaining([sendId(3)]) as string[],
+    });
+    expect(await row("Cecília Teste")).toHaveTextContent("Recusado pela RNDS");
+    expect(screen.queryByRole("button", { name: /Tentar todas de novo/ })).not.toBeInTheDocument();
+  });
+
+  it("a retificação recusada pode ser deixada como está, com aviso, motivo e confirmação", async () => {
+    const user = userEvent.setup();
+    mount();
+    // Na linha, só a ação principal: desistir fica no painel.
+    expect(within(await row("Tereza Modelo")).queryByRole("button", { name: /Manter como está/ })).toBeNull();
+    await user.click(within(await row("Tereza Modelo")).getByRole("button", { name: /Abrir o envio/ }));
+    await user.click(await screen.findByRole("button", { name: "Manter como está" }));
+    const dialog = await screen.findByRole("dialog", { name: "Manter como está na RNDS" });
+    expect(within(dialog).getByText(/não pode mais ser retificada por aqui/)).toBeVisible();
+    await user.type(within(dialog).getByRole("textbox"), "O registro aceito está certo");
+    await user.click(within(dialog).getByRole("checkbox"));
+    await user.click(within(dialog).getByRole("button", { name: "Manter como está" }));
+    await waitFor(() =>
+      expect(calls.decide).toHaveBeenCalledWith(sendId(17), {
+        decision: "keep",
+        reason: "O registro aceito está certo",
+        confirm: true,
+      }),
+    );
+    await user.keyboard("{Escape}");
+    await waitFor(async () => expect(await row("Tereza Modelo")).toHaveTextContent("Aceito em homologação"));
   });
 
   it("o confirmado não oferece reenvio nem consulta", async () => {
@@ -307,7 +411,13 @@ describe("correção e ação", () => {
     await user.click(
       within(dialog).getByRole("radio", { name: C.OFFICIAL_RECORD_EXCLUSION_CAUSE_LABELS.wrong_patient }),
     );
+    // Trocar a escolha ou a causa pede a confirmação de novo.
+    expect(send).toBeDisabled();
+    await user.click(within(dialog).getByRole("checkbox"));
     expect(send).toBeEnabled();
+    await user.click(within(dialog).getByRole("radio", { name: /Manter na RNDS/ }));
+    expect(within(dialog).getByRole("checkbox")).not.toBeChecked();
+    expect(within(dialog).getByRole("button", { name: "Confirmar" })).toBeDisabled();
     expect(calls.decide).not.toHaveBeenCalled();
   });
 
@@ -406,13 +516,81 @@ describe("configuração", () => {
     await user.clear(field);
     await user.type(field, "DEMO-0002");
     expect(within(unit).getByRole("checkbox", { name: /Enviar as doses/ })).toBeDisabled();
-    await user.click(within(unit).getByRole("button", { name: "Salvar" }));
+    expect(within(unit).getByRole("status")).toHaveTextContent(/Salvar vai pausar o envio desta unidade/);
+    await user.click(within(unit).getByRole("button", { name: "Salvar e pausar" }));
     await waitFor(() =>
       expect(calls.saveSettings).toHaveBeenCalledWith(
         expect.any(String),
         expect.objectContaining({ requesterId: "DEMO-0002", enabled: false, version: 3 }),
       ),
     );
+  });
+  it("a unidade ligada continua ligada ao mudar só a validade, mesmo com a RNDS fora do ar", async () => {
+    officialRecordsStore(session()).settings[0]!.readyToEnable = false;
+    const user = userEvent.setup();
+    open();
+    const unit = await card("Ponta Verde");
+    await user.click(within(unit).getByRole("button", { name: "Alterar ou pausar" }));
+    const save = within(unit).getByRole("button", { name: "Salvar" });
+    expect(save).toBeDisabled();
+    fireEvent.change(within(unit).getByLabelText(/Validade da credencial/), { target: { value: "2028-01-31" } });
+    expect(within(unit).queryByText(/Salvar vai pausar/)).not.toBeInTheDocument();
+    await user.click(save);
+    await waitFor(() =>
+      expect(calls.saveSettings).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ validUntil: "2028-01-31", enabled: true }),
+      ),
+    );
+    expect(await within(unit).findByText("Ligado")).toBeVisible();
+  });
+  it("pausar é um ato declarado, e a unidade volta com o início que já tinha, que está no passado", async () => {
+    const user = userEvent.setup();
+    open();
+    const unit = await card("Ponta Verde");
+    const start = officialRecordsStore(session()).settings[0]!.credential!.sendsFrom;
+    await user.click(within(unit).getByRole("button", { name: "Alterar ou pausar" }));
+    await user.click(within(unit).getByRole("checkbox", { name: /Enviar as doses/ }));
+    await user.click(within(unit).getByRole("button", { name: "Salvar e pausar" }));
+    await user.click(await within(unit).findByRole("button", { name: "Alterar ou ligar" }));
+    await user.click(within(unit).getByRole("checkbox", { name: /Enviar as doses/ }));
+    expect(within(unit).getByText(/As doses aplicadas durante a pausa também serão enviadas/)).toBeVisible();
+    const field = within(unit).getByLabelText(/Enviar as doses aplicadas a partir de/);
+    expect(field).toBeValid();
+    expect(field).not.toHaveAttribute("min");
+    await user.click(within(unit).getByRole("checkbox", { name: /nenhum outro sistema/ }));
+    await user.click(within(unit).getByRole("button", { name: "Salvar" }));
+    await waitFor(() =>
+      expect(calls.saveSettings).toHaveBeenLastCalledWith(
+        expect.any(String),
+        expect.objectContaining({ enabled: true, sendsFrom: start, soleSender: true }),
+      ),
+    );
+    // Um início novo continua sem poder ficar no passado.
+    await user.click(await within(unit).findByRole("button", { name: "Alterar ou pausar" }));
+    const again = within(unit).getByLabelText(/Enviar as doses aplicadas a partir de/);
+    fireEvent.change(again, { target: { value: "2020-01-01T08:00" } });
+    expect(again).toHaveAttribute("min");
+    expect(again).toBeInvalid();
+  });
+  it("com a configuração mudada por outra pessoa, recarregar traz os valores novos", async () => {
+    const user = userEvent.setup();
+    open();
+    const unit = await card("Ponta Verde");
+    await user.click(within(unit).getByRole("button", { name: "Alterar ou pausar" }));
+    const current = officialRecordsStore(session()).settings[0]!.credential!;
+    current.version = 9;
+    current.requesterId = "DEMO-0009";
+    const field = within(unit).getByLabelText("Identificador do solicitante");
+    await user.clear(field);
+    await user.type(field, "DEMO-0002");
+    await user.click(within(unit).getByRole("button", { name: "Salvar e pausar" }));
+    await user.click(await within(unit).findByRole("button", { name: "Recarregar" }));
+    await waitFor(async () => {
+      const value = within(await card("Ponta Verde"));
+      expect(value.queryByLabelText("Identificador do solicitante") ?? value.getByText("DEMO-0009")).toBeVisible();
+      expect(value.queryByDisplayValue("DEMO-0002")).not.toBeInTheDocument();
+    });
   });
   it("ligar pede a confirmação de que nenhum outro sistema envia", async () => {
     const db = officialRecordsStore(session());

@@ -14,6 +14,9 @@ import {
   type OfficialRecordOverview,
   OfficialRecordOverviewRequestSchema,
   OfficialRecordOverviewSchema,
+  OfficialRecordResumeBatchRequestSchema,
+  type OfficialRecordResumeBatchResponse,
+  OfficialRecordResumeBatchResponseSchema,
   OfficialRecordResumeRequestSchema,
   OfficialRecordSearchRequestSchema,
   type OfficialRecordSettings,
@@ -152,6 +155,28 @@ export class OfficialRecordsWorkspaceController {
     return this.idempotency.run(
       { auth, key: meta.idempotencyKey, method: 'POST', path: meta.path, body, statusCode: 200, storeResponse: false },
       () => this.workspace.decide(auth, meta.client, params.id, body),
+    );
+  }
+
+  @Post('resume')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('applications.write')
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'resumeOfficialRecordApplications',
+    summary: 'Tenta de novo, em lote, o envio parado que pode ser repetido (até 100); o incerto e o confirmado não',
+  })
+  @ResponseSchema(OfficialRecordResumeBatchResponseSchema, { description: 'Quantos voltaram à fila' })
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'conflict.idempotency', 'resource.not_found')
+  resumeBatch(
+    @Body({ schema: OfficialRecordResumeBatchRequestSchema })
+    body: z.output<typeof OfficialRecordResumeBatchRequestSchema>,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<OfficialRecordResumeBatchResponse> {
+    return this.idempotency.run(
+      { auth, key: meta.idempotencyKey, method: 'POST', path: meta.path, body, statusCode: 200, storeResponse: true },
+      () => this.workspace.resumeBatch(auth, meta.client, body),
     );
   }
 

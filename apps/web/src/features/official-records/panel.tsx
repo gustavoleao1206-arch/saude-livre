@@ -29,6 +29,7 @@ type Open = Decision | "context" | null;
 const OPENS: Partial<Record<C.OfficialRecordAction, Exclude<Open, null>>> = {
   complete_context: "context",
   decide_exclusion: "exclusion",
+  keep_record: "keep",
   mark_external: "external",
   release: "release",
   replace: "replace",
@@ -36,6 +37,7 @@ const OPENS: Partial<Record<C.OfficialRecordAction, Exclude<Open, null>>> = {
 const DONE: Record<Exclude<Open, null>, string> = {
   context: "Atendimento completado. O envio continua sozinho.",
   exclusion: "Decisão registrada.",
+  keep: "Registro mantido como está na RNDS.",
   external: "Dose marcada como já registrada.",
   release: "Dose liberada para envio.",
   replace: "Retificação na fila de envio.",

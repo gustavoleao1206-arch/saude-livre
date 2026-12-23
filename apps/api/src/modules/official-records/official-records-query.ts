@@ -81,6 +81,44 @@ export const lateSql = (now: Date): Sql => sql`(x.deadline_at IS NOT NULL AND x.
 export const soonSql = (now: Date): Sql =>
   sql`(x.deadline_at IS NOT NULL AND x.deadline_at > ${now} AND x.deadline_at <= ${now}::timestamptz + ${SOON})`;
 
+/** O que falta no cadastro, lido agora: some da lista assim que alguém corrige. */
+const MISSING = sql`array_remove(ARRAY[
+  CASE WHEN p.cpf_ciphertext IS NULL AND p.cns_ciphertext IS NULL THEN 'patient_identifier' END,
+  CASE WHEN un.cnes IS NULL THEN 'unit_cnes' END,
+  CASE WHEN coalesce(pr.cns_ciphertext, a.vaccinator_cns_ciphertext) IS NULL THEN 'professional_cns' END,
+  CASE WHEN NOT coalesce(coalesce(vp.sipni_code, v.sipni_code) = ANY(${ACTIVE_VACCINES}::text[]), false)
+       THEN 'sipni_code' END,
+  CASE WHEN NOT coalesce(vp.rnds_manufacturer_code = ANY(${MANUFACTURERS}::text[]), false)
+       THEN 'manufacturer_code' END,
+  CASE WHEN coalesce(vp.sipni_code, v.sipni_code) = ANY(${ACTIVE_VACCINES}::text[])
+        AND NOT (coalesce(vp.sipni_code, v.sipni_code) || ':' || a.dose = ANY(${RNDS_PRIVATE_COMBINATIONS}::text[]))
+       THEN 'dose_code' END,
+  CASE WHEN r.context_sealed IS NULL AND s.context_sealed IS NULL THEN 'context' END,
+  CASE WHEN act.last_error_code = 'RNDS-CONTEXTO' THEN 'leprosy_contact' END
+], NULL)`;
+
+/** Uma linha por aplicação enviada: o registro (r), a retificação (s), a exclusão (c) e a que está em curso (act). */
+const SOURCE = sql`vaccine_applications a
+  JOIN rnds_outbox r ON r.tenant_id = a.tenant_id AND r.application_id = a.id AND r.kind = 'register'
+  LEFT JOIN rnds_outbox s ON s.tenant_id = a.tenant_id AND s.application_id = a.id AND s.kind = 'replace'
+  LEFT JOIN rnds_outbox c ON c.tenant_id = a.tenant_id AND c.application_id = a.id AND c.kind = 'cancel'
+  JOIN rnds_outbox act ON act.tenant_id = a.tenant_id AND act.id = CASE
+    WHEN c.id IS NOT NULL AND r.status = 'confirmed' THEN c.id
+    WHEN s.id IS NOT NULL AND s.status <> 'skipped' THEN s.id
+    ELSE r.id END
+  JOIN units un ON un.tenant_id = a.tenant_id AND un.id = a.unit_id
+  JOIN patients p ON p.tenant_id = a.tenant_id AND p.id = a.patient_person_id
+  JOIN vaccines v ON v.tenant_id = a.tenant_id AND v.id = a.vaccine_id
+  JOIN vaccine_products vp ON vp.tenant_id = a.tenant_id AND vp.id = a.product_id
+  LEFT JOIN professional_registries pr ON pr.tenant_id = a.tenant_id AND pr.user_id = a.applied_by`;
+
+/** O que a lista mostra como falta de cadastro nesta aplicação. A fila compara com o que a impediu de sair. */
+export async function missingInRegistry(tx: TenantTransactionClient, applicationId: string): Promise<RiaMissing[]> {
+  const [row] = await tx.$queryRaw<{ missing: RiaMissing[] }[]>`
+    SELECT ${MISSING} AS missing FROM ${SOURCE} WHERE a.id = ${applicationId}::uuid`;
+  return row?.missing ?? [];
+}
+
 /**
  * A situação de cada aplicação numa expressão só: a contagem, o filtro e a linha usam a mesma, para os números sempre
  * baterem com a lista e com a base. `views` traz o canal de cada unidade já calculado.
@@ -178,35 +216,10 @@ export function officialRecordsSql(
                        act.deadline_hours,
                        CASE act.kind WHEN 'register' THEN a.applied_at ELSE coalesce(act.decided_at, act.created_at) END AS event_at,
                        coalesce(r.decision IS DISTINCT FROM 'release' AND a.applied_at < st.starts, false) AS before_start,
-                       array_remove(ARRAY[
-                         CASE WHEN p.cpf_ciphertext IS NULL AND p.cns_ciphertext IS NULL THEN 'patient_identifier' END,
-                         CASE WHEN un.cnes IS NULL THEN 'unit_cnes' END,
-                         CASE WHEN coalesce(pr.cns_ciphertext, a.vaccinator_cns_ciphertext) IS NULL THEN 'professional_cns' END,
-                         CASE WHEN NOT coalesce(coalesce(vp.sipni_code, v.sipni_code) = ANY(${ACTIVE_VACCINES}::text[]), false)
-                              THEN 'sipni_code' END,
-                         CASE WHEN NOT coalesce(vp.rnds_manufacturer_code = ANY(${MANUFACTURERS}::text[]), false)
-                              THEN 'manufacturer_code' END,
-                         CASE WHEN coalesce(vp.sipni_code, v.sipni_code) = ANY(${ACTIVE_VACCINES}::text[])
-                               AND NOT (coalesce(vp.sipni_code, v.sipni_code) || ':' || a.dose = ANY(${RNDS_PRIVATE_COMBINATIONS}::text[]))
-                              THEN 'dose_code' END,
-                         CASE WHEN r.context_sealed IS NULL AND s.context_sealed IS NULL THEN 'context' END,
-                         CASE WHEN act.last_error_code = 'RNDS-CONTEXTO' THEN 'leprosy_contact' END
-                       ], NULL) AS missing
-                  FROM vaccine_applications a
-                  JOIN rnds_outbox r ON r.tenant_id = a.tenant_id AND r.application_id = a.id AND r.kind = 'register'
-                  LEFT JOIN rnds_outbox s ON s.tenant_id = a.tenant_id AND s.application_id = a.id AND s.kind = 'replace'
-                  LEFT JOIN rnds_outbox c ON c.tenant_id = a.tenant_id AND c.application_id = a.id AND c.kind = 'cancel'
-                  JOIN rnds_outbox act ON act.tenant_id = a.tenant_id AND act.id = CASE
-                    WHEN c.id IS NOT NULL AND r.status = 'confirmed' THEN c.id
-                    WHEN s.id IS NOT NULL AND s.status <> 'skipped' THEN s.id
-                    ELSE r.id END
-                  JOIN units un ON un.tenant_id = a.tenant_id AND un.id = a.unit_id
-                  JOIN patients p ON p.tenant_id = a.tenant_id AND p.id = a.patient_person_id
-                  JOIN vaccines v ON v.tenant_id = a.tenant_id AND v.id = a.vaccine_id
-                  JOIN vaccine_products vp ON vp.tenant_id = a.tenant_id AND vp.id = a.product_id
+                       ${MISSING} AS missing
+                  FROM ${SOURCE}
                   JOIN stock_lots l ON l.tenant_id = a.tenant_id AND l.id = a.lot_id
                   JOIN users u ON u.tenant_id = a.tenant_id AND u.id = a.applied_by
-                  LEFT JOIN professional_registries pr ON pr.tenant_id = a.tenant_id AND pr.user_id = a.applied_by
                   LEFT JOIN unnest(${starts.map((v) => v.unitId)}::uuid[], ${starts.map((v) => v.settings!.sendsFrom!)}::timestamptz[])
                     AS st(unit_id, starts) ON st.unit_id = a.unit_id
                  WHERE ${joinSql(where, ' AND ')}

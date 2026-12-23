@@ -1,5 +1,14 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuditService } from '../../src/core/audit/audit.service.js';
+import { ClockService } from '../../src/core/clock/clock.service.js';
+import { APP_ENV } from '../../src/core/config/config.module.js';
+import { PiiCipher } from '../../src/core/crypto/pii.js';
+import { JobTenantsService } from '../../src/core/maintenance/job-tenants.service.js';
+import { TenantDb } from '../../src/core/tenancy/tenant-db.service.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { RiaAssembler } from '../../src/modules/official-records/ria-assembler.js';
+import { RNDS_PROVIDER, type RndsProvider } from '../../src/modules/official-records/rnds-provider.js';
+import { RndsQueueService } from '../../src/modules/official-records/rnds-queue.service.js';
 import { expectNoInternalFields } from '../support/admin.js';
 import { expectProblem, expectStatus, MINUTE } from '../support/auth-app.js';
 import { createOwnerClient } from '../support/db.js';
@@ -241,6 +250,95 @@ describe('Envio ao DATASUS: os 10 cenários do pedido (banco de teste, RNDS fals
     expect(await w.queue()).toMatchObject({ confirmed: 0 });
     expect(rnds.posts()).toBe(2);
     expect(rnds.valid(a.id)).toHaveLength(1);
+
+    // Tempo esgotado e serviço fora do ar também podem ter vindo depois da gravação: consulta, nunca reenvio direto.
+    for (const [dose, reply] of [
+      ['D2', { status: 503, body: outcome('ERR992', 'Tempo esgotado') }],
+      ['D3', { status: 500, body: outcome('ERR905', 'Erro não esperado') }],
+    ] as const) {
+      rnds.plan.push(reply);
+      const posts = rnds.posts();
+      const x = await w.dose({ dose });
+      await w.queue();
+      expect(await state(x.id)).toBe('uncertain');
+      await w.queue();
+      expect(rnds.posts()).toBe(posts + 1);
+    }
+  });
+
+  it('06d. a credencial e o cadastro mudam com o resultado incerto: a consulta procura o que saiu', async () => {
+    await pronto();
+    const requester = () => new URL(rnds.hits.at(-1)!.path, 'https://local.invalid').searchParams.get('system');
+    rnds.plan.push('drop');
+    rnds.lookupPlan.push('drop');
+    const a = await w.dose();
+    await w.queue();
+    expect(await state(a.id)).toBe('uncertain');
+    // Uma credencial nova e outro fabricante no catálogo, antes de o resultado ser conhecido.
+    await w.setManufacturer(w.sup.apresentacaoId, '142');
+    await w.enableUnit(w.mcz, CNES.mcz, '777');
+    expectStatus(await w.resume(a.id, 'check'), 200);
+    expect(await w.queue()).toMatchObject({ confirmed: 1 });
+    expect(requester()).toMatch(/-99$/);
+    expect(rnds.posts()).toBe(1);
+    expect(rnds.valid(a.id)).toHaveLength(1);
+    // A versão aceita é a que saiu, e a diferença aparece para quem pode retificar.
+    const d = await w.detail(a.id, w.admin);
+    expect(d.actions).toContain('replace');
+    expect(d.changes).toHaveLength(1);
+    const [row] = await w.db((tx) => tx.rndsOutbox.findMany({ where: { applicationId: a.id } }));
+    expect(row).toMatchObject({ sentRequesterId: '99', sentSealed: null });
+  });
+
+  it('06e. duas filas ao mesmo tempo nunca pegam a mesma dose', async () => {
+    await pronto();
+    const doses = [];
+    for (const dose of ['D1', 'D2', 'D3'] as const) doses.push(await w.dose({ dose }));
+    const other = new RndsQueueService(
+      ...([
+        JobTenantsService,
+        TenantDb,
+        AuditService,
+        ClockService,
+        PiiCipher,
+        RiaAssembler,
+        RNDS_PROVIDER,
+        APP_ENV,
+      ].map((token) => w.t.app.get(token as never)) as ConstructorParameters<typeof RndsQueueService>),
+    );
+    const [one, two] = await Promise.all([w.queue(), other.runOnce()]);
+    expect(one.confirmed + two.confirmed).toBe(3);
+    expect(rnds.posts()).toBe(3);
+    for (const d of doses) expect(rnds.valid(d.id)).toHaveLength(1);
+  });
+
+  it('06f. pausar a unidade no meio da rodada segura o que ainda não saiu, sem gastar tentativa', async () => {
+    await pronto();
+    const doses = [await w.dose(), await w.dose({ dose: 'D2' }), await w.dose({ dose: 'D3' })];
+    const pausar = () =>
+      w.db((tx) => tx.rndsUnitSettings.updateMany({ where: { unitId: w.mcz }, data: { enabled: false } }));
+    const provider = w.t.app.get<RndsProvider>(RNDS_PROVIDER);
+    const open = provider.open.bind(provider);
+    vi.spyOn(provider, 'open').mockImplementationOnce(async (tenantId, unitId) => {
+      const session = (await open(tenantId, unitId))!;
+      let sent = 0;
+      return {
+        // A primeira sai; a pausa chega entre a reserva da segunda e o envio dela.
+        submit: (input) =>
+          session.submit({
+            ...input,
+            sending: async (x) => {
+              sent += 1;
+              if (sent === 2) await pausar();
+              return input.sending(x);
+            },
+          }),
+      };
+    });
+    expect(await w.queue()).toMatchObject({ confirmed: 1 });
+    expect(rnds.posts()).toBe(1);
+    expect(await state(doses[0]!.id)).toBe('homologated');
+    for (const d of doses.slice(1)) expect(await w.detail(d.id)).toMatchObject({ channel: 'off', attempts: 0 });
   });
 
   it('06c. duplo clique e reinício da fila não duplicam a dose', async () => {
@@ -327,6 +425,28 @@ describe('Envio ao DATASUS: os 10 cenários do pedido (banco de teste, RNDS fals
     expect(await w.queue()).toMatchObject({ confirmed: 1 });
   });
 
+  it('07c. o token entra, mas o serviço dos registros recusa a unidade: para, avisa e não insiste na mesma dose', async () => {
+    await pronto();
+    rnds.plan.push({ status: 403, body: outcome('ERR930', 'Sem autorização para a operação') });
+    const d = await w.dose();
+    const e = await w.dose({ dose: 'D2' });
+    const antes = rnds.posts();
+    await w.queue();
+    await w.queue();
+    expect(rnds.posts()).toBe(antes + 1);
+    expect(await w.detail(d.id)).toMatchObject({
+      channel: 'access_denied',
+      attempts: 0,
+      item: { state: 'waiting_channel' },
+    });
+    await w.advance(6 * MINUTE);
+    expect(await w.queue()).toMatchObject({ confirmed: 1 });
+    expect(await state(e.id)).toBe('homologated');
+    await w.advance(5 * MINUTE);
+    expect(await w.queue()).toMatchObject({ confirmed: 1 });
+    expect(await state(d.id)).toBe('homologated');
+  });
+
   it('07b. certificado vencido não chama a RNDS; recusa de dados e indisponibilidade pedem ações diferentes', async () => {
     await w.completeRegistry();
     const validade = new Date(w.t.clock.now().getTime() + 48 * 60 * MINUTE);
@@ -347,22 +467,21 @@ describe('Envio ao DATASUS: os 10 cenários do pedido (banco de teste, RNDS fals
     await w.queue();
     expect(rnds.posts()).toBe(1);
 
-    // Fora do ar, com o prazo que a RNDS pediu: tenta de novo sozinha, sem ninguém corrigir nada.
-    rnds.plan.push({
-      status: 503,
-      body: outcome('ERR999', 'Serviço indisponível'),
-      headers: { 'Retry-After': '1800' },
-    });
+    // No limite de pedidos, com o prazo que a RNDS pediu: tenta de novo sozinha, sem ninguém corrigir nada, e nenhuma
+    // outra dose da unidade fura a espera.
+    rnds.plan.push({ status: 429, headers: { 'Retry-After': '1800' } });
     const cns = await w.setChildCns();
     expect(await w.queue()).toMatchObject({ postponed: 1 });
     const espera = await w.detail(a.id);
     expect(espera.item).toMatchObject({ state: 'retrying', issue: { code: 'RNDS-INDISPONIVEL', target: null } });
     expect(espera.item.nextAttemptAt).toBe(new Date(w.t.clock.now().getTime() + 30 * MINUTE).toISOString());
+    const outra = await w.dose({ dose: 'D3' });
     await w.advance(29 * MINUTE);
     await w.queue();
     expect(rnds.posts()).toBe(2);
+    expect(await state(outra.id)).toBe('queued');
     await w.advance(2 * MINUTE);
-    expect(await w.queue()).toMatchObject({ confirmed: 1 });
+    expect(await w.queue()).toMatchObject({ confirmed: 2 });
     expect(composition(rnds.valid(a.id)[0]!.bundle).subject.identifier.value).toBe(cns);
 
     // Certificado vencido: a unidade para sem chamar a RNDS.
@@ -499,6 +618,81 @@ describe('Envio ao DATASUS: os 10 cenários do pedido (banco de teste, RNDS fals
     expect(await state(b.id)).toBe('kept');
   });
 
+  it('08d. a exclusão sem resposta se resolve pela consulta; a recusada deixa desistir', async () => {
+    await pronto();
+    const estornar = async (id: string) => {
+      const reason = 'Registro na pessoa errada (fictício)';
+      expectStatus(await w.admin.post(`/applications/${id}/reversal`, { reason }, chave()), 200);
+    };
+    const [a, b, c] = [await w.dose(), await w.dose({ dose: 'D2' }), await w.dose({ dose: 'D3' })];
+    await w.queue();
+    for (const x of [a, b, c]) await estornar(x.id);
+    const excluir = { decision: 'exclude', cause: 'wrong_patient' };
+
+    // A conexão caiu, e a consulta não mostra mais nada com o identificador: duas respostas iguais encerram.
+    expectStatus(await w.decide(a.id, excluir), 200);
+    rnds.plan.push('drop');
+    rnds.lookupPlan.push({ status: 200, body: [] }, { status: 200, body: [] });
+    await w.queue();
+    expect(await state(a.id)).toBe('uncertain');
+    await w.advance(11 * MINUTE);
+    expect(await w.queue()).toMatchObject({ confirmed: 1 });
+    expect(await state(a.id)).toBe('excluded');
+
+    // Já excluída (410) também encerra.
+    rnds.documents.find((x) => x.localId === b.id)!.status = 'entered-in-error';
+    expectStatus(await w.decide(b.id, excluir), 200);
+    expect(await w.queue()).toMatchObject({ confirmed: 1 });
+    expect(await state(b.id)).toBe('excluded');
+
+    // A RNDS recusou, e o registro continua lá: a pessoa pode desistir, com motivo.
+    expectStatus(await w.decide(c.id, excluir), 200);
+    rnds.plan.push({ status: 403, body: outcome('ERR826', 'Sem autorização para excluir') });
+    await w.queue();
+    let d = await w.detail(c.id, w.admin);
+    expect(d.item.state).toBe('rejected');
+    expect(d.actions).toEqual(expect.arrayContaining(['retry', 'keep_record']));
+    expectStatus(await w.decide(c.id, { decision: 'keep' }), 200);
+    d = await w.detail(c.id, w.admin);
+    expect(d.item.state).toBe('kept');
+    expect(rnds.valid(c.id)).toHaveLength(1);
+    expect(d.events.filter((e) => e.kind === 'decision')).toHaveLength(2);
+  });
+
+  it('08e. a retificação recusada deixa desistir, e a dose volta a confirmada; estornar no incerto não perde a exclusão', async () => {
+    await pronto();
+    const a = await w.dose();
+    await w.queue();
+    await w.setManufacturer(w.sup.apresentacaoId, '142');
+    expectStatus(await w.decide(a.id, { decision: 'replace' }), 200);
+    rnds.plan.push({ status: 422, body: outcome('ERR872', 'Substituição inválida') });
+    await w.queue();
+    expect((await w.detail(a.id, w.admin)).actions).toEqual(expect.arrayContaining(['retry', 'keep_record']));
+    expectStatus(await w.decide(a.id, { decision: 'keep' }), 200);
+    expect(await state(a.id)).toBe('homologated');
+    expect(rnds.valid(a.id)).toHaveLength(1);
+
+    // Estornada com o resultado incerto: uma ausência só não encerra; achada, espera a decisão da exclusão.
+    const incerta = async (dose: 'D2' | 'D3', como: 'lost' | 'drop') => {
+      rnds.plan.push(como);
+      rnds.lookupPlan.push('drop');
+      const x = await w.dose({ dose });
+      await w.queue();
+      const reason = 'Lançamento errado (fictício)';
+      expectStatus(await w.admin.post(`/applications/${x.id}/reversal`, { reason }, chave()), 200);
+      expectStatus(await w.resume(x.id, 'check'), 200);
+      await w.queue();
+      return x;
+    };
+    const perdida = await incerta('D2', 'lost');
+    expect(await state(perdida.id)).toBe('uncertain');
+    await w.advance(11 * MINUTE);
+    await w.queue();
+    expect(await state(perdida.id)).toBe('not_sent');
+    const gravada = await incerta('D3', 'drop');
+    expect(await state(gravada.id)).toBe('exclusion_decision');
+  });
+
   it('09. sem permissão na unidade, nada aparece; homologação e produção não dividem fila nem resultado', async () => {
     await pronto();
     const a = await w.dose();
@@ -519,8 +713,17 @@ describe('Envio ao DATASUS: os 10 cenários do pedido (banco de teste, RNDS fals
     expect(producao.units.find((u) => u.id === w.mcz)!.channel).toBe('not_configured');
     expect((await w.list()).items.map((i) => i.applicationId)).toEqual([b.id]);
     expectProblem(await w.gerente.get(`/official-records/applications/${a.id}`), 404, 'resource.not_found');
+    // Com a credencial de produção, sai só o que nunca foi para a homologação, e cada ambiente guarda o seu.
+    await w.enableUnit(w.mcz, CNES.mcz, '55');
+    const c = await w.dose({ dose: 'D3' });
+    expect(await w.queue()).toMatchObject({ confirmed: 1 });
+    expect(await state(c.id)).toBe('confirmed');
+    expect(rnds.valid(c.id)).toHaveLength(1);
+    expect(await w.db((tx) => tx.rndsUnitSettings.count({ where: { unitId: w.mcz } }))).toBe(2);
+    expect((await w.detail(c.id)).versions).toMatchObject([{ environment: 'production' }]);
     w.t.env.RNDS_ENVIRONMENT = 'homologation';
     expect((await w.overview()).counts).toMatchObject({ confirmed: 1, total: 2 });
+    expectProblem(await w.gerente.get(`/official-records/applications/${c.id}`), 404, 'resource.not_found');
 
     // Só quem administra unidades configura, e sem segredo na resposta.
     expectProblem(await w.gerente.get('/official-records/settings'), 403, 'access.forbidden');

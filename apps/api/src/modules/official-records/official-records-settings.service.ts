@@ -90,17 +90,17 @@ export class OfficialRecordsSettingsService {
         throw new ProblemException('resource.version_conflict');
 
       const validUntil = input.validUntil ? new Date(`${input.validUntil}T00:00:00.000Z`) : null;
+      // A validade renovada não muda o acesso: só o número do solicitante e o CNES pedem outro teste.
       const credentialChanged =
-        !current ||
-        current.requesterId !== input.requesterId ||
-        current.authorizedCnes !== input.authorizedCnes ||
-        (current.validUntil?.getTime() ?? null) !== (validUntil?.getTime() ?? null);
+        !current || current.requesterId !== input.requesterId || current.authorizedCnes !== input.authorizedCnes;
       const sendsFrom = input.sendsFrom ? new Date(input.sendsFrom) : (current?.sendsFrom ?? null);
       const startChanged = (current?.sendsFrom?.getTime() ?? null) !== (sendsFrom?.getTime() ?? null);
       if (startChanged && sendsFrom && sendsFrom.getTime() < now.getTime() - START_TOLERANCE_MS)
         throw new ProblemException('official_record.start_in_past');
-      // A credencial nova precisa do teste antes de ligar; o CNES, o certificado e a conexão precisam estar em ordem.
-      if (input.enabled && (credentialChanged || !this.ready(before)))
+      // A credencial nova precisa do teste antes de ligar; o CNES, o certificado e a conexão precisam estar em ordem. A
+      // unidade já ligada continua ligada mesmo com a RNDS fora do ar: salvar outro campo não pausa o envio.
+      const staysOn = current?.enabled === true && !startChanged;
+      if (input.enabled && (credentialChanged || !(staysOn || this.ready(before))))
         throw new ProblemException('official_record.channel_not_ready');
 
       const confirmSole = input.enabled && (!current?.soleSenderAt || startChanged);
@@ -128,11 +128,7 @@ export class OfficialRecordsSettingsService {
           },
         });
       // O que parou por falta de acesso volta à fila; o resto espera a própria correção.
-      if (input.enabled)
-        await tx.rndsOutbox.updateMany({
-          where: { unitId, status: 'error', lastErrorCode: { in: RNDS_ACCESS_CODES } },
-          data: { status: 'pending', nextAttemptAt: now, updatedAt: now, failures: 0 },
-        });
+      if (input.enabled) await this.releaseAccess(tx, unitId, now);
       const [view] = await this.channels.views(tx, [unitId]);
       await this.audit.record(
         {
@@ -145,8 +141,8 @@ export class OfficialRecordsSettingsService {
           entityLabel: view!.name,
           changes: {
             environment: this.channels.environment,
-            enabled: input.enabled,
-            enabledBefore: current?.enabled ?? null,
+            sending: input.enabled,
+            sendingBefore: current?.enabled ?? null,
             sendsFrom: sendsFrom?.toISOString() ?? null,
             credentialChanged,
           },
@@ -167,6 +163,7 @@ export class OfficialRecordsSettingsService {
     if (!result) throw new ProblemException('official_record.channel_not_ready');
     return this.db.run(async (tx) => {
       const [view] = await this.channels.views(tx, [unitId]);
+      if (result.ok && view?.settings?.enabled) await this.releaseAccess(tx, unitId, this.clock.now());
       await this.audit.record(
         {
           ...actorOf(auth, client),
@@ -190,6 +187,19 @@ export class OfficialRecordsSettingsService {
   }
 
   // ---------------------------------------------------------------- apoio
+
+  /** O acesso voltou: o que parou ou esperava por ele sai agora. */
+  private async releaseAccess(tx: TenantTransactionClient, unitId: string, now: Date): Promise<void> {
+    await tx.rndsOutbox.updateMany({
+      where: {
+        unitId,
+        status: { in: ['error', 'pending'] },
+        lastErrorCode: { in: RNDS_ACCESS_CODES },
+        OR: [{ environment: null }, { environment: this.channels.environment }],
+      },
+      data: { status: 'pending', nextAttemptAt: now, updatedAt: now, failures: 0 },
+    });
+  }
 
   private async locked(tx: TenantTransactionClient, auth: RequestAuth, unitId: string): Promise<RndsChannelView> {
     if (!auth.units.some((u) => u.id === unitId)) throw new ProblemException('resource.not_found');

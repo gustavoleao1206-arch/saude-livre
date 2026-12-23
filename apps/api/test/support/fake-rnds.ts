@@ -138,8 +138,10 @@ export async function startFakeRnds(): Promise<FakeRnds> {
 
         if (req.method === 'DELETE') {
           const id = url.pathname.split('/').at(-1);
-          const found = state.documents.find((d) => d.id === id && d.status === 'final');
-          if (!found) return send(404, outcome('ERR825', 'Registro inexistente'));
+          const found = state.documents.find((d) => d.id === id);
+          if (!found) return send(404, outcome('ERR827', 'Registro inexistente'));
+          // Como na nota técnica da exclusão: o que já foi excluído responde 410.
+          if (found.status !== 'final') return send(410);
           found.status = 'entered-in-error';
           if (planned === 'drop') return void req.socket.destroy();
           return send(204);

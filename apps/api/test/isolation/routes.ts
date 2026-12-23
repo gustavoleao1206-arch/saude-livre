@@ -6892,6 +6892,22 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       ),
     contencao: na(SEM_ALVO),
   },
+  'POST /official-records/resume': {
+    acesso: APLIC_ESCREVER,
+    inocua: () => ({
+      caminho: '/official-records/resume',
+      corpo: { unitId: rnd(), applicationIds: [rnd()] },
+      status: [400],
+      idempotente: true,
+    }),
+    tenant: async (_m, v, atk, vic) => {
+      const retomar = (unitId: string, id: string) =>
+        atk.admin.post('/official-records/resume', { unitId, applicationIds: [id] }, chave());
+      await unidadeAlheia(v, 'retomar envios da unidade de outro tenant', (unitId) => retomar(unitId, rnd()), vic);
+      await comoInexistente(v, 'retomar um envio que não é do atacante', (id) => retomar(atk.unitId, id), rnd());
+    },
+    contencao: na(SEM_ALVO),
+  },
   'POST /official-records/external': {
     acesso: APLIC_ESTORNAR,
     inocua: () => ({ caminho: '/official-records/external', corpo: {}, status: [400], idempotente: true }),

@@ -5,7 +5,6 @@ import {
   type ApplicationSite,
   maskCns,
   maskCpf,
-  OFFICIAL_RECORD_REVIEW_CODES,
   OFFICIAL_RECORD_STATE_GROUP,
   type OfficialRecordAction,
   type OfficialRecordApplicationItem,
@@ -19,6 +18,8 @@ import {
   type OfficialRecordIssue,
   type OfficialRecordOverview,
   type OfficialRecordOverviewRequestSchema,
+  type OfficialRecordResumeBatchRequestSchema,
+  type OfficialRecordResumeBatchResponse,
   type OfficialRecordResumeRequestSchema,
   type OfficialRecordState,
   type OfficialRecordVersion,
@@ -51,13 +52,14 @@ import {
 import { RiaAssembler } from './ria-assembler.js';
 import { riaChanges, riaContent, type RiaContent, riaMissing } from './ria-bundle.js';
 import { RndsChannelService, type RndsChannelView } from './rnds-channel.service.js';
-import { MISSING_ISSUES, rndsIssue, STATE_MESSAGES } from './rnds-errors.js';
+import { isReviewCode, MISSING_ISSUES, RNDS_INVALID_DATA_CODE, rndsIssue, STATE_MESSAGES } from './rnds-errors.js';
 import { RNDS_PROVIDER, type RndsProvider } from './rnds-provider.js';
 
 type OverviewInput = z.output<typeof OfficialRecordOverviewRequestSchema>;
 type DecisionInput = z.output<typeof OfficialRecordDecisionRequestSchema>;
 type ExternalInput = z.output<typeof OfficialRecordExternalBatchRequestSchema>;
 type ResumeInput = z.output<typeof OfficialRecordResumeRequestSchema>;
+type ResumeBatchInput = z.output<typeof OfficialRecordResumeBatchRequestSchema>;
 
 /** Antes de qualquer envio confirmado: a pessoa ainda pode dizer que a dose foi registrada por outra via. */
 const UNSENT: readonly OfficialRecordState[] = [
@@ -70,6 +72,9 @@ const UNSENT: readonly OfficialRecordState[] = [
   'queued',
   'retrying',
 ];
+/** A RNDS recusou a exclusão ou a retificação: nada mudou lá, e a pessoa pode desistir. O incerto não entra aqui. */
+const refusedChange = (row: OfficialRecordRow): boolean =>
+  row.active_status === 'error' && row.active_kind !== 'register' && !isReviewCode(row.active_code);
 const ACCEPTED: readonly OfficialRecordState[] = ['confirmed', 'homologated', 'simulated'];
 
 const DECISION_TITLES: Record<string, string> = {
@@ -244,34 +249,66 @@ export class OfficialRecordsWorkspaceService {
   async resume(auth: RequestAuth, client: ClientInfo, id: string, input: ResumeInput): Promise<OfficialRecordDetail> {
     return this.db.run(async (tx) => {
       const { row } = await this.lockForWrite(tx, auth, id, 'applications.write');
-      const review = OFFICIAL_RECORD_REVIEW_CODES.includes(row.active_code ?? '');
-      const waiting = row.active_status === 'pending' && row.active_code !== null;
-      const allowed =
-        input.mode === 'check'
-          ? review && ['pending', 'error'].includes(row.active_status)
-          : !review && (row.active_status === 'error' || waiting) && row.state !== 'before_start';
-      if (!allowed) throw new ProblemException('application.official_record_not_retryable');
-      const now = this.clock.now();
-      await tx.rndsOutbox.update({
-        where: { id: row.active_id },
-        data: { status: 'pending', nextAttemptAt: now, updatedAt: now, failures: 0 },
-      });
-      await this.event(tx, auth, row, 'resumed', { code: input.mode === 'check' ? 'CONSULTA' : 'MANUAL' });
-      await this.audit.record(
-        {
-          ...actorOf(auth, client),
-          unitId: row.unit_id,
-          unitName: row.unit_name,
-          action: 'application.official_record_retried',
-          entityType: 'vaccine_application',
-          entityId: id,
-          entityLabel: row.vaccine_name,
-          changes: { kind: row.active_kind, attempts: row.attempts, batch: false },
-        },
-        tx,
-      );
+      if (!(await this.requeue(tx, auth, client, row, input.mode, false)))
+        throw new ProblemException('application.official_record_not_retryable');
       return this.view(tx, auth, id);
     });
+  }
+
+  /** Tentar de novo em lote. O que mudou de situação no meio, ou só pode ser conferido, fica de fora, sem erro. */
+  async resumeBatch(
+    auth: RequestAuth,
+    client: ClientInfo,
+    input: ResumeBatchInput,
+  ): Promise<OfficialRecordResumeBatchResponse> {
+    const unit = requireUnit(auth, input.unitId, 'applications.write', 'tentar de novo os envios oficiais');
+    const ids = [...new Set(input.applicationIds)].sort();
+    return this.db.run(async (tx) => {
+      let resumed = 0;
+      for (const id of ids) {
+        const { row } = await this.lockForWrite(tx, auth, id, 'applications.write');
+        if (row.unit_id !== unit.id) throw new ProblemException('resource.not_found');
+        if (await this.requeue(tx, auth, client, row, 'retry', true)) resumed += 1;
+      }
+      return { resumed, skipped: ids.length - resumed };
+    });
+  }
+
+  private async requeue(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    row: OfficialRecordRow,
+    mode: ResumeInput['mode'],
+    batch: boolean,
+  ): Promise<boolean> {
+    const review = isReviewCode(row.active_code);
+    const waiting = row.active_status === 'pending' && row.active_code !== null;
+    const allowed =
+      mode === 'check'
+        ? review && ['pending', 'error'].includes(row.active_status)
+        : !review && (row.active_status === 'error' || waiting) && row.state !== 'before_start';
+    if (!allowed) return false;
+    const now = this.clock.now();
+    await tx.rndsOutbox.update({
+      where: { id: row.active_id },
+      data: { status: 'pending', nextAttemptAt: now, updatedAt: now, failures: 0 },
+    });
+    await this.event(tx, auth, row, 'resumed', { code: mode === 'check' ? 'CONSULTA' : 'MANUAL' });
+    await this.audit.record(
+      {
+        ...actorOf(auth, client),
+        unitId: row.unit_id,
+        unitName: row.unit_name,
+        action: 'application.official_record_retried',
+        entityType: 'vaccine_application',
+        entityId: row.application_id,
+        entityLabel: row.vaccine_name,
+        changes: { kind: row.active_kind, attempts: row.attempts, batch },
+      },
+      tx,
+    );
+    return true;
   }
 
   // ---------------------------------------------------------------- decisões
@@ -288,13 +325,14 @@ export class OfficialRecordsWorkspaceService {
         }
         case 'exclude':
         case 'keep': {
-          if (row.state !== 'exclusion_decision') throw new ProblemException('official_record.not_allowed');
+          if (row.state !== 'exclusion_decision' && !(input.decision === 'keep' && refusedChange(row)))
+            throw new ProblemException('official_record.not_allowed');
           await tx.rndsOutbox.update({
             where: { id: row.active_id },
             data:
               input.decision === 'exclude'
                 ? { ...decided, decision: 'exclude', decisionCause: input.cause, nextAttemptAt: now }
-                : { ...decided, decision: 'keep', status: 'skipped' },
+                : { ...decided, decision: 'keep', decisionCause: null, status: 'skipped' },
           });
           await this.event(tx, auth, row, 'decision', { decision: input.decision, reason: input.reason });
           break;
@@ -307,7 +345,7 @@ export class OfficialRecordsWorkspaceService {
           if (row.state !== 'before_start') throw new ProblemException('official_record.not_allowed');
           await tx.rndsOutbox.update({
             where: { id: row.active_id },
-            data: { ...decided, decision: 'release', nextAttemptAt: now },
+            data: { ...decided, decision: 'release', status: 'pending', failures: 0, nextAttemptAt: now },
           });
           await this.event(tx, auth, row, 'decision', { decision: 'release', reason: input.reason });
           break;
@@ -533,10 +571,14 @@ export class OfficialRecordsWorkspaceService {
       targetId: targetId(i.target),
     });
     if (row.state === 'missing_data') return row.missing.map((m) => full(MISSING_ISSUES[m]));
-    const message = STATE_MESSAGES[row.state];
-    if (message) return [{ code: row.state, message, target: null, targetId: null }];
+    const stateMessage = STATE_MESSAGES[row.state];
+    if (stateMessage) return [{ code: row.state, message: stateMessage, target: null, targetId: null }];
     const open = ['rejected', 'exhausted', 'duplicate', 'uncertain', 'retrying'].includes(row.state);
-    return open && row.active_code ? [full(rndsIssue(row.active_code))] : [];
+    if (!open || !row.active_code) return [];
+    const known = rndsIssue(row.active_code);
+    // Aqui a fila sabe mais que a lista: a mensagem gravada diz qual dado não serve.
+    const message = (known.code === RNDS_INVALID_DATA_CODE && row.active_message) || known.message;
+    return [full({ ...known, message })];
   }
 
   /** Tudo o que a pessoa pode fazer agora; a primeira é a ação da linha. */
@@ -577,6 +619,7 @@ export class OfficialRecordsWorkspaceService {
         if (can('admin.units.manage')) list.push('open_settings');
         break;
     }
+    if (decide && refusedChange(row)) list.push('keep_record');
     if (decide && row.active_kind === 'register' && UNSENT.includes(row.state) && !list.includes('mark_external'))
       list.push('mark_external');
     return list;

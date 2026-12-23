@@ -4585,6 +4585,10 @@ model RndsOutbox {
   absentAt            DateTime? @map("absent_at") @db.Timestamptz(6)
   /// Falhas passageiras seguidas: o intervalo e o limite. As tentativas (`attempts`) nunca zeram.
   failures            Int       @default(0)
+  /// O identificador de solicitante do último envio: a consulta do resultado incerto usa o mesmo.
+  sentRequesterId     String?   @map("sent_requester_id")
+  /// O que saiu no último envio, cifrado, até a confirmação (vira a versão aceita).
+  sentSealed          Bytes?    @map("sent_sealed")
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
 

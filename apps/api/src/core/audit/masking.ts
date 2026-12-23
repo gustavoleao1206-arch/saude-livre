@@ -353,7 +353,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   // ADR-0066: a decisão e a causa, sem o motivo digitado (fica cifrado no histórico do envio).
   'application.official_record_viewed': ['state'],
   'application.official_record_decided': ['decision', 'cause', 'from'],
-  'official_records.settings_changed': ['environment', 'enabled', 'enabledBefore', 'sendsFrom', 'credentialChanged'],
+  'official_records.settings_changed': ['environment', 'sending', 'sendingBefore', 'sendsFrom', 'credentialChanged'],
   'official_records.connection_tested': ['environment', 'code'],
   'application.official_records_listed': ['status', 'kind', 'late', 'from', 'to', 'count'],
   'crm.contact_list_viewed': ['list', 'results'],

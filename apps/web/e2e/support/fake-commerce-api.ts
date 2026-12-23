@@ -743,6 +743,7 @@ const ROUTES = [
     IDEM,
   ),
   route("POST", "official-records/applications/:id/decision", 200, (a, [id], _q, b) => a.records.decide(id!, b), IDEM),
+  route("POST", "official-records/resume", 200, (a, _i, _q, b) => a.records.resumeBatch(b), IDEM),
   route("POST", "official-records/external", 200, (a, _i, _q, b) => a.records.markExternal(b), IDEM),
   route("GET", "official-records/settings", 200, (a) => a.records.settings()),
   route("PUT", "official-records/settings/:id", 200, (a, [id], _q, b) => a.records.saveSettings(id!, b), IDEM),

@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useState, type MouseEvent } from "react";
+import { useCallback, useRef, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import { Building2, Network, RefreshCw, Settings2 } from "lucide-react";
 import { toast } from "sonner";
@@ -33,14 +33,16 @@ import { oneOf, useFinanceUrl as useUrl, useRemembered, validDate, validId } fro
 import { useList } from "@/features/finance/workspace/use-list";
 import { useDebounced, useLoad } from "@/features/purchases/shared";
 import { useHydrated } from "@/hooks/use-hydrated";
+import { problemMessage } from "@/lib/api/problem";
 import { formatDateTimeIn } from "@/lib/format";
 import { useSession } from "@/lib/session/session-provider";
 import { createOfficialRecordsData } from "./data";
 import { ExternalBatchDialog } from "./dialogs";
 import { ItemAction, useAct } from "./actions";
 import { SendPanel } from "./panel";
+import { rememberSends } from "./return";
 import { useOfficialRecordsView } from "./rollout";
-import { connection, deadline, ENVIRONMENT_NAMES, SETTINGS_PATH, STATE_TONES } from "./view";
+import { canRetryTogether, connection, deadline, ENVIRONMENT_NAMES, SETTINGS_PATH, STATE_TONES } from "./view";
 import { useRefresh } from "./use-refresh";
 
 const TITLE = "Envio ao DATASUS";
@@ -113,9 +115,18 @@ function Workspace() {
   const timezone = active?.timezone ?? "America/Maceio";
   const network = session.networkPermissions.includes("applications.read") && session.units.length > 1;
   const all = network && params.get("escopo") === "rede";
-  const group = (Object.keys(GROUPS) as C.OfficialRecordGroup[]).find((g) => GROUPS[g] === params.get("grupo")) ?? null;
+  // Indicador, situação e prazo são três jeitos de olhar as mesmas doses: vale um por vez, e o número é o de linhas.
   const state = oneOf(C.OFFICIAL_RECORD_STATES, params.get("situacao"));
-  const due = params.get("prazo") === "atrasadas" ? "late" : params.get("prazo") === "perto" ? "soon" : null;
+  const group =
+    (!state && (Object.keys(GROUPS) as C.OfficialRecordGroup[]).find((g) => GROUPS[g] === params.get("grupo"))) || null;
+  const due =
+    state || group
+      ? null
+      : params.get("prazo") === "atrasadas"
+        ? "late"
+        : params.get("prazo") === "perto"
+          ? "soon"
+          : null;
   const period = oneOf(["hoje", "7", "30", "datas"] as const, params.get("periodo")) ?? "";
   const custom = period === "datas";
   const from = custom
@@ -164,7 +175,12 @@ function Workspace() {
     setPicked([]);
     update(values);
   };
+  const look = (by: "grupo" | "situacao" | "prazo", value: string | null) =>
+    change({ grupo: null, situacao: null, prazo: null, [by]: value });
+  /** A leitura que a pessoa pediu para renovar: a atualização automática não acende o botão. */
+  const [stale, setStale] = useState<string>();
   const refresh = () => {
+    setStale(shown?.refreshedAt);
     overview.reload();
     list.refresh();
   };
@@ -226,6 +242,34 @@ function Workspace() {
   const batchable = decides ? list.items.filter((i) => i.state === "before_start") : [];
   const selected = batchable.filter((i) => picked.includes(i.id)).map((i) => i.id);
   const check = batchable.length > 0;
+  // Depois de uma queda da RNDS, várias param juntas: tentam de novo de uma vez, sem clicar uma a uma.
+  const stuck =
+    !all && session.permissions.includes("applications.write") ? list.items.filter(canRetryTogether).slice(0, 100) : [];
+  const resuming = useRef(false);
+  const [retrying, setRetrying] = useState(false);
+  /** A lista como estava quando o pedido deu certo: o botão só volta com a leitura nova. */
+  const [retried, setRetried] = useState<unknown>();
+  const retryAll = async () => {
+    if (resuming.current || retried === list.items) return;
+    resuming.current = true;
+    setRetrying(true);
+    try {
+      const result = await data.resumeBatch({
+        unitId: session.activeUnitId!,
+        applicationIds: stuck.map((i) => i.applicationId),
+      });
+      setRetried(list.items);
+      toast.success(
+        `${plural(result.resumed, "dose voltou", "doses voltaram")} para a fila.${result.skipped ? ` ${plural(result.skipped, "mudou", "mudaram")} de situação antes disso.` : ""}`,
+      );
+    } catch (error) {
+      toast.error(problemMessage(error));
+    } finally {
+      resuming.current = false;
+      setRetrying(false);
+      refresh();
+    }
+  };
   const toggle = (id: string, on: boolean) => setPicked((p) => (on ? [...p, id] : p.filter((x) => x !== id)));
 
   const open = (id: string) => update({ dose: id });
@@ -256,7 +300,7 @@ function Workspace() {
           )}
           {shown?.canConfigure && (
             <Button variant="outline" className="rounded-lg bg-card" asChild>
-              <Link href={SETTINGS_PATH}>
+              <Link href={SETTINGS_PATH} onClick={rememberSends}>
                 <Settings2 aria-hidden="true" />
                 Configuração
               </Link>
@@ -269,17 +313,22 @@ function Workspace() {
       {!shown && !overview.error && <Loading rows={2} />}
       {shown && counts && (
         <>
-          <Channel overview={shown} timezone={timezone} busy={overview.loading} onRefresh={refresh} />
+          <Channel
+            overview={shown}
+            timezone={timezone}
+            busy={overview.loading && stale === shown.refreshedAt}
+            onRefresh={refresh}
+          />
           <Metrics
             label="Aplicações por situação do envio"
             items={C.OFFICIAL_RECORD_GROUPS.map((g) => ({
               key: g,
               label: C.OFFICIAL_RECORD_GROUP_LABELS[g],
               value: counts[g].toLocaleString("pt-BR"),
-              hint: g === "confirmed" && shown.environment !== "production" ? "Sem valor oficial" : GROUP_HINTS[g],
+              hint: g === "confirmed" && isTrial(shown.environment) ? "Sem valor oficial" : GROUP_HINTS[g],
               tone: tone(g, counts[g], shown.environment),
               active: group === g,
-              onSelect: () => change({ grupo: group === g ? null : GROUPS[g], situacao: null }),
+              onSelect: () => look("grupo", group === g ? null : GROUPS[g]),
             }))}
           />
           {(shown.late > 0 || shown.dueSoon > 0) && (
@@ -297,7 +346,7 @@ function Workspace() {
                       key={key}
                       type="button"
                       aria-pressed={due === key}
-                      onClick={() => change({ prazo: due === key ? null : param })}
+                      onClick={() => look("prazo", due === key ? null : param)}
                       className={cn(
                         "min-h-8 rounded-md border bg-card px-2.5 font-medium outline-none hover:border-primary/60 focus-visible:ring-2 focus-visible:ring-ring",
                         key === "late" && "border-danger/50 text-danger",
@@ -359,7 +408,7 @@ function Workspace() {
                 ["", "Todas"],
                 ...C.OFFICIAL_RECORD_STATES.map((k) => [k, C.OFFICIAL_RECORD_STATE_LABELS[k]] as const),
               ]}
-              onChange={(v) => change({ situacao: v || null, grupo: null })}
+              onChange={(v) => look("situacao", v || null)}
             />
             <Choice
               label="Vacina"
@@ -383,6 +432,19 @@ function Workspace() {
         <AppliedFilters items={applied} onClear={clear} />
       </div>
 
+      {stuck.length > 1 && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-4 py-2.5 text-sm">
+          <span>{stuck.length} doses pararam nesta lista e podem ser enviadas de novo.</span>
+          <Button
+            size="sm"
+            variant="outline"
+            loading={retrying || retried === list.items}
+            onClick={() => void retryAll()}
+          >
+            Tentar todas de novo ({stuck.length})
+          </Button>
+        </div>
+      )}
       {check && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-4 py-2.5 text-sm">
           <label className="flex min-h-8 items-center gap-3">
@@ -542,12 +604,15 @@ function Workspace() {
   );
 }
 
+/** Homologação e demonstração: o que foi aceito não tem valor oficial. Sem ambiente liberado, nada disso se aplica. */
+const isTrial = (environment: C.OfficialRecordEnvironment | null) =>
+  environment === "homologation" || environment === "simulated";
 function tone(group: C.OfficialRecordGroup, total: number, environment: C.OfficialRecordEnvironment | null): Tone {
   if (!total) return "neutral";
   if (group === "action") return "danger";
   if (group === "review") return "warning";
   if (group === "processing") return "info";
-  return environment === "production" ? "success" : "neutral";
+  return isTrial(environment) ? "neutral" : "success";
 }
 
 /** Ambiente, conexão e a última confirmação, numa faixa só. A homologação e a simulação ficam em destaque. */
@@ -564,10 +629,12 @@ function Channel({
 }) {
   const link = connection(overview.units);
   const { environment } = overview;
-  const trial = environment === "homologation" || environment === "simulated";
+  const time = new Intl.DateTimeFormat("pt-BR", { timeStyle: "short", timeZone: timezone }).format(
+    new Date(overview.refreshedAt),
+  );
   return (
     <section aria-label="Conexão com a RNDS" className="overflow-hidden rounded-xl border bg-card">
-      {trial && (
+      {environment && isTrial(environment) && (
         <p className="border-b border-warning/40 bg-warning-soft px-4 py-2 text-sm text-warning">
           <strong className="font-semibold">{ENVIRONMENT_NAMES[environment]}.</strong>{" "}
           {environment === "homologation"
@@ -594,13 +661,15 @@ function Channel({
             </dd>
           </div>
         </dl>
-        <Button variant="ghost" size="sm" loading={busy} onClick={onRefresh} aria-label="Atualizar agora">
+        <Button
+          variant="ghost"
+          size="sm"
+          loading={busy}
+          onClick={onRefresh}
+          aria-label={`Atualizar agora. Última leitura às ${time}`}
+        >
           <RefreshCw aria-hidden="true" />
-          <span className="tabular-nums">
-            {new Intl.DateTimeFormat("pt-BR", { timeStyle: "short", timeZone: timezone }).format(
-              new Date(overview.refreshedAt),
-            )}
-          </span>
+          <span className="tabular-nums">{time}</span>
         </Button>
       </div>
       {link.tone !== "success" && environment !== "simulated" && (

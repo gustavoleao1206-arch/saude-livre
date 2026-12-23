@@ -170,7 +170,12 @@ export const DECRYPTED_COLUMNS: Readonly<Record<string, DecryptedColumn>> = {
     needs: ['application_id', 'patient_person_id'],
     open: openForApplication,
   },
-  // ADR-0066: o motivo de cada decisão e o documento aceito pela RNDS, com o mesmo vínculo.
+  // ADR-0066: o que saiu e ainda não teve resposta, o motivo de cada decisão e o documento aceito, com o mesmo vínculo.
+  'rnds_outbox.sent_sealed': {
+    as: 'sent',
+    needs: ['application_id', 'patient_person_id'],
+    open: openForApplication,
+  },
   'rnds_events.detail_sealed': {
     as: 'detail',
     needs: ['application_id', 'patient_person_id'],

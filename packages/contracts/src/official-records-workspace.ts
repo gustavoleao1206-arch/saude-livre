@@ -121,6 +121,8 @@ export const OFFICIAL_RECORD_ACTIONS = [
   'retry',
   'check',
   'decide_exclusion',
+  /** A RNDS recusou a exclusão ou a retificação: a pessoa pode desistir e deixar o registro como está. */
+  'keep_record',
   'mark_external',
   'release',
   'replace',
@@ -381,7 +383,8 @@ const decision = { reason: cleanText(10, 300), confirm: z.literal(true, { error:
 /**
  * `POST /official-records/applications/:id/decision` (`applications.reverse`, `Idempotency-Key`): o que só uma pessoa decide.
  * - `replace`: retifica a dose aceita (uma vez, regra da RNDS), com os cadastros já corrigidos;
- * - `exclude` / `keep`: a dose estornada depois do envio;
+ * - `exclude` / `keep`: a dose estornada depois do envio; `keep` também encerra a exclusão ou a retificação que a RNDS
+ *   recusou, e o registro fica lá como está;
  * - `external`: já foi registrada por outra via, nunca será enviada por aqui;
  * - `release`: anterior ao início do envio e comprovadamente sem registro; entra na fila.
  */
@@ -413,6 +416,19 @@ export const OfficialRecordExternalBatchResponseSchema = z
   .object({ marked: count, skipped: count })
   .meta({ id: 'OfficialRecordExternalBatchResponse' });
 export type OfficialRecordExternalBatchResponse = z.infer<typeof OfficialRecordExternalBatchResponseSchema>;
+
+/** `POST /official-records/resume` (`applications.write`): tenta de novo, em lote, o que parou e pode ser reenviado. */
+export const OfficialRecordResumeBatchRequestSchema = z
+  .object({
+    unitId: UuidSchema,
+    applicationIds: z.array(UuidSchema).min(1, 'Selecione ao menos uma aplicação').max(100, 'No máximo 100 por vez'),
+  })
+  .meta({ id: 'OfficialRecordResumeBatchRequest' });
+export type OfficialRecordResumeBatchRequest = z.input<typeof OfficialRecordResumeBatchRequestSchema>;
+export const OfficialRecordResumeBatchResponseSchema = z
+  .object({ resumed: count, skipped: count })
+  .meta({ id: 'OfficialRecordResumeBatchResponse' });
+export type OfficialRecordResumeBatchResponse = z.infer<typeof OfficialRecordResumeBatchResponseSchema>;
 
 // ---------------------------------------------------------------- configuração
 

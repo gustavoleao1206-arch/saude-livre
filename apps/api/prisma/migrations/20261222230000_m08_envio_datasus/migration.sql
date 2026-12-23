@@ -1,6 +1,8 @@
 -- M08, Envio ao DATASUS (ADR-0066, T-0103; contratos 0.88.0). Só acréscimo: nenhuma linha da fila muda, nada é retransmitido.
 -- - `rnds_outbox` aceita a retificação (`replace`, uma por aplicação, como a RNDS), guarda a decisão da pessoa e a
 --   impressão digital do conteúdo recusado. A exclusão remota passa a exigir a decisão `exclude`, também no banco.
+--   Antes de transmitir, guarda o que vai sair (cifrado) e o identificador de solicitante usado: a consulta do resultado
+--   incerto procura o mesmo registro, mesmo que a credencial ou o cadastro mudem no meio.
 -- - `rnds_events`: o que aconteceu com cada envio (tentativas, consultas e decisões), só INSERT.
 -- - `rnds_versions`: cada documento aceito, cifrado, só INSERT.
 -- - `rnds_unit_settings`: a credencial de cada unidade por ambiente. Sem segredo: o certificado fica no cofre do A1.
@@ -16,6 +18,8 @@ ALTER TABLE "rnds_outbox"
   ADD COLUMN "checked_at" TIMESTAMPTZ(6),
   ADD COLUMN "absent_at" TIMESTAMPTZ(6),
   ADD COLUMN "failures" INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN "sent_requester_id" TEXT,
+  ADD COLUMN "sent_sealed" BYTEA,
   DROP CONSTRAINT "rnds_outbox_kind_check",
   DROP CONSTRAINT "rnds_outbox_skipped_check",
   DROP CONSTRAINT "rnds_outbox_context_sealed_check",
@@ -26,11 +30,14 @@ ALTER TABLE "rnds_outbox"
     ("decision" IS NULL AND "decided_at" IS NULL AND "decided_by" IS NULL AND "decision_cause" IS NULL)
     OR ("decided_at" IS NOT NULL AND "decided_by" IS NOT NULL AND (
       ("kind" = 'register' AND "decision" IN ('external', 'release') AND "decision_cause" IS NULL)
-      OR ("kind" = 'replace' AND "decision" = 'replace' AND "decision_cause" IS NULL)
+      OR ("kind" = 'replace' AND "decision" IN ('replace', 'keep') AND "decision_cause" IS NULL)
       OR ("kind" = 'cancel' AND "decision" = 'keep' AND "decision_cause" IS NULL)
       OR ("kind" = 'cancel' AND "decision" = 'exclude' AND "decision_cause" IN ('wrong_patient', 'duplicate'))))),
   ADD CONSTRAINT "rnds_outbox_failures_check" CHECK ("failures" >= 0),
   ADD CONSTRAINT "rnds_outbox_content_hash_check" CHECK ("content_hash" IS NULL OR octet_length("content_hash") = 32),
+  ADD CONSTRAINT "rnds_outbox_sent_check" CHECK (
+    ("sent_requester_id" IS NULL OR "sent_requester_id" ~ '^[0-9A-Za-z-]{1,40}$')
+    AND ("sent_sealed" IS NULL OR octet_length("sent_sealed") BETWEEN 16 AND 65536)),
   ADD CONSTRAINT "rnds_outbox_decided_by_fkey" FOREIGN KEY ("tenant_id", "decided_by")
     REFERENCES "users" ("tenant_id", "id") ON DELETE RESTRICT ON UPDATE RESTRICT;
 
@@ -76,10 +83,15 @@ BEGIN
     RAISE EXCEPTION 'rnds_outbox_immutable: mudança de envio não permitida (%→%)', OLD.status, NEW.status
       USING ERRCODE = 'check_violation', CONSTRAINT = 'rnds_outbox_immutable';
   END IF;
-  -- A decisão é de quem está na sessão; a fila (sem usuário) nunca decide.
+  -- A decisão é de quem está na sessão; a fila (sem usuário) nunca decide. A exclusão e a retificação autorizadas só
+  -- mudam para `keep`, e só depois de a RNDS recusar: o resultado incerto espera a consulta.
   IF (NEW.decision, NEW.decision_cause, NEW.decided_at, NEW.decided_by)
      IS DISTINCT FROM (OLD.decision, OLD.decision_cause, OLD.decided_at, OLD.decided_by)
-     AND (v_user IS NULL OR NEW.decided_by IS DISTINCT FROM v_user OR OLD.decision IN ('exclude', 'replace')) THEN
+     AND (v_user IS NULL OR NEW.decided_by IS DISTINCT FROM v_user
+       OR (coalesce(OLD.decision IN ('exclude', 'replace'), false)
+         AND NOT (NEW.decision = 'keep' AND OLD.status = 'error' AND NEW.status = 'skipped'
+           AND coalesce(OLD.last_error_code, '') NOT IN
+             ('RNDS-CONFERIR', 'RNDS-SEM-ID', 'RNDS-REDE', 'provider_error', 'RNDS-DUPLICADA')))) THEN
     RAISE EXCEPTION 'rnds_outbox_decision: a decisão sobre o envio é de quem está na sessão'
       USING ERRCODE = 'check_violation', CONSTRAINT = 'rnds_outbox_decision';
   END IF;
@@ -89,10 +101,10 @@ BEGIN
       USING ERRCODE = 'check_violation', CONSTRAINT = 'rnds_outbox_decision';
   END IF;
   -- Não enviada: a de aplicação estornada (o registro ou a retificação que não saiu), a já registrada por outra via e o
-  -- estorno mantido na RNDS.
+  -- registro mantido na RNDS como está (o estorno ou a retificação recusada).
   IF NEW.status = 'skipped' THEN
     SELECT (NEW.kind = 'register' AND NEW.decision IS NOT DISTINCT FROM 'external')
-        OR (NEW.kind = 'cancel' AND NEW.decision IS NOT DISTINCT FROM 'keep')
+        OR (NEW.kind IN ('cancel', 'replace') AND NEW.decision IS NOT DISTINCT FROM 'keep')
         OR EXISTS (
           SELECT 1 FROM public.vaccine_applications a
            WHERE NEW.kind IN ('register', 'replace') AND a.tenant_id = NEW.tenant_id AND a.id = NEW.application_id
@@ -112,7 +124,7 @@ END
 $$;
 REVOKE ALL ON FUNCTION "rnds_outbox_guard"() FROM PUBLIC, sl_app, sl_readonly;
 GRANT UPDATE ("decision", "decision_cause", "decided_at", "decided_by", "content_hash", "checked_at",
-  "absent_at", "failures") ON "rnds_outbox" TO sl_app;
+  "absent_at", "failures", "sent_requester_id", "sent_sealed") ON "rnds_outbox" TO sl_app;
 
 -- O contexto continua sendo informado uma vez, por quem aplicou. A exceção é a BCG informada antes desta versão: falta
 -- nela o contato com hanseníase, que o perfil oficial exige, e o envio parado por isso aceita o contexto completo.

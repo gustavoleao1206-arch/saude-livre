@@ -173,7 +173,11 @@ export class RndsWorld {
     certificateUntil?: Date,
   ): Promise<OfficialRecordUnitSettings> {
     await this.uploadCertificate(unitId, certificateUntil);
-    let res = await this.saveSettings(unitId, { requesterId, authorizedCnes: cnes });
+    const current = await this.db((tx) =>
+      tx.rndsUnitSettings.findFirst({ where: { unitId, environment: this.t.env.RNDS_ENVIRONMENT } }),
+    );
+    const version = current ? { version: current.version } : {};
+    let res = await this.saveSettings(unitId, { ...version, requesterId, authorizedCnes: cnes });
     expectStatus(res, 200);
     expectStatus(await this.admin.post(`/official-records/settings/${unitId}/test`), 200);
     const { credential } = OfficialRecordUnitSettingsSchema.parse(res.body);

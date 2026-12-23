@@ -15,8 +15,11 @@ ADR-0066, T-0103. Migração `20261222230000_m08_envio_datasus`, só de acrésci
   resolve cada um, os identificadores, as versões aceitas e o que mudou desde a última.
 - `POST /official-records/applications/:id/resume` (`applications.write`; `Idempotency-Key`): `retry` devolve à fila o que pode ser enviado;
   `check` antecipa a consulta do resultado incerto. O confirmado recebe 409 `application.official_record_not_retryable`.
+- `POST /official-records/resume` (`applications.write`; `Idempotency-Key`): até 100 aplicações paradas de uma unidade voltam à fila. O que mudou de
+  situação ou só pode ser conferido fica em `skipped`, sem erro.
 - `POST /official-records/applications/:id/decision` (`applications.reverse`; `Idempotency-Key`; motivo e confirmação): `replace`, `exclude` (com
-  a causa da NT 9/2021), `keep`, `external` e `release`. Nenhuma dose é excluída da RNDS sem isto.
+  a causa da NT 9/2021), `keep`, `external` e `release`. Nenhuma dose é excluída da RNDS sem isto. `keep` também encerra a exclusão ou a retificação que a
+  RNDS recusou (ação `keep_record`).
 - `POST /official-records/external` (`applications.reverse`): até 100 aplicações anteriores ao início do envio, já registradas por outra via.
 - `GET /official-records/settings`, `PUT /official-records/settings/:unitId` e `POST …/:unitId/test` (`admin.units.manage`): a credencial, o CNES
   autorizado, o início do envio e a conferência de cada unidade. O teste de conexão não cria dose. Nenhum segredo entra nem sai.

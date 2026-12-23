@@ -17,6 +17,8 @@ export interface OfficialRecordsData {
   detail(applicationId: string): Promise<C.OfficialRecordDetail>;
   /** `POST …/:id/resume` (`applications.write`): devolve à fila ou antecipa a consulta. */
   resume(applicationId: string, mode: "retry" | "check"): Promise<C.OfficialRecordDetail>;
+  /** `POST /official-records/resume` (`applications.write`): o que parou, em lote, de uma unidade. */
+  resumeBatch(input: C.OfficialRecordResumeBatchRequest): Promise<C.OfficialRecordResumeBatchResponse>;
   /** `POST …/:id/decision` (`applications.reverse`): retificar, excluir, manter, registrada por outra via ou liberar. */
   decide(applicationId: string, input: C.OfficialRecordDecisionRequest): Promise<C.OfficialRecordDetail>;
   /** `POST /official-records/external` (`applications.reverse`): as anteriores ao início, em lote. */
@@ -67,6 +69,14 @@ export function createOfficialRecordsData(session: C.SessionContext): OfficialRe
         await browserApi.POST("/api/v1/official-records/applications/{id}/resume", {
           params: { path: { id: uuid(id) }, header: creation() },
           body: parseInput(C.OfficialRecordResumeRequestSchema, { mode }),
+        }),
+      ),
+    resumeBatch: async (input) =>
+      parseData(
+        C.OfficialRecordResumeBatchResponseSchema,
+        await browserApi.POST("/api/v1/official-records/resume", {
+          params: { header: creation() },
+          body: parseInput(C.OfficialRecordResumeBatchRequestSchema, input),
         }),
       ),
     decide: async (id, input) =>

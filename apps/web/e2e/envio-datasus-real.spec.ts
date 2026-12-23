@@ -155,7 +155,11 @@ test("a venda não envia nada, a aplicação cria um registro, e corrigir o cada
       name: `Caixa Envio ${tag}`,
       unitId,
     });
-    await api("/cash/sessions", { registerId: register.id, openingAmount: "0.00" });
+    await api("/cash/sessions", {
+      unitId,
+      registerId: register.id,
+      countedAmount: "0.00",
+    } satisfies C.CashSessionOpenRequest);
   }
 
   // --- A venda paga: nenhum envio.

@@ -85,13 +85,19 @@ describe('RNDS: transmissor do RIA-R e configuração da unidade (banco de teste
       { status: 500, body: '<html>erro</html>' },
     ];
     for (const [index, reply] of replies.entries()) {
-      // Depois da primeira, a rodada confere a segunda ausência e só então tenta de novo.
       rnds.plan.push(reply);
       await w.queue();
       expect(rnds.posts()).toBe(index + 1);
       expect(rnds.hits.at(-1)!.path).toMatch(/^\/api\/identifier\?/);
       expect(await state(a.id)).toBe('uncertain');
+      // A segunda ausência libera um novo envio, com um intervalo que cresce a cada tentativa sem efeito.
       await w.advance(11 * MINUTE);
+      if (index > 0) {
+        await w.queue();
+        expect(rnds.posts()).toBe(index + 1);
+        expect(await state(a.id)).toBe('retrying');
+        await w.advance(61 * MINUTE);
+      }
     }
     expect(await w.queue()).toMatchObject({ confirmed: 1 });
     expect(rnds.valid(a.id)).toHaveLength(1);
@@ -122,7 +128,7 @@ describe('RNDS: transmissor do RIA-R e configuração da unidade (banco de teste
     await w.enableUnit(w.mcz, CNES.mcz);
     const a = await w.dose();
     for (let i = 0; i < 3; i += 1) {
-      rnds.plan.push({ status: 503, body: outcome('ERR999', 'Fora do ar') });
+      rnds.plan.push({ status: 429 });
       await w.queue();
       await w.advance(60 * MINUTE);
     }
@@ -130,6 +136,27 @@ describe('RNDS: transmissor do RIA-R e configuração da unidade (banco de teste
     await w.queue();
     expect(rnds.posts()).toBe(3);
     expectStatus(await w.resume(a.id, 'retry'), 200);
+    expect(await w.queue()).toMatchObject({ confirmed: 1 });
+
+    // Com erro do servidor e a RNDS dizendo que nada chegou, os envios também não se repetem para sempre.
+    const b = await w.dose({ dose: 'D2' });
+    const posts = rnds.posts();
+    for (let i = 0; i < 12; i += 1) {
+      rnds.plan.splice(0, rnds.plan.length, { status: 500 });
+      await w.queue();
+      await w.advance(20 * MINUTE);
+    }
+    expect((await w.detail(b.id)).item).toMatchObject({ state: 'exhausted', action: 'retry' });
+    expect(rnds.posts()).toBe(posts + 3);
+    // Em lote, só volta o que pode ser repetido.
+    rnds.plan.length = 0;
+    const lote = await w.gerente.post(
+      '/official-records/resume',
+      { unitId: w.mcz, applicationIds: [a.id, b.id] },
+      chave(),
+    );
+    expectStatus(lote, 200);
+    expect(lote.body).toEqual({ resumed: 1, skipped: 1 });
     expect(await w.queue()).toMatchObject({ confirmed: 1 });
   });
 
@@ -233,8 +260,26 @@ describe('RNDS: transmissor do RIA-R e configuração da unidade (banco de teste
     });
     expectProblem(await w.saveSettings(w.mcz, ligar), 409, 'resource.version_conflict');
 
+    // Pausar e retomar com o mesmo início, que já passou; e salvar outro campo com a RNDS fora do ar não desliga nada.
+    expectStatus(await w.saveSettings(w.mcz, { ...ligar, version: 2, enabled: false }), 200);
+    await w.advance(2 * 24 * 60 * MINUTE);
+    expectStatus(await w.saveSettings(w.mcz, { ...ligar, version: 3 }), 200);
+    await w.db((tx) =>
+      tx.rndsUnitSettings.updateMany({
+        where: { unitId: w.mcz },
+        data: { connectionOk: false, connectionCode: 'RNDS-INDISPONIVEL', connectionAt: w.t.clock.now() },
+      }),
+    );
+    const renovada = await w.saveSettings(w.mcz, { ...ligar, version: 4, validUntil: '2027-12-31' });
+    expectStatus(renovada, 200);
+    expect(OfficialRecordUnitSettingsSchema.parse(renovada.body)).toMatchObject({
+      channel: 'unavailable',
+      credential: { enabled: true, version: 5, validUntil: '2027-12-31' },
+    });
+    expectStatus(await w.admin.post(`/official-records/settings/${w.mcz}/test`), 200);
+
     // Trocar o número do solicitante derruba o teste: não continua ligada sem conferir.
-    const trocada = { ...ligar, version: 2, requesterId: '100' };
+    const trocada = { ...ligar, version: 5, requesterId: '100' };
     expectProblem(await w.saveSettings(w.mcz, trocada), 409, 'official_record.channel_not_ready');
     const parada = await w.saveSettings(w.mcz, { ...trocada, enabled: false });
     expectStatus(parada, 200);

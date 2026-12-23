@@ -206,6 +206,7 @@ function UnitCard({
           </h3>
           {editing || !credential ? (
             <CredentialForm
+              key={credential?.version ?? "nova"}
               value={value}
               data={data}
               onCancel={credential ? () => setEditing(false) : undefined}
@@ -325,15 +326,17 @@ function CredentialForm({
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   const latch = useRef(false);
-  const changed =
-    requesterId.trim() !== (credential?.requesterId ?? "") ||
-    cnes.trim() !== (credential?.authorizedCnes ?? "") ||
-    validUntil !== (credential?.validUntil ?? "");
-  // A mesma regra do servidor: só liga com tudo conferido e a conexão testada com esta credencial.
-  const canEnable = !!credential && value.readyToEnable && !changed;
-  const on = enabled && canEnable;
   const wasOn = !!credential?.enabled;
+  /** Outra credencial ou outro CNES: a conexão precisa ser testada de novo. A validade não muda o acesso. */
+  const swapped =
+    requesterId.trim() !== (credential?.requesterId ?? "") || cnes.trim() !== (credential?.authorizedCnes ?? "");
+  // A mesma regra do servidor: só liga com tudo conferido e a conexão testada com esta credencial. O que já está ligado
+  // continua ligado ao salvar outro campo, mesmo com a RNDS fora do ar.
+  const canEnable = !!credential && !swapped && (value.readyToEnable || wasOn);
+  const on = enabled && canEnable;
   const asks = on && (!wasOn || start !== started);
+  const pauses = wasOn && !on;
+  const dirty = !credential || swapped || validUntil !== (credential.validUntil ?? "") || on !== wasOn || asks;
   const save = async (event: FormEvent) => {
     event.preventDefault();
     if (latch.current) return;
@@ -400,7 +403,7 @@ function CredentialForm({
         <legend className="px-1 text-sm font-medium">Ligar o envio</legend>
         {!canEnable && (
           <p className="text-sm text-muted-foreground">
-            {changed || !credential
+            {swapped || !credential
               ? "Salve a credencial e teste a conexão antes de ligar."
               : "Resolva o que falta na lista ao lado e teste a conexão antes de ligar."}
           </p>
@@ -418,7 +421,11 @@ function CredentialForm({
           <>
             <Labeled
               label="Enviar as doses aplicadas a partir de"
-              help="As anteriores não saem sozinhas: ficam separadas para conferência."
+              help={
+                value.readyToEnable
+                  ? "As anteriores não saem sozinhas: ficam separadas para conferência."
+                  : "Para mudar o início, teste a conexão antes."
+              }
               error={errors.sendsFrom}
             >
               {(p) => (
@@ -426,12 +433,20 @@ function CredentialForm({
                   {...p}
                   type="datetime-local"
                   value={start}
-                  min={localMeasurement(new Date().toISOString(), unit.timezone)}
+                  readOnly={!value.readyToEnable}
+                  // Só um início novo não pode estar no passado: a unidade pausada volta com o início que já tinha.
+                  min={start === started ? undefined : localMeasurement(new Date().toISOString(), unit.timezone)}
                   onChange={(e) => setStart(e.target.value)}
                   className="max-w-64"
                 />
               )}
             </Labeled>
+            {!wasOn && started && (
+              <p className="rounded-lg bg-info-soft px-3 py-2 text-sm">
+                As doses aplicadas durante a pausa também serão enviadas. Se outro sistema enviou alguma delas, marque-a
+                antes como já registrada.
+              </p>
+            )}
             {asks && (
               <div>
                 <label className="flex items-start gap-3 text-sm">
@@ -451,10 +466,18 @@ function CredentialForm({
           </>
         )}
       </fieldset>
+      {pauses && (
+        <p role="status" className="rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning">
+          <strong className="font-semibold">Salvar vai pausar o envio desta unidade.</strong>{" "}
+          {swapped
+            ? "A credencial nova precisa ser testada antes de voltar a enviar."
+            : "As doses ficam guardadas na fila até você ligar de novo."}
+        </p>
+      )}
       <ErrorNotice error={error} />
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" loading={busy}>
-          Salvar
+        <Button type="submit" loading={busy} disabled={!dirty || busy}>
+          {pauses ? "Salvar e pausar" : "Salvar"}
         </Button>
         {onCancel && (
           <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>
