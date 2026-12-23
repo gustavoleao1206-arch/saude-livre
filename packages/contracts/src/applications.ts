@@ -204,6 +204,8 @@ export const ApplicationOptionsSchema = z
     lots: z.array(ApplicationLotOptionSchema),
     /** Sem lote elegível, causas encontradas na unidade, sem quantidades ou dados de terceiros. */
     rndsMissing: z.array(z.string()).optional(),
+    /** (0.88.0, ADR-0066) O que a tela já pode preencher, e a pergunta que só a BCG tem. */
+    ria: z.object({ maternalNotApplicable: z.boolean(), leprosyContact: z.boolean() }).optional(),
     lotUnavailability: z
       .array(z.enum(['empty', 'pending', 'reserved', 'blocked', 'recalled', 'expired', 'expired_vial']))
       .optional(),
@@ -312,6 +314,8 @@ export const RNDS_GROUP_CODES: readonly string[] = [
 export const RiaClinicalContextSchema = z.object({
   group: z.string().refine((v) => RNDS_GROUP_CODES.includes(v), 'Use o código ativo do grupo de atendimento da RNDS'),
   maternal: z.enum(['1', '2', '3']),
+  /** (0.88.0, ADR-0066) Contato com hanseníase: o perfil oficial só o exige na BCG. */
+  leprosyContact: z.boolean().optional(),
 });
 export type RiaClinicalContext = z.infer<typeof RiaClinicalContextSchema>;
 
@@ -400,8 +404,15 @@ export const OFFICIAL_RECORD_ENVIRONMENTS = ['simulated', 'homologation', 'produ
 export const OfficialRecordEnvironmentSchema = z.enum(OFFICIAL_RECORD_ENVIRONMENTS);
 export type OfficialRecordEnvironment = z.infer<typeof OfficialRecordEnvironmentSchema>;
 
+/** (0.88.0, ADR-0066) Por que uma linha `skipped` não segue: registrada por outra via, ou mantida depois do estorno. */
+export const OfficialRecordResolutionSchema = z.enum(['external', 'kept']);
+export type OfficialRecordResolution = z.infer<typeof OfficialRecordResolutionSchema>;
+
 const OfficialSendSchema = z.object({
   status: OfficialRecordStatusSchema,
+  resolution: OfficialRecordResolutionSchema.nullable().optional(),
+  /** (0.88.0) O estorno de dose já confirmada espera a decisão de uma pessoa: nada sai sozinho. */
+  awaitingDecision: z.boolean().optional(),
   /** Ambiente do transmissor que respondeu; `simulated` não tem valor oficial. */
   environment: OfficialRecordEnvironmentSchema.nullable(),
   /** Identificador devolvido pelo transmissor (só com `confirmed`). */
@@ -420,6 +431,8 @@ const OfficialSendSchema = z.object({
 export const ApplicationOfficialRecordSchema = OfficialSendSchema.extend({
   contextPending: z.boolean().optional(),
   cancellation: OfficialSendSchema.nullable(),
+  /** (0.88.0) A retificação da dose aceita (uma por registro, regra da RNDS). */
+  replacement: OfficialSendSchema.nullable().optional(),
 }).meta({ id: 'ApplicationOfficialRecord' });
 export type ApplicationOfficialRecord = z.infer<typeof ApplicationOfficialRecordSchema>;
 
@@ -427,12 +440,17 @@ export type ApplicationOfficialRecord = z.infer<typeof ApplicationOfficialRecord
  * Rótulo da situação para a tela. "Envio confirmado" só aparece com a confirmação de um ambiente real; a do transmissor
  * simulado diz que é simulação, sem valor oficial.
  */
-export const officialRecordLabel = (r: Pick<ApplicationOfficialRecord, 'status' | 'environment'>): string =>
-  r.status === 'confirmed' && r.environment === 'simulated'
-    ? 'Envio simulado (sem valor oficial)'
-    : r.status === 'confirmed' && r.environment === 'homologation'
-      ? 'Confirmado em homologação (sem valor oficial)'
-      : OFFICIAL_RECORD_STATUS_LABELS[r.status];
+export const officialRecordLabel = (
+  r: Pick<ApplicationOfficialRecord, 'status' | 'environment' | 'resolution' | 'awaitingDecision'>,
+): string => {
+  if (r.status === 'confirmed' && r.environment === 'simulated') return 'Envio simulado (sem valor oficial)';
+  if (r.status === 'confirmed' && r.environment === 'homologation')
+    return 'Confirmado em homologação (sem valor oficial)';
+  if (r.resolution === 'external') return 'Registrada por outra via';
+  if (r.resolution === 'kept') return 'Mantida na RNDS';
+  if (r.awaitingDecision) return 'Aguardando decisão sobre a exclusão';
+  return OFFICIAL_RECORD_STATUS_LABELS[r.status];
+};
 
 export const VaccineApplicationSchema = z
   .object({

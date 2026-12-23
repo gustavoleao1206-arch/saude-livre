@@ -266,6 +266,10 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'package_term_signers',
       // M09 C-27b: o envio à RNDS só muda as colunas da fila (privilégio por coluna).
       'rnds_outbox',
+      // ADR-0066: o acontecido e a versão só recebem inclusão; da credencial, só as colunas dela mudam.
+      'rnds_events',
+      'rnds_versions',
+      'rnds_unit_settings',
       // M07a (ADR-0018 e ADR-0019): nenhuma tabela da agenda deixa mudar o tenant (privilégio por coluna ou só
       // inclusão); a grade troca os horários e as exceções por exclusão e inclusão.
       'unit_schedule_settings',
@@ -634,6 +638,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         package_term_documents: 1,
         package_term_signers: 1,
         rnds_outbox: 1,
+        rnds_events: 1,
+        rnds_versions: 1,
+        rnds_unit_settings: 1,
         unit_schedule_settings: 1,
         unit_opening_hours: 1,
         unit_schedule_exceptions: 1,
@@ -1895,6 +1902,28 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.applicationId,
         t.unitId,
       ],
+      rnds_events: (t) => [
+        `INSERT INTO rnds_events (tenant_id, application_id, outbox_id, kind)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'resumed')`,
+        t.tenantId,
+        t.applicationId,
+        t.rndsOutboxId,
+      ],
+      // Uma versão por envio: no controle, o envio é de uma aplicação nova.
+      rnds_versions: (t) => [
+        `INSERT INTO rnds_versions (tenant_id, application_id, outbox_id, number, environment, external_id, confirmed_at)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 1, 'simulated', 'SIM-CONTROLE', now())`,
+        t.tenantId,
+        t.applicationId,
+        t.rndsOutboxId,
+      ],
+      rnds_unit_settings: (t) => [
+        `INSERT INTO rnds_unit_settings (tenant_id, unit_id, environment, requester_id, authorized_cnes, updated_by)
+         VALUES ($1::uuid, $2::uuid, 'production', 'SOLICITANTE-1', '1234567', $3::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.userId,
+      ],
       unit_schedule_settings: (t) => [
         `INSERT INTO unit_schedule_settings (tenant_id, unit_id, slot_minutes, capacity_per_slot, updated_by)
          VALUES ($1::uuid, $2::uuid, 15, 1, $3::uuid)`,
@@ -2161,7 +2190,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
               });
             }
             // M09 C-27b: o envio é de uma aplicação nova (a do fixture já tem o seu).
-            if (table === 'rnds_outbox') {
+            if (table === 'rnds_outbox' || table === 'rnds_versions') {
               const [appSql, ...appParams] = inserts.vaccine_applications(b);
               appParams[8] = await postStock(tx, {
                 unitId: b.unitId,
@@ -2172,6 +2201,15 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
               });
               const [created] = await tx.$queryRawUnsafe<{ id: string }[]>(`${appSql} RETURNING id`, ...appParams);
               params[1] = created!.id;
+              if (table === 'rnds_versions') {
+                const [outboxSql, ...outboxParams] = inserts.rnds_outbox(b);
+                outboxParams[1] = created!.id;
+                const [outbox] = await tx.$queryRawUnsafe<{ id: string }[]>(
+                  `${outboxSql} RETURNING id`,
+                  ...outboxParams,
+                );
+                params[2] = outbox!.id;
+              }
             }
             // M09: o item do pacote entra só junto com uma versão nova da mesma transação (a 2, seguinte à do fixture).
             if (table === 'vaccine_package_items') {

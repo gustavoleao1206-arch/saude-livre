@@ -73,6 +73,10 @@ export const VOLATILE_COLUMNS: ReadonlySet<string> = new Set([
   'rnds_outbox.last_attempt_at',
   'rnds_outbox.last_error_code',
   'rnds_outbox.last_error_message',
+  // ADR-0066: a consulta do resultado incerto e a conferência local também não mudam dado da rede.
+  'rnds_outbox.failures',
+  'rnds_outbox.checked_at',
+  'rnds_outbox.absent_at',
   'rnds_outbox.updated_at',
 ]);
 

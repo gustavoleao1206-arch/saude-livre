@@ -794,6 +794,37 @@ export const PROBLEM_CODES = [
     status: 409,
     message: 'Só o envio que ainda aguarda assinaturas pode ser cancelado. O termo assinado é preservado.',
   },
+  /** (0.88.0, ADR-0066) Envio ao DATASUS: as decisões e a configuração de cada unidade. */
+  {
+    code: 'official_record.not_allowed',
+    status: 409,
+    message: 'A situação deste envio mudou. Atualize a tela e confira antes de continuar.',
+  },
+  {
+    code: 'official_record.already_replaced',
+    status: 409,
+    message: 'A RNDS aceita uma retificação por registro, e esta dose já foi retificada.',
+  },
+  {
+    code: 'official_record.nothing_to_replace',
+    status: 422,
+    message: 'Nada mudou desde o registro aceito pela RNDS. Corrija o cadastro antes de retificar.',
+  },
+  {
+    code: 'official_record.incomplete',
+    status: 422,
+    message: 'Ainda falta um dado obrigatório. Complete o cadastro indicado e tente de novo.',
+  },
+  {
+    code: 'official_record.channel_not_ready',
+    status: 409,
+    message: 'A unidade ainda não está pronta para enviar. Resolva as pendências indicadas na configuração.',
+  },
+  {
+    code: 'official_record.start_in_past',
+    status: 422,
+    message: 'O início do envio não pode ficar no passado. Doses já aplicadas são conferidas uma a uma.',
+  },
   {
     code: 'application.official_record_not_retryable',
     status: 409,

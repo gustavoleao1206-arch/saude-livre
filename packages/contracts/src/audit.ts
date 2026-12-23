@@ -394,6 +394,11 @@ export const AUDIT_ACTIONS = [
   'application.official_record_retried',
   'application.official_context_completed',
   'application.official_records_listed',
+  // M08 (0.88.0, ADR-0066): o painel lateral, as decisões e a configuração do envio de cada unidade.
+  'application.official_record_viewed',
+  'application.official_record_decided',
+  'official_records.settings_changed',
+  'official_records.connection_tested',
   // M07a (0.13.0, ADR-0018 e ADR-0019).
   'appointment.schedule_updated',
   // M07c (0.49.0, ADR-0044).
@@ -907,6 +912,10 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'application.official_record_retried': 'Envio oficial da aplicação reprocessado',
   'application.official_context_completed': 'Contexto da RNDS completado pelo aplicador',
   'application.official_records_listed': 'Painel dos envios oficiais consultado',
+  'application.official_record_viewed': 'Envio oficial de uma aplicação consultado',
+  'application.official_record_decided': 'Decisão sobre o envio oficial registrada',
+  'official_records.settings_changed': 'Configuração do envio ao DATASUS alterada',
+  'official_records.connection_tested': 'Conexão com a RNDS testada',
   'appointment.schedule_updated': 'Grade de agendamento da unidade alterada',
   'appointment.schedule_reset': 'Unidade voltou ao horário padrão da rede',
   'appointment.service_started': 'Atendimento iniciado',

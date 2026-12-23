@@ -74,6 +74,7 @@ sl_wipe_tenant_data() {
       "fixed_assets", "fixed_asset_moves", "fixed_asset_undone_disposals",
       "vaccine_packages", "vaccine_package_versions", "vaccine_package_items", "package_terms", "package_contracts",
       "package_term_settings", "package_term_documents", "package_term_signers", "rnds_outbox",
+      "rnds_events", "rnds_versions", "rnds_unit_settings",
       "unit_schedule_settings", "unit_opening_hours", "unit_schedule_exceptions", "appointments", "appointment_items",
       "appointment_reservations", "appointment_contacts", "outbound_messages", "outbound_message_events",
       "service_message_opt_outs", "held_message_events", "patient_legacy_refs", "calendar_feeds",

@@ -399,7 +399,7 @@ describe('Aplicações: envio oficial à RNDS simulado (sl_test)', () => {
     ]);
   });
 
-  it('estorno: já enviada, o cancelamento entra na fila; estornada antes do envio, nada sai', async () => {
+  it('estorno: já enviada, a exclusão espera a decisão de uma pessoa; estornada antes do envio, nada sai', async () => {
     const paga = await venda(true);
     const d = await doses(paga.id);
     const enviada = await aplicar(d[0]!.id);
@@ -410,8 +410,18 @@ describe('Aplicações: envio oficial à RNDS simulado (sl_test)', () => {
     expectStatus(res, 200);
     expect(VaccineApplicationSchema.parse(res.body).officialRecord).toMatchObject({
       status: 'confirmed',
-      cancellation: { status: 'pending', attempts: 0 },
+      cancellation: { status: 'pending', attempts: 0, awaitingDecision: true },
     });
+    // ADR-0066: nada é excluído sozinho.
+    expect(await fila()).toMatchObject({ confirmed: 0, failed: 0 });
+    expectStatus(
+      await admin.post(
+        `/official-records/applications/${enviada.id}/decision`,
+        { decision: 'exclude', cause: 'wrong_patient', reason: 'Registro na pessoa errada', confirm: true },
+        chave(),
+      ),
+      200,
+    );
     expect(await fila()).toMatchObject({ confirmed: 1, failed: 0 });
     const cancelada = await envio(enviada.id);
     expect(cancelada.cancellation).toMatchObject({ status: 'confirmed', environment: 'simulated' });
@@ -447,7 +457,8 @@ describe('Aplicações: envio oficial à RNDS simulado (sl_test)', () => {
     const claim = internals.claim.bind(queue);
     const reserva = vi.spyOn(internals, 'claim').mockImplementation(async (...args: unknown[]) => {
       const claimed = await claim(...args);
-      await suspendTenant(owner, { slug, reason: 'Suspensão fictícia do teste', operator }, t.clock.now());
+      // A segunda reserva da rodada já encontra a rede suspensa e volta vazia.
+      if (claimed) await suspendTenant(owner, { slug, reason: 'Suspensão fictícia do teste', operator }, t.clock.now());
       return claimed;
     });
     try {

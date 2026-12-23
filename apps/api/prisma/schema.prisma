@@ -4553,7 +4553,7 @@ model RndsOutbox {
   id                  String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
   applicationId       String    @map("application_id") @db.Uuid
   unitId              String    @map("unit_id") @db.Uuid
-  /// register | cancel
+  /// register | replace | cancel
   kind                String
   /// pending | processing | confirmed | error | skipped
   status              String    @default("pending")
@@ -4572,12 +4572,97 @@ model RndsOutbox {
   nextAttemptAt       DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
   processingStartedAt DateTime? @map("processing_started_at") @db.Timestamptz(6)
   confirmedAt         DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  /// (ADR-0066) external | release (registro) | replace | exclude | keep (estorno): sempre de uma pessoa.
+  decision            String?
+  /// wrong_patient | duplicate
+  decisionCause       String?   @map("decision_cause")
+  decidedAt           DateTime? @map("decided_at") @db.Timestamptz(6)
+  decidedBy           String?   @map("decided_by") @db.Uuid
+  /// HMAC do conteúdo recusado: mudou o cadastro, a dose volta sozinha para a fila.
+  contentHash         Bytes?    @map("content_hash")
+  checkedAt           DateTime? @map("checked_at") @db.Timestamptz(6)
+  /// Quando a RNDS respondeu que o registro não existe (a repetição exige duas respostas iguais).
+  absentAt            DateTime? @map("absent_at") @db.Timestamptz(6)
+  /// Falhas passageiras seguidas: o intervalo e o limite. As tentativas (`attempts`) nunca zeram.
+  failures            Int       @default(0)
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
 
   @@unique([tenantId, id])
   @@unique([tenantId, applicationId, kind], map: "rnds_outbox_application_kind_key")
   @@map("rnds_outbox")
+}
+
+/// (ADR-0066) O que aconteceu com cada envio: tentativas, consultas e decisões. Só INSERT.
+model RndsEvent {
+  tenantId      String    @map("tenant_id") @db.Uuid
+  id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  applicationId String    @map("application_id") @db.Uuid
+  outboxId      String    @map("outbox_id") @db.Uuid
+  /// confirmed | rejected | postponed | uncertain | blocked | resumed | decision
+  kind          String
+  occurredAt    DateTime  @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  actorUserId   String?   @map("actor_user_id") @db.Uuid
+  environment   String?
+  code          String?
+  httpStatus    Int?      @map("http_status")
+  externalId    String?   @map("external_id")
+  nextAttemptAt DateTime? @map("next_attempt_at") @db.Timestamptz(6)
+  decision      String?
+  /// Motivo da decisão, cifrado e preso à pessoa da aplicação.
+  detailSealed  Bytes?    @map("detail_sealed")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, applicationId, occurredAt], map: "rnds_events_application_idx")
+  @@map("rnds_events")
+}
+
+/// (ADR-0066) Cada documento aceito pela RNDS, cifrado. Só INSERT.
+model RndsVersion {
+  tenantId           String   @map("tenant_id") @db.Uuid
+  id                 String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  applicationId      String   @map("application_id") @db.Uuid
+  outboxId           String   @map("outbox_id") @db.Uuid
+  number             Int
+  environment        String
+  externalId         String   @map("external_id")
+  replacesExternalId String?  @map("replaces_external_id")
+  documentSealed     Bytes?   @map("document_sealed")
+  confirmedAt        DateTime @map("confirmed_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, applicationId, number], map: "rnds_versions_number_key")
+  @@unique([tenantId, outboxId], map: "rnds_versions_outbox_key")
+  @@unique([tenantId, environment, externalId], map: "rnds_versions_external_id_key")
+  @@map("rnds_versions")
+}
+
+/// (ADR-0066) A credencial da RNDS de cada unidade, por ambiente. Sem segredo: o certificado é o A1 do CNPJ.
+model RndsUnitSettings {
+  tenantId       String    @map("tenant_id") @db.Uuid
+  id             String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId         String    @map("unit_id") @db.Uuid
+  /// homologation | production
+  environment    String
+  requesterId    String    @map("requester_id")
+  authorizedCnes String    @map("authorized_cnes") @db.Char(7)
+  validUntil     DateTime? @map("valid_until") @db.Date
+  /// A partir de quando só o CRM envia as doses da unidade.
+  sendsFrom      DateTime? @map("sends_from") @db.Timestamptz(6)
+  enabled        Boolean   @default(false)
+  soleSenderAt   DateTime? @map("sole_sender_at") @db.Timestamptz(6)
+  soleSenderBy   String?   @map("sole_sender_by") @db.Uuid
+  connectionAt   DateTime? @map("connection_at") @db.Timestamptz(6)
+  connectionOk   Boolean?  @map("connection_ok")
+  connectionCode String?   @map("connection_code")
+  version        Int       @default(1)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy      String    @map("updated_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, unitId, environment], map: "rnds_unit_settings_unit_key")
+  @@map("rnds_unit_settings")
 }
 
 /// MIG-01 (ADR-0023): o código do paciente no sistema de origem. Só inclusão; a importação é idempotente por ele.

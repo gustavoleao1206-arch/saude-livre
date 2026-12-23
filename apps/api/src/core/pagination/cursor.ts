@@ -77,6 +77,8 @@ export type NameCursorList =
   | 'crm_contact_list'
   | 'crm_contacts'
   | 'official_records'
+  // ADR-0066: o envio ao DATASUS por aplicação (a posição leva a prioridade e o prazo).
+  | 'official_record_applications'
   // M10c (ADR-0030): o extrato e os fechamentos do acerto entre CNPJs.
   | 'intercompany_entries'
   | 'intercompany_closings'

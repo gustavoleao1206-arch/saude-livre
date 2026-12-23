@@ -1,5 +1,38 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.88.0 — 2026-12-22 (Envio ao DATASUS)
+
+ADR-0066, T-0103. Migração `20261222230000_m08_envio_datasus`, só de acréscimo: colunas em `rnds_outbox` e as tabelas `rnds_events`,
+`rnds_versions` e `rnds_unit_settings`. As rotas anteriores (`GET /official-records`, `…/retry` e `…/official-record/*`) continuam.
+
+### Novo
+- `POST /official-records/overview` (`applications.read`) → `OfficialRecordOverview`: totais por grupo contando aplicações distintas, atrasadas e
+  perto do prazo, a conexão de cada unidade, o ambiente e a última confirmação. A busca vai no corpo: pode ser o nome de uma pessoa.
+  `revision` muda quando algum envio muda: a tela consulta só o resumo e relê a lista, que é auditada, quando a marca é outra.
+- `POST /official-records/applications/search` (`applications.read`; auditada) → `OfficialRecordApplicationPage`: uma linha por aplicação, com o
+  que exige ação e o que está perto do prazo primeiro, e **uma** ação por linha, já filtrada pela permissão de quem lê.
+- `GET /official-records/applications/:id` (auditada) → `OfficialRecordDetail`: a sequência do que aconteceu, os motivos com o cadastro que
+  resolve cada um, os identificadores, as versões aceitas e o que mudou desde a última.
+- `POST /official-records/applications/:id/resume` (`applications.write`; `Idempotency-Key`): `retry` devolve à fila o que pode ser enviado;
+  `check` antecipa a consulta do resultado incerto. O confirmado recebe 409 `application.official_record_not_retryable`.
+- `POST /official-records/applications/:id/decision` (`applications.reverse`; `Idempotency-Key`; motivo e confirmação): `replace`, `exclude` (com
+  a causa da NT 9/2021), `keep`, `external` e `release`. Nenhuma dose é excluída da RNDS sem isto.
+- `POST /official-records/external` (`applications.reverse`): até 100 aplicações anteriores ao início do envio, já registradas por outra via.
+- `GET /official-records/settings`, `PUT /official-records/settings/:unitId` e `POST …/:unitId/test` (`admin.units.manage`): a credencial, o CNES
+  autorizado, o início do envio e a conferência de cada unidade. O teste de conexão não cria dose. Nenhum segredo entra nem sai.
+- `rndsPrivateDose`, `RNDS_PRIVATE_DOSES` e `RNDS_PRIVATE_COMBINATIONS`: as doses que a planilha do PNI (versão 5, 27/11/2026) admite para cada
+  vacina no serviço privado. Sem correspondência, `null`: nunca um código parecido. `RNDS_TERMINOLOGY` guarda as versões e quando conferir de novo.
+- `ApplicationOptions.ria` (o que a tela já pode preencher) e `RiaClinicalContext.leprosyContact`, que o perfil oficial exige só na BCG.
+- `OfficialSend.resolution` e `awaitingDecision`, `ApplicationOfficialRecord.replacement`, `OfficialRecordKind` com `replace` e
+  `OFFICIAL_RECORD_KIND_LABELS`. Todos opcionais: a tela anterior continua valendo.
+- Seis códigos `official_record.*` e quatro ações de auditoria.
+
+### Muda
+- `RNDS_IMMUNOBIOLOGICALS`: 68, 73 e 92 passam a inativos, como na tabela oficial 1.0.0, e entra o 119 (clesrovimabe). A vacina já cadastrada com
+  um código inativo continua no catálogo, mas a dose dela fica pendente até a troca do código.
+- O estorno de dose já confirmada não sai mais sozinho: `cancellation.awaitingDecision` fica verdadeiro até a decisão de uma pessoa.
+- `officialRecordLabel` aceita `resolution` e `awaitingDecision`.
+
 ## 0.87.0 — 2026-12-22 (Contratação e termo de cada pacote)
 
 ADR-0065, T-0102. Migração `20261222190000_m09_contratacao_e_termo`, só de acréscimo: `package_contracts`, `package_term_documents`,

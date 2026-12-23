@@ -196,6 +196,10 @@ export const TENANT_TABLES = [
   'package_term_signers',
   // M09 C-27b (ADR-0013): o envio oficial à RNDS
   'rnds_outbox',
+  // ADR-0066: o que aconteceu com cada envio, os documentos aceitos e a credencial da unidade
+  'rnds_events',
+  'rnds_versions',
+  'rnds_unit_settings',
   // M07a (ADR-0018 e ADR-0019)
   'unit_schedule_settings',
   'unit_opening_hours',

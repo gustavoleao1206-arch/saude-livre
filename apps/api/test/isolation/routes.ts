@@ -914,6 +914,8 @@ async function cursorAlheio(
     crm_contacts: `/crm/contacts?unitId=${atk.unitId}`,
     finance_recurring_payables: '/finance/recurring-payables',
     official_records: `/official-records?unitId=${atk.unitId}`,
+    // ADR-0066: a busca do envio ao DATASUS recebe o cursor no corpo.
+    official_record_applications: '/official-records/applications/search',
     // M10c (ADR-0030): o extrato e os fechamentos do acerto entre CNPJs (de rede).
     intercompany_entries: '/finance/intercompany/entries',
     intercompany_closings: '/finance/intercompany/closings',
@@ -6797,6 +6799,161 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         rnd(),
       );
     },
+    contencao: na(SEM_ALVO),
+  },
+  // Envio ao DATASUS (ADR-0066): a tela nova, uma linha por aplicação, e a configuração das unidades.
+  'POST /official-records/overview': {
+    acesso: APLIC_LER,
+    inocua: () => ({ caminho: '/official-records/overview', corpo: {}, status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(v, 'POST /official-records/overview', await atk.admin.post('/official-records/overview', {}), vic);
+      await unidadeAlheia(
+        v,
+        'resumo do envio da unidade de outro tenant',
+        (unitId) => atk.admin.post('/official-records/overview', { unitId }),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /official-records/applications/search': {
+    acesso: APLIC_LER,
+    inocua: () => ({ caminho: '/official-records/applications/search', corpo: {}, status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      const buscar = (corpo: object) => atk.admin.post('/official-records/applications/search', corpo);
+      semIdsDe(v, 'POST /official-records/applications/search', await buscar({ limit: 100 }), vic);
+      await unidadeAlheia(v, 'envios da unidade de outro tenant', (unitId) => buscar({ unitId }), vic);
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (envio ao DATASUS)',
+        atk,
+        vic,
+        'official_record_applications',
+        rnd(),
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /official-records/applications/{id}': {
+    acesso: APLIC_LER,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/official-records/applications/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk) =>
+      semRastro(
+        v,
+        'envio de aplicação inexistente para o atacante',
+        atk.admin,
+        'get',
+        (id) => `/official-records/applications/${id}`,
+        rnd(),
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /official-records/applications/{id}/resume': {
+    acesso: APLIC_ESCREVER,
+    inocua: () => ({
+      caminho: `/official-records/applications/${rnd()}/resume`,
+      corpo: {},
+      status: [400],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk) =>
+      semRastro(
+        v,
+        'retomar o envio de aplicação inexistente para o atacante',
+        atk.admin,
+        'post',
+        (id) => `/official-records/applications/${id}/resume`,
+        rnd(),
+        { mode: 'retry' },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /official-records/applications/{id}/decision': {
+    acesso: APLIC_ESTORNAR,
+    inocua: () => ({
+      caminho: `/official-records/applications/${rnd()}/decision`,
+      corpo: {},
+      status: [400],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk) =>
+      semRastro(
+        v,
+        'decisão sobre o envio de aplicação inexistente para o atacante',
+        atk.admin,
+        'post',
+        (id) => `/official-records/applications/${id}/decision`,
+        rnd(),
+        { decision: 'external', reason: 'Tentativa de outro tenant', confirm: true },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /official-records/external': {
+    acesso: APLIC_ESTORNAR,
+    inocua: () => ({ caminho: '/official-records/external', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      const marcar = (unitId: string, id: string) =>
+        atk.admin.post(
+          '/official-records/external',
+          { unitId, applicationIds: [id], reason: 'Tentativa de outro tenant', confirm: true },
+          chave(),
+        );
+      await unidadeAlheia(v, 'marcar envios da unidade de outro tenant', (unitId) => marcar(unitId, rnd()), vic);
+      await comoInexistente(v, 'marcar um envio que não é do atacante', (id) => marcar(atk.unitId, id), rnd());
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /official-records/settings': {
+    acesso: UNIDADES_REDE,
+    inocua: () => ({ caminho: '/official-records/settings', status: [200] }),
+    tenant: async (_m, v, atk, vic) =>
+      semIdsDe(v, 'GET /official-records/settings', await atk.admin.get('/official-records/settings'), vic),
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /official-records/settings/{unitId}': {
+    acesso: UNIDADES_REDE,
+    inocua: () => ({
+      caminho: `/official-records/settings/${rnd()}`,
+      corpo: {},
+      status: [400],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PUT /official-records/settings/{unitId}',
+        atk.admin,
+        'put',
+        (id) => `/official-records/settings/${id}`,
+        vic.unitId,
+        {
+          requesterId: 'INVASAO',
+          authorizedCnes: '1234567',
+          validUntil: null,
+          sendsFrom: null,
+          enabled: false,
+          soleSender: false,
+        },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /official-records/settings/{unitId}/test': {
+    acesso: UNIDADES_REDE,
+    inocua: () => ({ caminho: `/official-records/settings/${rnd()}/test`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /official-records/settings/{unitId}/test',
+        atk.admin,
+        'post',
+        (id) => `/official-records/settings/${id}/test`,
+        vic.unitId,
+      ),
     contencao: na(SEM_ALVO),
   },
   'GET /patients/{id}/applications': {

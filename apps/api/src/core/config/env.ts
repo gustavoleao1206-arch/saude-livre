@@ -240,11 +240,26 @@ const EnvSchema = z
      */
     NFSE_SEFIN_CA_FILE: z.string().min(1).optional(),
     /**
-     * (M09 C-27b, ADR-0013) Transmissor do registro das aplicações à RNDS. `simulated`: confirma com identificador
-     * fictício, sem valor oficial (padrão fora de produção, recusado em produção); `disabled`: a fila guarda os envios
-     * e não os processa (padrão em produção até o credenciamento do estabelecimento, o CNES e o certificado).
+     * (M09 C-27b, ADR-0013 e ADR-0066) Transmissor do registro das aplicações à RNDS. `simulated`: confirma com
+     * identificador fictício, sem valor oficial (padrão fora de produção, recusado em produção); `disabled`: a fila guarda
+     * os envios e não os processa (padrão em produção até o credenciamento); `fhir`: o transmissor oficial, que só envia
+     * pelas unidades com a credencial cadastrada, testada e ligada em Envio ao DATASUS › Configuração.
      */
-    RNDS_PROVIDER: z.enum(['disabled', 'simulated']).optional(),
+    RNDS_PROVIDER: z.enum(['disabled', 'simulated', 'fhir']).optional(),
+    /** (ADR-0066) Ambiente da RNDS desta instalação: um só, para homologação e produção nunca dividirem a fila. */
+    RNDS_ENVIRONMENT: z.enum(['homologation', 'production']).default('homologation'),
+    /** (ADR-0066) Trava da produção: só com `true` o transmissor aceita o ambiente `production`. */
+    RNDS_PRODUCTION_ENABLED: z
+      .enum(['true', 'false'], { error: 'Use true ou false' })
+      .default('false')
+      .transform((v) => v === 'true'),
+    /** (ADR-0066) Endereços próprios, só na máquina local (servidor falso dos testes). Vazio = os oficiais. */
+    RNDS_AUTH_URL: z.url().optional(),
+    RNDS_SERVICES_URL: z.url().optional(),
+    /** (ADR-0066) Arquivo PEM com uma AC extra para conferir o servidor da RNDS, além das raízes do Node. */
+    RNDS_CA_FILE: z.string().min(1).optional(),
+    /** (ADR-0066) Falhas passageiras seguidas antes de o envio pedir ação (1 a 20). */
+    RNDS_RETRY_LIMIT: z.coerce.number().int().min(1).max(20).default(8),
     /**
      * (ADR-0019) Canal das mensagens do serviço (WhatsApp). `simulated`: nada sai da máquina (padrão fora de
      * produção, recusado em produção); `disabled`: a fila não é processada e o webhook não existe (padrão em
@@ -347,6 +362,26 @@ const EnvSchema = z
   .refine((env) => !(env.NODE_ENV === 'production' && env.RNDS_PROVIDER === 'simulated'), {
     message: 'O envio à RNDS simulado não vale em produção (use disabled até o credenciamento)',
     path: ['RNDS_PROVIDER'],
+  })
+  .refine(
+    (env) => env.RNDS_PROVIDER !== 'fhir' || env.RNDS_ENVIRONMENT !== 'production' || env.RNDS_PRODUCTION_ENABLED,
+    { message: 'A produção da RNDS exige RNDS_PRODUCTION_ENABLED=true', path: ['RNDS_ENVIRONMENT'] },
+  )
+  .refine(
+    // A homologação grava no ambiente de testes do Ministério: nunca com o banco de pacientes reais.
+    (env) =>
+      env.RNDS_PROVIDER !== 'fhir' ||
+      env.RNDS_ENVIRONMENT !== 'homologation' ||
+      env.NODE_ENV !== 'production' ||
+      /homolog/i.test(new URL(env.DATABASE_URL).pathname),
+    {
+      message: 'A homologação da RNDS exige um banco próprio, com "homolog" no nome',
+      path: ['RNDS_ENVIRONMENT'],
+    },
+  )
+  .refine((env) => !env.RNDS_AUTH_URL === !env.RNDS_SERVICES_URL, {
+    message: 'RNDS_AUTH_URL e RNDS_SERVICES_URL vão juntas (as duas ou nenhuma)',
+    path: ['RNDS_AUTH_URL'],
   })
   .refine((env) => !(env.NODE_ENV === 'production' && env.WHATSAPP_PROVIDER === 'simulated'), {
     message: 'O WhatsApp simulado não vale em produção (use disabled até a contratação)',

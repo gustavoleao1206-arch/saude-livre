@@ -71,7 +71,7 @@ export interface FakeDistribution {
 
 let serverKeys: forge.pki.rsa.KeyPair | null = null;
 
-function serverCertificate(): { key: string; cert: string } {
+export function serverCertificate(): { key: string; cert: string } {
   const keys = (serverKeys ??= forge.pki.rsa.generateKeyPair({ bits: 2048, e: 0x10001 }));
   const cert = forge.pki.createCertificate();
   cert.publicKey = keys.publicKey;
