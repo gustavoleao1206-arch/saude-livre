@@ -7,9 +7,10 @@ Nenhuma linha existente muda. A 0.96.0 é da lista de Pacientes (T-0110). Só ac
 
 ### Novo (`vaccination-room.ts`)
 - `POST /vaccination-center/room/query`: a sala, uma linha por atendimento da agenda, com as doses agrupadas. Etapas `waiting`, `in_service`,
-  `expected`, `purchase` (compra de hoje sem chegada) e `started` (iniciados no período). `counts` são os totais da unidade; `matches`, os da busca e
-  dos filtros; `next`, o primeiro da fila.
-- `GET /vaccination-center/attendances/:id`: o atendimento por inteiro, com permissões, alertas, compras e transferências. Leitura auditada.
+  `expected`, `purchase` (compra de hoje fora de qualquer atendimento; com `appointmentId` quando a pessoa já tem um hoje) e `started` (iniciados no
+  período, até um ano). `counts` são os totais da unidade; `matches`, os da busca e dos filtros; `next`, o primeiro da fila.
+- `GET /vaccination-center/attendances/:id`: o atendimento por inteiro, com permissões, alertas, vendas, transferências e, em `purchases`, o que a pessoa
+  comprou hoje e ficou fora dele. Leitura auditada.
 - `POST /vaccination-center/attendances/:id/transfer` (`Idempotency-Key`): outra pessoa assume, com a versão e um motivo da lista.
 - `GET /vaccination-center/doses/:id/outcome?unitId=`: o que houve com uma gravação sem resposta. Só leitura.
 - `GET /vaccination-center/professionals`: as opções do filtro de profissional.

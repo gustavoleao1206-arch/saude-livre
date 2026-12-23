@@ -31,7 +31,9 @@ com a hora do servidor e quem fez. Repetir a chegada é recusado pela situação
 2. **Ordem da fila:** a da agenda, sem outra regra. Quem tem horário entra pelo maior entre o horário e a chegada; quem não tem, pela chegada.
 3. **Espera:** da chegada ao início (ou a agora), pela hora do servidor. O tempo em sala é outro número. Sem hora de chegada gravada, a tela mostra "sem registro".
 4. **Compra de hoje "para aplicar na hora" sem chegada registrada:** não é atendimento, por isso não entra nos quatro números. Aparece numa faixa à parte, com
-   "Registrar chegada" (o encaixe por demanda da agenda) para quem cuida da agenda, e a conferência direta para quem aplica, como hoje.
+   "Registrar chegada" (o encaixe por demanda da agenda) para quem cuida da agenda, e a conferência direta para quem aplica, como hoje. Se a pessoa **já tem
+   atendimento hoje** (voltou ao caixa e comprou mais uma dose), a agenda não aceita outra chegada: a linha abre o atendimento dela, que mostra a compra à parte. A
+   dose é conferida ali mesmo e registrada sem o `appointmentId`, porque não faz parte daquele atendimento.
 5. Quem esquece de encerrar é tratado pela rotina de fim de dia que já existe.
 
 ## 3. Assumir o atendimento
@@ -43,7 +45,10 @@ com a hora do servidor e quem fez. Repetir a chegada é recusado pela situação
 - **Transferir** (`POST /vaccination-center/attendances/:id/transfer`): outra pessoa que atende e aplica na mesma unidade assume, com um motivo da lista. Fica
   em `appointment_service_transfers`, só de inclusão, e na auditoria. O início original não muda. O responsável de agora é o da última transferência.
 - O registro da dose feito pela tela nova leva o `appointmentId`. A API confere, com a linha travada, que o atendimento está em andamento, é da mesma pessoa, na
-  mesma unidade, e que o responsável é quem está na sessão. Sem o campo (telas anteriores), vale o comportamento de antes.
+  mesma unidade, e que o responsável é quem está na sessão. A dose que está em outro atendimento aberto da pessoa é recusada: registra-se lá. Sem o campo (telas
+  anteriores), vale o comportamento de antes.
+- **Ordem das travas:** venda, atendimento, custo do estoque, dose. É a de encerrar e cancelar pela agenda; na ordem inversa, registrar e encerrar no mesmo instante
+  se travariam.
 
 A migração `20261228090000_m08_transferencia_do_atendimento` é a única desta entrega: uma tabela nova, sem tocar em linha existente. Não havia onde gravar a
 transferência: a guarda da agenda, com razão, não deixa mudar quem iniciou.
@@ -53,6 +58,10 @@ transferência: a guarda da agenda, com razão, não deixa mudar quem iniciou.
 A chave de idempotência já devolve o mesmo resultado. Falta à tela saber o que aconteceu quando a resposta se perde e a pessoa recarrega ou troca de aparelho:
 `GET /vaccination-center/doses/:id/outcome` diz se a dose está em aberto ou aplicada, por quem, quando e com qual lote. A tela guarda no aparelho só ids e hora (nunca
 nome, CPF ou lote), mostra "Conferir a gravação" e só deixa repetir depois da resposta. Ela nunca orienta aplicar de novo.
+
+- **A hora da repetição** é a do primeiro envio, e não a de agora: foi antes dele que a dose foi aplicada. A tela mostra essa hora na confirmação. Passados os 15 minutos
+  da regra de sempre, pede o motivo e a permissão do registro atrasado.
+- **Se quem registrou foi outra pessoa**, não é sucesso: a tela diz quem, quando e com qual lote, avisa que podem ter sido duas doses e não grava nada.
 
 ## 5. Visão geral
 
@@ -64,7 +73,9 @@ nome, CPF ou lote), mostra "Conferir a gravação" e só deixa repetir depois da
 4. **Faturamento associado às doses:** a soma de `sale_revenue_entries` ligada a aplicações (aplicada, estornada e ajuste), no dia do fato, na unidade que vendeu. É a
    mesma fonte do painel gerencial, já com a parte do pacote por dose; não inclui serviço nem recebimento. Exige `dashboard.management.read`. A venda aparece só na
    unidade que vendeu; a coluna "aplicadas" é da unidade que aplicou, e a tela explica a diferença.
-5. Sem permissão, "sem acesso". Se uma parte falha, aquele número mostra "indisponível", nunca zero.
+5. Sem permissão, "sem acesso". Se uma parte falha, aquele número mostra "indisponível", nunca zero. Quem vê o número só em parte das unidades não recebe o total: ele
+   passaria por total de todas.
+6. **Tempo médio em sala:** só dos atendimentos encerrados no mesmo dia. A rotina da noite encerra o esquecido, e a hora dela não mede atendimento.
 
 ## 6. O que a tela não faz
 

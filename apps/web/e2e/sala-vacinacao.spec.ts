@@ -690,12 +690,14 @@ test("[12] reimprimir, carteira, intercorrência, retificar e a volta à Central
   await expect(counter(page, /Doses aplicadas/)).toContainText("1");
 });
 
-test("nenhum nome, CPF ou texto buscado vai para endereço, título da página ou armazenamento", async ({
+test("nenhum nome, CPF ou texto buscado vai para endereço, título da página, console ou armazenamento", async ({
   page,
   context,
 }) => {
   const urls: string[] = [];
+  const logs: string[] = [];
   page.on("request", (r) => urls.push(decodeURIComponent(r.url())));
+  page.on("console", (m) => logs.push(m.text()));
   await enter(page, context);
   await search(page).fill("529.982.247-25");
   await expect(page.getByText(/a lista não se atualiza sozinha/)).toBeVisible();
@@ -705,6 +707,7 @@ test("nenhum nome, CPF ou texto buscado vai para endereço, título da página o
   await expect(panel(page)).toBeVisible();
   expect(await page.title()).not.toMatch(/Ana/);
   for (const url of urls) expect(url).not.toMatch(/ana exemplo|529\.?982|heitor/i);
+  expect(logs.join("\n")).not.toMatch(/ana exemplo|529\.?982|heitor/i);
   const saved = await page.evaluate(() => JSON.stringify([{ ...sessionStorage }, { ...localStorage }]));
   expect(saved).not.toMatch(/ana exemplo|529\.?982/i);
 });

@@ -31,7 +31,7 @@ Siglas dos testes: **comp** = `apps/web/tests/vaccination-center/room.test.tsx`;
 | Uma linha por dose | `center/room.tsx` | Uma linha por atendimento, com "+N doses" que abre a lista | nav [02], [05], comp |
 | "Marcar em atendimento" | `center/room.tsx` → `POST /appointments/:id/start` | "Iniciar atendimento", depois de conferir quem é; a mesma operação da agenda | nav [04], real, api "duas sessões iniciam" |
 | Registrar chegada, saída e encerrar (estavam só na agenda) | `features/appointments` | Também na sala, pela mesma API; a fila da agenda continua igual | nav [04], [10], real |
-| Conferir uma dose comprada hoje, sem chegada | `center/room.tsx` | "Compras sem chegada": registrar a chegada ou conferir direto | nav [05], api "a compra de hoje sem chegada" |
+| Conferir uma dose comprada hoje, sem chegada | `center/room.tsx` | "Compras fora da fila": registrar a chegada ou conferir direto. Quem já tem atendimento hoje abre por ele, e a compra é conferida à parte | nav [05], comp "a compra nova de quem está na sala", api "a compra de hoje sem chegada" e "a compra nova" |
 | Ver carteira, abrir o agendamento, abrir o cadastro | `center/room.tsx` | No menu de cada linha | nav [02] |
 | Agendar; definir ou rever a data do retorno | `center/room.tsx` | No fim do atendimento e em "Doses pendentes" | nav [10] |
 | Atualizar | Recarregar a página | Sozinha, a cada 20 segundos (o ritmo da agenda), sem perder busca, foco, rolagem ou painel; com a hora da última resposta | nav [03], [04], comp |
@@ -44,7 +44,7 @@ Siglas dos testes: **comp** = `apps/web/tests/vaccination-center/room.test.tsx`;
 | Leitor e foto do código do frasco; menor validade primeiro; outro lote pede motivo | `center/dose-panel.tsx` | Sem mudança | comp-ant, api `dose.e2e` cenário 05 |
 | Responsável do menor, alertas, BCG, registro atrasado, frasco multidose | `center/dose-panel.tsx`, `center/ria.tsx` | Sem mudança | comp-ant, api `dose.e2e` e `effects.e2e` |
 | Pergunta antes de perder o que foi preenchido | `center/guard.tsx` | Sem mudança | nav [04], comp-ant |
-| Gravação sem resposta: aviso e repetição com a mesma chave | `center/dose-panel.tsx` | O sistema é consultado antes; a dúvida sobrevive ao recarregar | nav [07], [08], real, comp |
+| Gravação sem resposta: aviso e repetição | `center/dose-panel.tsx` | O sistema é consultado antes; a dúvida sobrevive ao recarregar; a repetição guarda a hora do primeiro envio; se outra pessoa registrou, a tela avisa | nav [07], [08], real, comp |
 | Comprovante, etiqueta, carteira e retorno depois de aplicar | `center/documents.tsx`, `forecast-dialog.tsx` | Sem mudança, no fim de cada dose | nav [12] |
 
 ## Outras áreas
