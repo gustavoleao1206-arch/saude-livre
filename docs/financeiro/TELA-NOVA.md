@@ -16,7 +16,8 @@ As duas versões da tela leem e gravam os mesmos registros.
   mesma conta. O total não muda.
 - **O menu do Financeiro** fica em quatro grupos: Visão geral, Recebimentos e pagamentos, Bancos e Administração. Os botões repetidos no topo das telas
   saem. Os endereços são os mesmos.
-- **Cada conta mostra um botão**, o próximo passo: Conferir, Aprovar ou Pagar. O resto fica no detalhe, que abre ao lado.
+- **Cada conta mostra um botão**, o próximo passo: Conferir, Aprovar ou Pagar. O resto fica no detalhe, que abre ao lado. Quando a aprovação cabe a
+  outra pessoa, porque você lançou, conferiu ou mudou o valor, a lista diz "A aprovar por outra pessoa" e o botão é "Abrir".
 - **Ninguém ganhou nem perdeu permissão.** Quem lança continua sem poder aprovar a própria conta.
 
 ## Publicar

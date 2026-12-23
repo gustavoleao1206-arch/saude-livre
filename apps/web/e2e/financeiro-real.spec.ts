@@ -402,7 +402,9 @@ test("pagamento em parte: R$ 400,00 de R$ 1.200,00 deixa R$ 800,00 previstos, de
   const row = (page: Page) =>
     page.getByRole("table", { name: "Contas a pagar" }).locator("tbody tr").filter({ hasText: data.payable });
   await expect(row(fin)).toContainText("A aprovar");
-  // Quem lançou não aprova.
+  // Quem lançou não aprova: a lista já diz, e o detalhe explica.
+  await expect(row(fin)).toContainText("por outra pessoa");
+  await expect(row(fin).getByRole("button", { name: /^Aprovar: / })).toHaveCount(0);
   await row(fin).getByRole("button", { name: /abrir/ }).click();
   await expect(fin.getByRole("dialog").getByRole("button", { name: "Aprovar pagamento" })).toHaveCount(0);
   await fin.keyboard.press("Escape");

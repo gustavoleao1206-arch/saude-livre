@@ -532,6 +532,13 @@ function TitleDetail({ id }: { id: string }) {
               network("finance.approve") && (
                 <Notice>Você alterou o valor deste título. Outra pessoa deve aprovar.</Notice>
               )}
+            {other &&
+              t.approvalNeedsOther &&
+              t.amountChangedBy?.userId !== session.user.id &&
+              t.status === "open" &&
+              network("finance.approve") && (
+                <Notice>Você lançou ou alterou outra parcela deste título. Outra pessoa deve aprovar.</Notice>
+              )}
             <div className="flex flex-wrap gap-2">
               {tasksOf(t)
                 .filter((task) => task !== "key")
@@ -614,7 +621,7 @@ export function useTitleTasks() {
             t.created?.userId !== me &&
             !t.settlements.some((l) => !l.reversed && l.recorded.userId === me),
         ],
-        ["approve", approve && other && t.amountChangedBy?.userId !== me && t.approvalRequired && t.status === "open"],
+        ["approve", approve && t.approvalRequired && !t.approvalNeedsOther && t.status === "open"],
         [
           "notReceived",
           approve && other && ["counter_pix", "counter_transfer"].includes(t.origin) && t.status === "open",

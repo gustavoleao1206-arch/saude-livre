@@ -104244,6 +104244,9 @@
           "approvalRequired": {
             "type": "boolean"
           },
+          "approvalNeedsOther": {
+            "type": "boolean"
+          },
           "postReviewed": {
             "nullable": true,
             "type": "object",
@@ -104316,6 +104319,7 @@
           "flags",
           "overdue",
           "approvalRequired",
+          "approvalNeedsOther",
           "postReviewed",
           "recurringPayableId",
           "version",
@@ -104632,6 +104636,9 @@
             "type": "boolean"
           },
           "approvalRequired": {
+            "type": "boolean"
+          },
+          "approvalNeedsOther": {
             "type": "boolean"
           },
           "postReviewed": {
@@ -104959,6 +104966,7 @@
           "flags",
           "overdue",
           "approvalRequired",
+          "approvalNeedsOther",
           "postReviewed",
           "recurringPayableId",
           "version",

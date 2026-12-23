@@ -52,3 +52,5 @@ Resultados em `.ai/reports/T-0102-review.md`.
 - 2026-12-22 — criada e iniciada (pedido do proprietário, pela sessão principal)
 - 2026-12-22 — construída e revisada; aguarda o OK do proprietário para integrar, publicar (com backup) e ligar
 - 2026-12-22 — integrada na `develop`, com o OK do proprietário ("Pode juntar") e a tela nova desligada; ainda não publicada (tem migração: exige o backup dele)
+- 2026-12-22 — publicada às 21h38 (publicação 149, producao `4b0c6edf`), com o OK e o backup do proprietário; tela nova desligada nas duas unidades
+- 2026-12-22 — ligada só na Serraria às 21h51 (reinício 150), com o OK do proprietário; falta conferir com login
