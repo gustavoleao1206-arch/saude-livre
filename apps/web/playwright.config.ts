@@ -36,6 +36,8 @@ const PDV_REAL_SPEC = /pdv-real\.spec\.ts$/;
 const FINANCE_REDESIGN_REAL_SPEC = /financeiro-real\.spec\.ts$/;
 // ADR-0065 (T-0102): da ficha nova ao termo do pacote, com a API real. No job do balcão, num passo próprio.
 const TERM_REAL_SPEC = /cadastro-termo-real\.spec\.ts$/;
+// ADR-0068 (T-0105): a Central de Vacinação, da venda à reação, com a API real. No job das telas novas, num passo próprio.
+const CENTER_REAL_SPEC = /central-vacinacao-real\.spec\.ts$/;
 // O seed de evidências usa o mesmo nome sintético nas verificações de primeiro acesso.
 if (FULLSTACK && process.env.SALES_DESK_UNITS === "*" && process.env.CCA_EVIDENCE)
   process.env.E2E_ADMIN_NAME = "Marina Exemplo";
@@ -72,6 +74,7 @@ if (process.env.PRICES_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/precos\.spec\
 if (process.env.SALES_PDV_UNITS === "*") FIREFOX_SPECS.push(/pdv\.spec\.ts$/);
 if (process.env.FINANCE_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/financeiro\.spec\.ts$/);
 if (process.env.PATIENTS_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/cadastro-termo\.spec\.ts$/);
+if (process.env.VACCINATION_CENTER_UNITS === "*") FIREFOX_SPECS.push(/central-vacinacao\.spec\.ts$/);
 
 export default defineConfig({
   testDir: "./e2e",
@@ -204,6 +207,17 @@ export default defineConfig({
               },
             ]
           : []),
+        ...(process.env.VACCINATION_CENTER_UNITS === "*"
+          ? [
+              {
+                name: "fullstack-center",
+                testMatch: CENTER_REAL_SPEC,
+                dependencies: ["fullstack-admin"],
+                retries: 0,
+                use: { ...devices["Desktop Chrome"] },
+              },
+            ]
+          : []),
         {
           name: "fullstack-finance",
           testMatch: FINANCE_REAL_SPEC,
@@ -318,6 +332,7 @@ export default defineConfig({
             PRICES_REAL_SPEC,
             PDV_REAL_SPEC,
             TERM_REAL_SPEC,
+            CENTER_REAL_SPEC,
             FINANCE_REAL_SPEC,
             FINANCE_REDESIGN_REAL_SPEC,
             APPLICATIONS_REAL_SPEC,

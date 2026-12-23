@@ -240,7 +240,7 @@ jobs:
         run: bash scripts/e2e-fullstack.sh --project=fullstack-pdv --workers=1 --retries=0 --reporter=list
 
   telas-novas:
-    name: Telas novas (Financeiro, cadastro e termo)
+    name: Telas novas (Financeiro, cadastro, termo e Central de Vacinação)
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     # Banco efêmero próprio, ao lado do job do balcão, que já leva de 17 a 25 min.
@@ -311,6 +311,17 @@ jobs:
           PATIENTS_REDESIGN_UNITS: '*'
           SALES_PDV_UNITS: '*'
         run: bash scripts/e2e-fullstack.sh --project=fullstack-term --workers=1 --retries=0 --reporter=list
+
+      # A Central de Vacinação (ADR-0068) entra desligada: o job e2e continua conferindo a tela Aplicações.
+      - name: Central de Vacinação no Chrome e no Firefox
+        env:
+          VACCINATION_CENTER_UNITS: '*'
+        run: pnpm --filter @sl/web test:e2e central-vacinacao.spec.ts --project=chromium --project=firefox --workers=1 --retries=0 --reporter=list
+
+      - name: Do pacote pago à reação, com API e PostgreSQL de teste
+        env:
+          VACCINATION_CENTER_UNITS: '*'
+        run: bash scripts/e2e-fullstack.sh --project=fullstack-center --workers=1 --retries=0 --reporter=list
 
   segredos:
     name: Varredura de segredos (gitleaks)

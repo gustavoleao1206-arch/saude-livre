@@ -535,14 +535,22 @@ export const financeWorkspaceItems: NavigationItem[] = [
  * O menu do papel. `networkPermissions` são as permissões dos papéis da rede toda; sem elas, os itens de rede não
  * aparecem. `catalog`: o catálogo novo está ligado na unidade ativa, e quem vende também o consulta (ADR-0060). `pdv`:
  * Vendas e Caixa está ligado na unidade ativa (ADR-0063): a venda e o próprio caixa ficam em Comercial, e o Financeiro
- * ganha a gestão das mesmas sessões. `finance`: a tela nova do Financeiro (ADR-0064). Só experiência de uso: quem autoriza é a API.
+ * ganha a gestão das mesmas sessões. `finance`: a tela nova do Financeiro (ADR-0064). `center`: a Central de Vacinação está
+ * ligada na unidade ativa (ADR-0068), e quem vende e agenda também vê a fila e os retornos. Só experiência de uso: quem
+ * autoriza é a API.
  */
 export function visibleNavigation(
   permissions: PermissionCode[],
   networkPermissions: PermissionCode[] = [],
-  { catalog = false, pdv = false, finance = false }: { catalog?: boolean; pdv?: boolean; finance?: boolean } = {},
+  {
+    catalog = false,
+    pdv = false,
+    finance = false,
+    center = false,
+  }: { catalog?: boolean; pdv?: boolean; finance?: boolean; center?: boolean } = {},
 ) {
   const named = (item: NavigationItem): NavigationItem => {
+    if (center && item.id === "applications") return { ...item, label: "Central de Vacinação" };
     if (!pdv) return item;
     if (item.id === "sales") return { ...item, label: "Vendas e Caixa (PDV)" };
     if (item.id !== "cash") return item;
@@ -564,7 +572,10 @@ export function visibleNavigation(
     const granted = item.network ? networkPermissions : permissions;
     if (item.anyPermission) return item.anyPermission.some((p) => granted.includes(p));
     if (!item.permission || granted.includes(item.permission)) return true;
-    return item.id === "applications" && granted.includes("applications.write");
+    if (item.id !== "applications") return false;
+    if (granted.includes("applications.write")) return true;
+    // A recepção acompanha a fila e os retornos na Central, sem os dados clínicos.
+    return center && granted.includes("sales.read") && granted.includes("appointments.manage");
   };
   return navigation
     .map((group) => ({

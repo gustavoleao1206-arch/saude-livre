@@ -1,0 +1,85 @@
+"use client";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
+import * as C from "@sl/contracts";
+import { useSession } from "@/lib/session/session-provider";
+
+export { oneOf, useRemembered, validDate, validId } from "@/features/finance/workspace/url";
+
+export const CENTER_PATH = "/aplicacoes";
+export const CENTER_VIEWS = ["visao", "sala", "retornos", "carteira", "pendentes", "reacoes", "historico"] as const;
+export type CenterView = (typeof CENTER_VIEWS)[number];
+
+const event = "vaccination-center-navigation";
+function subscribe(listener: () => void) {
+  window.addEventListener("popstate", listener);
+  window.addEventListener(event, listener);
+  return () => {
+    window.removeEventListener("popstate", listener);
+    window.removeEventListener(event, listener);
+  };
+}
+type Values = Record<string, string | null | undefined>;
+const withValues = (params: URLSearchParams, values: Values) => {
+  for (const [key, value] of Object.entries(values)) {
+    if (value) params.set(key, value);
+    else params.delete(key);
+  }
+  return params;
+};
+const addressOf = (params: URLSearchParams) => `${CENTER_PATH}${params.size ? `?${params}` : ""}`;
+/** O endereço de uma visão, com os filtros dela. */
+export const viewHref = (view: CenterView, values: Values = {}) =>
+  addressOf(withValues(new URLSearchParams({ aba: view }), values));
+
+/**
+ * A visão, os filtros e o que está aberto ficam no endereço, para voltar, recarregar e abrir por um atalho. Só entram
+ * identificadores, datas e opções: o texto da busca nunca, porque pode ser o nome de uma pessoa.
+ */
+export function useCenterUrl() {
+  const search = useSyncExternalStore(
+    subscribe,
+    () => window.location.search,
+    () => "",
+  );
+  const params = useMemo(() => new URLSearchParams(search), [search]);
+  /** Muda os filtros no mesmo lugar do histórico do navegador. */
+  const update = useCallback((values: Values) => {
+    const next = withValues(new URLSearchParams(window.location.search), values);
+    window.history.replaceState(null, "", addressOf(next));
+    window.dispatchEvent(new Event(event));
+  }, []);
+  /** Vai para outra visão: o "voltar" do navegador traz a anterior, com os filtros dela. */
+  const go = useCallback((view: CenterView, values: Values = {}) => {
+    const all = new URLSearchParams(window.location.search).get("escopo");
+    window.history.pushState(null, "", viewHref(view, { escopo: all, ...values }));
+    window.dispatchEvent(new Event(event));
+    window.scrollTo?.({ top: 0 });
+  }, []);
+  return { params, update, go };
+}
+
+/**
+ * Uma unidade ou todas as que a pessoa pode ver. O consolidado é só consulta: conferir e registrar exigem a unidade de
+ * execução ativa.
+ */
+export function useCenterScope() {
+  const s = useSession();
+  const { params, update } = useCenterUrl();
+  const active = s.units.find((u) => u.id === s.activeUnitId);
+  const many = s.units.length > 1;
+  const all = many && params.get("escopo") === "rede";
+  return {
+    many,
+    all,
+    /** O filtro das consultas: nulo no consolidado. */
+    unitId: all ? null : s.activeUnitId!,
+    label: all ? "Todas as unidades" : (active?.name ?? ""),
+    activeName: active?.name ?? "",
+    timezone: active?.timezone ?? "America/Maceio",
+    setAll: (value: boolean) => update({ escopo: value ? "rede" : null }),
+  };
+}
+export const zoneOf = (session: C.SessionContext, unitId: string) =>
+  session.units.find((u) => u.id === unitId)?.timezone ??
+  session.units.find((u) => u.id === session.activeUnitId)?.timezone ??
+  "America/Maceio";
