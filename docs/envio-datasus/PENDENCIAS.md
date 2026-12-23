@@ -16,7 +16,7 @@ Os números de CNES, CNPJ e CNS não ficam neste repositório, que é público. 
 | Homologação | Não iniciada | Não iniciada |
 | Credencial de produção | Não pedida | Não pedida |
 | Sistema anterior | Também envia doses à RNDS. Precisa parar antes de ligar | Conferir se envia |
-| Tela nova | Desligada | Desligada |
+| Tela nova | Desligada | Ligada em 23/12/2026 (o envio continua desligado) |
 
 ## 2. Decisões do proprietário
 
@@ -51,6 +51,7 @@ Estão no `ROTEIRO-INTEGRADOR.md`, passo 3. A principal: o profissional pode ser
 - O sistema não sabe se uma dose já está na RNDS por outra via antes de tentar. A proteção é a data de início e a marca "Já foram registradas".
 - A RNDS aceita uma substituição por documento. Da segunda correção em diante, a tela do envio pede uma decisão: manter o que está na RNDS ou excluir, com causa
   oficial. O caminho definitivo depende de orientação do DATASUS.
-- As doses anteriores ao início do envio que forem corrigidas são marcadas uma a uma, e não em lote.
+- A marcação em lote aceita a dose anterior ao início do envio, corrigida ou não. São olhadas uma a uma a que já tinha sido marcada como registrada por outra via e foi
+  corrigida depois (o outro sistema ficou com o dado errado) e a que ganhou, na correção, uma data depois do início.
 - A conferência local usa um recorte dos perfis. O validador oficial em Java é etapa da homologação.
 - A dose aparece na carteira do cidadão pela própria RNDS. O CRM confirma o registro, não a exibição no aplicativo.

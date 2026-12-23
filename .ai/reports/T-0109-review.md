@@ -44,6 +44,7 @@ tem dois registros valendo.
 | Em envio | Espera a resposta: aceita, retifica; recusada, vira registro novo | 03 |
 | Resultado incerto | Só a consulta responde. Chegou: retifica. Não chegou, em duas consultas: registra uma vez | 04 |
 | Por outra via, ou antes do início do envio | Nada sai sem a decisão de uma pessoa | 05 |
+| Antes do início, corrigida, na marcação em lote | Entra no lote e é marcada uma vez, também com dois pedidos juntos; nada sai | 05b |
 | Já retificada uma vez | A segunda correção espera a decisão sobre a versão que está na RNDS | 06 |
 | Retificação recusada | Tentar de novo ou manter; manter não impede a próxima correção | 07 |
 | Corrigida duas vezes seguidas | Só a última vale; com a primeira em dúvida, ela espera | 08 |
@@ -97,6 +98,7 @@ A consulta da `develop` levou 645 ms nos mesmos dados, e a nova, 952 ms: a difer
 
 1. A consulta do estado da correção usava um apelido que a tela anterior também usa, e marcava como atrasada uma correção recém-feita. Achado pelo teste 13.
 2. A dose corrigida enquanto o envio estava no ar, e recusada pela RNDS, ficava presa em "Espera o registro anterior". Era uma pendência conhecida da Central.
+   A dose anterior ao início do envio, quando corrigida, tinha o mesmo rótulo, e a marcação em lote a pulava. As duas pendências saíram do `DEVELOPMENT_STATUS.md`.
 3. O link do aviso abria a lista com a busca da visita anterior, que escondia linhas. Agora a busca lembrada é esquecida.
 4. O identificador que a correção substitui muda a cada tentativa e entrava na conferência da exportação final de uma rede encerrada. Saiu dela, como as outras
    colunas da fila.
@@ -115,5 +117,6 @@ A consulta da `develop` levou 645 ms nos mesmos dados, e a nova, 952 ms: a difer
   outra entrega ampliar as mesmas listas antes, juntar os valores. Em 23/12, nenhuma das duas mexe nelas.
 - `rnds_outbox_guard` foi recriada inteira. Quem mudar essa função depois parte da versão da `20261227090000`.
 - `tenant-purge.e2e.test.ts` conta as migrações (114 nesta branch). Cada entrega juntada soma as suas: some as duas daqui ao número da `develop`.
-- Conflitos esperados, simples: `CHANGELOG.md`, versão dos contratos, `openapi.json` e tipos gerados (regenerar com `pnpm contracts:openapi`),
+- A `develop` de 23/12 (`4053c94e`) já foi trazida para a branch. Os conflitos foram só em `DEVELOPMENT_STATUS.md` e `PENDENCIAS.md`.
+- Conflitos esperados com as outras duas entregas, simples: `CHANGELOG.md`, versão dos contratos, `openapi.json` e tipos gerados (regenerar com `pnpm contracts:openapi`),
   `DEVELOPMENT_STATUS.md` e `ROADMAP.md`.

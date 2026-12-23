@@ -47,6 +47,9 @@
   impede duas substituições do mesmo registro, também com duas filas ao mesmo tempo.
 - **A dose corrigida na tela do envio** (retificar o cadastro) e a corrigida na Central gastam a mesma e única retificação. A primeira que sair vale; a outra para.
 - **O prazo** da correção conta de quando ela foi feita, e não da aplicação.
+- **A dose anterior ao início do envio, corrigida,** aparece como "Anterior ao início do envio" e entra na marcação em lote, como as outras de antes do início. Antes,
+  ficava como "Espera o registro anterior", e o lote a pulava. Continuam uma a uma a que alguém já tinha marcado como registrada por outra via (o outro sistema
+  ficou com o dado errado) e a que a correção levou para depois do início.
 - **O que foi corrigido antes desta versão** não muda sozinho: continua à espera de uma pessoa.
 
 ## 3. Quem autoriza a retificação
@@ -84,5 +87,4 @@
   (`docs/envio-datasus/ROTEIRO-INTEGRADOR.md`, passo 3).
 - Depois de "Manter como está" numa correção recusada, a tela do envio não oferece "Retificar" sobre ela. O caminho é corrigir de novo na Central.
 - A tela anterior do envio não tem o filtro "perto do prazo": o aviso abre a lista inteira. O de atraso abre filtrado nas duas.
-- As doses anteriores ao início do envio que forem corrigidas continuam sendo marcadas uma a uma, e não em lote.
 - Tudo foi provado com a RNDS de mentira dos testes. A substituição real só se confirma na homologação (casos 8, 9, 12, 14 e 15 do roteiro do integrador).
