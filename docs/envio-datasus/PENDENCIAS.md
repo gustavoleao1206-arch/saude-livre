@@ -16,7 +16,7 @@ Os números de CNES, CNPJ e CNS não ficam neste repositório, que é público. 
 | Homologação | Não iniciada | Não iniciada |
 | Credencial de produção | Não pedida | Não pedida |
 | Sistema anterior | Também envia doses à RNDS. Precisa parar antes de ligar | Conferir se envia |
-| Tela nova | Desligada | Ligada em 23/12/2026 (o envio continua desligado) |
+| Tela nova | Ligada em 23/12/2026 (o envio continua desligado) | O mesmo |
 
 ## 2. Decisões do proprietário
 
@@ -27,7 +27,7 @@ Os números de CNES, CNPJ e CNS não ficam neste repositório, que é público. 
 | 3 | Uma credencial por CNPJ ou uma com filial como "filho"? | Uma por CNPJ: cada unidade já tem o próprio certificado, e um problema numa não para a outra |
 | 4 | Usar o mesmo certificado A1 das notas fiscais? | Sim. É o e-CNPJ da unidade, que o manual aceita, e já está guardado com segurança |
 | 5 | Quem pode retificar e excluir uma dose da RNDS? | Só quem já pode estornar aplicação. É o que foi feito |
-| 6 | Quando ligar a tela nova? | Logo depois da publicação, na Serraria primeiro, como as outras. Ela já ajuda a acertar cadastros antes do envio |
+| 6 | Quando ligar a tela nova? | Respondida em 23/12/2026: ligada nas duas unidades. Ela já ajuda a acertar cadastros antes do envio |
 
 ## 3. Decisões do responsável técnico
 

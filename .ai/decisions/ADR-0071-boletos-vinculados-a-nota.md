@@ -1,6 +1,6 @@
 # ADR-0071 — Boletos vinculados à nota que já está em Contas a pagar
 
-- **Situação:** proposta (23/12/2026), implementada na branch `feature/claude-boletos-notas` (T-0108, contratos 0.94.0).
+- **Situação:** na `develop` desde 23/12/2026, com o OK do proprietário (T-0108, contratos 0.94.0).
   Falta o OK do proprietário para publicar e para ligar em cada unidade.
 - **Pedido do proprietário (23/12/2026):** "Quero um processo inteligente, moderno e intuitivo, com identificação
   automática, parcelamento e preenchimento dos vencimentos, eliminando retrabalho e evitando duplicidades financeiras."

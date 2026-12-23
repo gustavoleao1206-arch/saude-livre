@@ -1,6 +1,6 @@
 # ADR-0072 — DATASUS: a correção de uma dose vai como retificação oficial, e o prazo aparece no sino
 
-- **Situação:** construída em 23/12/2026, na branch `feature/claude-datasus-correcao`. Não integrada nem publicada. O envio continua **desligado** em
+- **Situação:** na `develop` desde 23/12/2026, com o OK do proprietário; falta publicar. O envio continua **desligado** em
   produção, e nada foi transmitido à RNDS, nem à homologação.
 - **Completa:** ADR-0066 (Envio ao DATASUS), ADR-0068 (Central de Vacinação) e ADR-0025 (central de avisos).
 - **Contratos:** 0.95.0. **Migrações:** `20261227090000_m08_correcao_como_retificacao` e `20261227100000_m14c_avisos_prazo_datasus`, só de acréscimo.

@@ -2,6 +2,14 @@
 
 _Atualizado em 23/12/2026 pelo Claude._
 
+## Na `develop` em 23/12/2026: as três entregas juntas (contratos 0.95.0)
+
+- **Juntas com o OK do proprietário ("Pode juntar"), sem publicar:** recebimento de vacinas, boletos nas notas e correção de dose no DATASUS, nos três blocos abaixo.
+- **Quatro migrações** na próxima publicação (`20261225090000`, `20261226090000`, `20261227090000` e `20261227100000`): só acrescentam. Pede backup antes.
+- **Corrigido junto, no Estoque:** o lucro bruto previsto negativo (preço abaixo do custo) derrubava a tela; agora aparece com o sinal.
+- **CI:** o job das telas novas virou dois grupos em paralelo (`comercial` e `vacinas`), porque junto passaria do limite de 45 minutos.
+- **Ligar cada tela é outro OK, por unidade:** `RECEIVING_REDESIGN_UNITS` e `BOLETO_LINKING_UNITS`, vazias por padrão. O envio à RNDS continua desligado.
+
 ## Na `develop` em 23/12/2026: correção de dose no DATASUS e prazo no sino (ADR-0072, contratos 0.95.0, T-0109)
 
 Junto na `develop` com o OK do proprietário; falta publicar. São os dois pontos que faltavam no Envio ao DATASUS. **Nada foi transmitido à RNDS**, e o envio continua desligado em produção.

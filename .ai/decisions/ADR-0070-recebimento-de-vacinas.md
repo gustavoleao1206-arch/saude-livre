@@ -1,6 +1,6 @@
 # ADR-0070 — Recebimento de vacinas: conferência por item, identificação explicada e recusa por item
 
-- **Situação:** aceita para construção. Pedido do proprietário de 23/12/2026 (`Prompt_Claude_Recebimento_de_Vacinas_CCA_Saude.txt`).
+- **Situação:** na `develop` desde 23/12/2026, com o OK do proprietário; falta publicar. Pedido do proprietário de 23/12/2026 (`Prompt_Claude_Recebimento_de_Vacinas_CCA_Saude.txt`).
   Desligada por padrão; ligar é outra decisão dele, por unidade.
 - **Apoia-se em:** ADR-0061 (conferência guardada e tela nova do estoque), ADR-0054 (XML guardado e insumos), ADR-0053 (custo médio),
   ADR-0045 (códigos do fornecedor e controle duplo), ADR-0060 (catálogo e busca).
