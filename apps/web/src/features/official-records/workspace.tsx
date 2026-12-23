@@ -467,7 +467,7 @@ function Workspace() {
             caption="Doses aplicadas e a situação do envio"
             columns={[
               ...(check ? [{ label: "Selecionar", kind: "check" as const }] : []),
-              { label: all ? "Aplicação e unidade" : "Aplicação", kind: "date" },
+              { label: "Aplicação", kind: "date" },
               { label: "Paciente", kind: "main" },
               { label: "Vacina e dose", kind: "aux" },
               { label: "Situação e prazo", kind: "aux" },
@@ -498,8 +498,11 @@ function Workspace() {
                     </Cell>
                   )}
                   <Cell kind="date" label="Aplicada em">
-                    {formatDateTimeIn(i.appliedAt, i.timezone)}
-                    {all && <span className="block text-xs text-muted-foreground">{i.unit.name}</span>}
+                    {/* No tablet, a data quebra antes de a lista passar da tela. */}
+                    <span className="whitespace-normal">{formatDateTimeIn(i.appliedAt, i.timezone)}</span>
+                    {all && (
+                      <span className="block text-xs whitespace-normal text-muted-foreground">{i.unit.name}</span>
+                    )}
                   </Cell>
                   <Cell kind="main">
                     <button
@@ -578,6 +581,7 @@ function Workspace() {
             update({ dose: null });
           }}
           onChange={overview.reload}
+          onOpen={open}
         />
       )}
       {batch && (

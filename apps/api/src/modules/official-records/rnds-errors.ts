@@ -262,6 +262,8 @@ export function classifyRndsError(status: number, body: string): { code: string;
 
 /** O motivo que a tela mostra para uma situação que não é erro. */
 export const STATE_MESSAGES: Partial<Record<OfficialRecordState, string>> = {
+  previous_record:
+    'Esta dose foi estornada e aplicada de novo, e a RNDS ainda pode ter o registro anterior. Se ele espera uma decisão, comece por ele: excluído de lá, este sai sozinho.',
   before_start:
     'A dose foi aplicada antes de a unidade começar a enviar por aqui. Confira se ela já foi registrada por outro sistema.',
   exclusion_decision:

@@ -693,6 +693,111 @@ describe('Envio ao DATASUS: os 10 cenários do pedido (banco de teste, RNDS fals
     expect(await state(gravada.id)).toBe('exclusion_decision');
   });
 
+  it('08f. estornada e aplicada de novo, a mesma dose nunca fica duas vezes na RNDS sem a decisão de uma pessoa', async () => {
+    await pronto();
+    const estornar = async (id: string) =>
+      expectStatus(
+        await w.admin.post(`/applications/${id}/reversal`, { reason: 'Lote trocado (fictício)' }, chave()),
+        200,
+      );
+    const doses = await w.sell(Array.from({ length: 5 }, () => ({ itemKind: 'vaccine', itemId: w.sup.vacinaId })));
+
+    // Confirmada, estornada e aplicada de novo: o registro novo espera o anterior sair.
+    const a1 = await w.apply(doses[0]!.entitlementId);
+    await w.queue();
+    await estornar(a1.id);
+    const a2 = await w.apply(doses[0]!.entitlementId);
+    await w.advance(60 * MINUTE);
+    await w.queue();
+    expect(rnds.posts()).toBe(1);
+    const d = await w.detail(a2.id, w.admin);
+    expect(d).toMatchObject({ previousApplicationId: a1.id, item: { state: 'previous_record' } });
+    expect(d.actions).toEqual(['mark_external', 'release']);
+    expectProblem(await w.resume(a2.id, 'retry'), 409, 'application.official_record_not_retryable');
+    // Excluído o anterior, o novo sai sozinho.
+    expectStatus(await w.decide(a1.id, { decision: 'exclude', cause: 'duplicate' }), 200);
+    await w.queue();
+    await w.queue();
+    expect(rnds.valid(a1.id)).toHaveLength(0);
+    expect(rnds.valid(a2.id)).toHaveLength(1);
+    expect(await state(a2.id)).toBe('homologated');
+
+    // Mantido o anterior, o novo continua parado: vale o que já está lá, ou alguém libera com motivo.
+    const b1 = await w.apply(doses[1]!.entitlementId, { dose: 'D2' });
+    await w.queue();
+    await estornar(b1.id);
+    const b2 = await w.apply(doses[1]!.entitlementId, { dose: 'D2' });
+    expectStatus(await w.decide(b1.id, { decision: 'keep' }), 200);
+    await w.queue();
+    expect(await state(b2.id)).toBe('previous_record');
+    expectStatus(await w.decide(b2.id, { decision: 'external' }), 200);
+    await w.queue();
+    expect(rnds.valid(b2.id)).toHaveLength(0);
+    expect(await state(b2.id)).toBe('external');
+
+    // Resultado incerto: só a consulta diz se o anterior chegou. Não chegou: o novo sai. Chegou: o novo espera.
+    for (const [n, dose, falha] of [
+      [2, 'D3', 'lost'],
+      [3, 'D2', 'drop'],
+    ] as const) {
+      const c1 = await w.apply(doses[n]!.entitlementId, { dose });
+      rnds.plan.push(falha);
+      if (falha === 'drop') rnds.lookupPlan.push({ status: 503 });
+      await w.queue();
+      expect(await state(c1.id)).toBe('uncertain');
+      await estornar(c1.id);
+      const c2 = await w.apply(doses[n]!.entitlementId, { dose });
+      expect(await state(c2.id)).toBe('previous_record');
+      for (let i = 0; i < 4; i += 1) {
+        await w.advance(11 * MINUTE);
+        await w.queue();
+      }
+      const chegou = falha === 'drop';
+      expect([rnds.valid(c1.id).length, rnds.valid(c2.id).length]).toEqual(chegou ? [1, 0] : [0, 1]);
+      expect(await state(c1.id)).toBe(chegou ? 'exclusion_decision' : 'not_sent');
+      expect(await state(c2.id)).toBe(chegou ? 'previous_record' : 'homologated');
+    }
+
+    // Registrada por outra via, estornada e aplicada de novo: quem sabe do outro sistema é uma pessoa.
+    await w.db((tx) => tx.rndsUnitSettings.updateMany({ where: { unitId: w.mcz }, data: { enabled: false } }));
+    const e1 = await w.apply(doses[4]!.entitlementId, { dose: 'D2' });
+    expectStatus(await w.decide(e1.id, { decision: 'external' }), 200);
+    await estornar(e1.id);
+    const e2 = await w.apply(doses[4]!.entitlementId, { dose: 'D2' });
+    expect(await state(e2.id)).toBe('previous_record');
+    expectStatus(await w.decide(e2.id, { decision: 'release' }), 200);
+    expect(await state(e2.id)).not.toBe('previous_record');
+  });
+
+  it('08g. estornada antes do início do envio e aplicada depois: o sistema anterior pode tê-la registrado, e ela espera', async () => {
+    await w.completeRegistry();
+    const [dose, outra] = await w.sell([
+      { itemKind: 'vaccine', itemId: w.sup.vacinaId },
+      { itemKind: 'vaccine', itemId: w.sup.vacinaId },
+    ]);
+    const antiga = await w.apply(dose!.entitlementId);
+    expectStatus(
+      await w.admin.post(`/applications/${antiga.id}/reversal`, { reason: 'Lote trocado (fictício)' }, chave()),
+      200,
+    );
+    await w.advance(MINUTE);
+    await w.enableUnit(w.mcz, CNES.mcz);
+    await w.advance(MINUTE);
+    const nova = await w.apply(dose!.entitlementId);
+    // A de outra dose, sem passado, sai na mesma rodada.
+    const livre = await w.apply(outra!.entitlementId, { dose: 'D2' });
+    await w.queue();
+    expect(rnds.valid(nova.id)).toHaveLength(0);
+    expect(rnds.valid(livre.id)).toHaveLength(1);
+    expect(await w.detail(nova.id)).toMatchObject({
+      previousApplicationId: antiga.id,
+      item: { state: 'previous_record' },
+    });
+    expectStatus(await w.decide(nova.id, { decision: 'release' }), 200);
+    await w.queue();
+    expect(rnds.valid(nova.id)).toHaveLength(1);
+  });
+
   it('09. sem permissão na unidade, nada aparece; homologação e produção não dividem fila nem resultado', async () => {
     await pronto();
     const a = await w.dose();

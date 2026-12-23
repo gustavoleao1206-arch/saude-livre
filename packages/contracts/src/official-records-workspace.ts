@@ -34,6 +34,8 @@ export const OFFICIAL_RECORD_STATES = [
   'exclusion_decision',
   'duplicate',
   'uncertain',
+  /** A mesma dose tem outro registro que a RNDS guarda (ou pode guardar): este espera, para não ficar em dobro. */
+  'previous_record',
   'before_start',
   'waiting_channel',
   'queued',
@@ -59,6 +61,7 @@ export const OFFICIAL_RECORD_STATE_GROUP: Record<OfficialRecordState, OfficialRe
   exclusion_decision: 'action',
   duplicate: 'review',
   uncertain: 'review',
+  previous_record: 'review',
   before_start: 'review',
   waiting_channel: 'processing',
   queued: 'processing',
@@ -82,6 +85,7 @@ export const OFFICIAL_RECORD_STATE_LABELS: Record<OfficialRecordState, string> =
   exclusion_decision: 'Estornada depois do envio',
   duplicate: 'Já existe na RNDS',
   uncertain: 'Conferindo na RNDS',
+  previous_record: 'Espera o registro anterior',
   before_start: 'Anterior ao início do envio',
   waiting_channel: 'Aguardando liberação',
   queued: 'Na fila',
@@ -356,6 +360,8 @@ export const OfficialRecordDetailSchema = z
     actions: z.array(OfficialRecordActionSchema),
     /** Rótulos dos campos oficiais que mudaram desde a versão aceita (vazio = nada a retificar). */
     changes: z.array(z.string()),
+    /** Em `previous_record`: a aplicação anterior da mesma dose, estornada, se quem lê tem acesso à unidade dela. */
+    previousApplicationId: UuidSchema.nullable(),
   })
   .meta({ id: 'OfficialRecordDetail' });
 export type OfficialRecordDetail = z.infer<typeof OfficialRecordDetailSchema>;

@@ -28,6 +28,7 @@ ADR-0066, T-0103. Migração `20261222230000_m08_envio_datasus`, só de acrésci
 - `ApplicationOptions.ria` (o que a tela já pode preencher) e `RiaClinicalContext.leprosyContact`, que o perfil oficial exige só na BCG.
 - `OfficialSend.resolution` e `awaitingDecision`, `ApplicationOfficialRecord.replacement`, `OfficialRecordKind` com `replace` e
   `OFFICIAL_RECORD_KIND_LABELS`. Todos opcionais: a tela anterior continua valendo.
+- Situação `previous_record` e `OfficialRecordDetail.previousApplicationId`: a dose estornada e aplicada de novo espera o registro anterior sair da RNDS.
 - Seis códigos `official_record.*` e quatro ações de auditoria.
 
 ### Muda

@@ -11,6 +11,7 @@ export const STATE_TONES: Record<C.OfficialRecordState, Tone> = {
   exclusion_decision: "warning",
   duplicate: "warning",
   uncertain: "info",
+  previous_record: "warning",
   before_start: "warning",
   waiting_channel: "neutral",
   queued: "info",

@@ -6,11 +6,12 @@ import { APP_ENV } from '../../core/config/config.module.js';
 import type { Env } from '../../core/config/env.js';
 import { PiiCipher } from '../../core/crypto/pii.js';
 import { JobTenantsService } from '../../core/maintenance/job-tenants.service.js';
+import { sql } from '../../core/db/sql.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { RiaAssembler, type RiaLoaded } from './ria-assembler.js';
 import { riaContent } from './ria-bundle.js';
-import { missingInRegistry } from './official-records-query.js';
+import { missingInRegistry, previousRecordSql } from './official-records-query.js';
 import { RNDS_CHANNEL_WAIT_MS } from './rnds-channel.service.js';
 import {
   MISSING_ISSUES,
@@ -171,8 +172,8 @@ export class RndsQueueService implements OnApplicationBootstrap, OnModuleDestroy
 
   /**
    * O que pode sair agora, só com o envio da unidade ligado. O registro anterior ao início do envio da unidade fica
-   * separado, a não ser que uma pessoa o libere; a exclusão espera a decisão e a retificação em curso; a retificação
-   * espera o registro aceito.
+   * separado, a não ser que uma pessoa o libere; o da dose estornada e aplicada de novo espera o anterior sair da RNDS; a
+   * exclusão espera a decisão e a retificação em curso; a retificação espera o registro aceito.
    */
   private readonly dueSql = (tx: TenantTransactionClient, unitId: string) => {
     const now = this.clock.now();
@@ -187,9 +188,10 @@ export class RndsQueueService implements OnApplicationBootstrap, OnModuleDestroy
          AND (o.environment IS NULL OR o.environment = ${environment})
          AND (NOT ${gated} OR coalesce(s.enabled, false)) AND a.applied_at <= ${now}
          AND CASE o.kind
-           WHEN 'register' THEN NOT ${gated} OR o.decision IS NOT DISTINCT FROM 'release'
+           WHEN 'register' THEN o.decision IS NOT DISTINCT FROM 'release'
              OR coalesce(o.last_error_code = ANY(${OFFICIAL_RECORD_REVIEW_CODES}::text[]), false)
-             OR coalesce(a.applied_at >= s.sends_from, false)
+             OR ((NOT ${gated} OR coalesce(a.applied_at >= s.sends_from, false))
+               AND ${previousRecordSql(environment, sql`s.sends_from`)} IS NULL)
            WHEN 'replace' THEN r.status = 'confirmed' AND r.environment = ${environment}
            ELSE o.decision = 'exclude' AND r.status = 'confirmed' AND r.environment = ${environment}
              AND NOT EXISTS (SELECT 1 FROM rnds_outbox p

@@ -12,7 +12,7 @@ test.skip(process.env.OFFICIAL_RECORDS_REDESIGN_UNITS !== "*", "Ative a tela nov
 test.use({ reducedMotion: "reduce", timezoneId: "America/Maceio", actionTimeout: 15_000 });
 
 const PATH = "/aplicacoes/envios";
-const WIDTHS = [1440, 1158, 768, 390, 320] as const;
+const WIDTHS = [1440, 1158, 1024, 768, 390, 320] as const;
 /** Imagens para a documentação, só quando pedidas: `ENVIO_CAPTURAS=<pasta>`. */
 const SHOTS = process.env.ENVIO_CAPTURAS;
 const shot = async (page: Page, name: string) => {

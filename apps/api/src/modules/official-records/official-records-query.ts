@@ -1,5 +1,6 @@
 import {
   normalizePersonName,
+  OFFICIAL_RECORD_REVIEW_CODES,
   OFFICIAL_RECORD_STATE_GROUP,
   type OfficialRecordState,
   OfficialRecordSearchRequestSchema,
@@ -57,6 +58,8 @@ export interface OfficialRecordRow {
   last_attempt_at: Date | null;
   environment: string | null;
   external_id: string | null;
+  /** A aplicação anterior da mesma dose, cujo registro ainda segura este. */
+  previous_id: string | null;
   missing: RiaMissing[];
   state: OfficialRecordState;
   deadline_at: Date | null;
@@ -96,6 +99,25 @@ const MISSING = sql`array_remove(ARRAY[
   CASE WHEN r.context_sealed IS NULL AND s.context_sealed IS NULL THEN 'context' END,
   CASE WHEN act.last_error_code = 'RNDS-CONTEXTO' THEN 'leprosy_contact' END
 ], NULL)`;
+
+/**
+ * Estornada e aplicada de novo, a mesma dose contratada tem outra aplicação. Enquanto a RNDS guarda (ou pode guardar) o
+ * registro dela, o novo espera: senão a pessoa ficaria com a dose em dobro. Sai sozinho quando o anterior é excluído ou se
+ * comprova que não chegou; mantido lá, ou registrado por outra via, só uma pessoa decide. O estornado antes do início do
+ * envio (`starts`) também segura: o sistema anterior pode tê-lo registrado. `a` é a aplicação nova.
+ */
+export const previousRecordSql = (environment: string | null, starts: Sql): Sql => sql`(
+  SELECT b.id FROM vaccine_applications b
+    JOIN rnds_outbox br ON br.tenant_id = b.tenant_id AND br.application_id = b.id AND br.kind = 'register'
+   WHERE b.tenant_id = a.tenant_id AND b.entitlement_id = a.entitlement_id AND b.id <> a.id
+     AND (${environment}::text IS NULL OR br.environment IS NULL OR br.environment = ${environment})
+     AND (br.status IN ('confirmed', 'processing')
+       OR (br.status = 'skipped' AND (br.decision = 'external' OR b.applied_at < ${starts}))
+       OR (br.status IN ('pending', 'error') AND br.last_error_code = ANY(${OFFICIAL_RECORD_REVIEW_CODES}::text[])))
+     AND NOT EXISTS (SELECT 1 FROM rnds_outbox bc
+                      WHERE bc.tenant_id = b.tenant_id AND bc.application_id = b.id AND bc.kind = 'cancel'
+                        AND bc.status = 'confirmed')
+   ORDER BY b.applied_at DESC, b.id DESC LIMIT 1)`;
 
 /** Uma linha por aplicação enviada: o registro (r), a retificação (s), a exclusão (c) e a que está em curso (act). */
 const SOURCE = sql`vaccine_applications a
@@ -192,6 +214,7 @@ export function officialRecordsSql(
                      WHEN m.register_status = 'processing' THEN 'sending'
                      WHEN m.active_code = ${RNDS_DUPLICATE_CODE} THEN 'duplicate'
                      WHEN m.active_code ${review} THEN 'uncertain'
+                     WHEN m.previous_id IS NOT NULL THEN 'previous_record'
                      WHEN m.before_start THEN 'before_start'
                      WHEN cardinality(m.missing) > 0 THEN 'missing_data'
                      WHEN m.register_status = 'error' AND m.active_code = ${RNDS_EXHAUSTED_CODE} THEN 'exhausted'
@@ -216,6 +239,8 @@ export function officialRecordsSql(
                        act.deadline_hours,
                        CASE act.kind WHEN 'register' THEN a.applied_at ELSE coalesce(act.decided_at, act.created_at) END AS event_at,
                        coalesce(r.decision IS DISTINCT FROM 'release' AND a.applied_at < st.starts, false) AS before_start,
+                       CASE WHEN r.status IN ('pending', 'error') AND r.decision IS DISTINCT FROM 'release'
+                            THEN ${previousRecordSql(environment, sql`st.starts`)} END AS previous_id,
                        ${MISSING} AS missing
                   FROM ${SOURCE}
                   JOIN stock_lots l ON l.tenant_id = a.tenant_id AND l.id = a.lot_id

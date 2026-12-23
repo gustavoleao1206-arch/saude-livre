@@ -400,6 +400,7 @@ describe("correção e ação", () => {
 
   it("a exclusão remota exige a causa oficial; nada sai sozinho", async () => {
     const user = userEvent.setup();
+    window.history.replaceState(null, "", "/aplicacoes/envios?situacao=exclusion_decision");
     mount();
     await user.click(within(await row("Elisa Modelo")).getByRole("button", { name: /Decidir/ }));
     const dialog = await screen.findByRole("dialog", { name: /A aplicação foi estornada/ });
@@ -418,6 +419,27 @@ describe("correção e ação", () => {
     await user.click(within(dialog).getByRole("radio", { name: /Manter na RNDS/ }));
     expect(within(dialog).getByRole("checkbox")).not.toBeChecked();
     expect(within(dialog).getByRole("button", { name: "Confirmar" })).toBeDisabled();
+    expect(calls.decide).not.toHaveBeenCalled();
+  });
+
+  it("a dose aplicada de novo espera o registro anterior, e o painel leva até ele", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "/aplicacoes/envios?situacao=previous_record");
+    mount();
+    const line = await row("Elisa Modelo");
+    expect(line).toHaveTextContent("Espera o registro anterior");
+    expect(within(line).queryByRole("button", { name: /Já foi registrada|Tentar|Liberar/ })).toBeNull();
+    await user.click(within(line).getByRole("button", { name: /Abrir o envio/ }));
+    const panel = await screen.findByRole("dialog", { name: "Elisa Modelo" });
+    // Mandar as duas é exceção: a pergunta diz o risco e pede motivo.
+    await user.click(await within(panel).findByRole("button", { name: "Liberar para envio" }));
+    const dialog = await screen.findByRole("dialog", { name: "Enviar mesmo com o anterior na RNDS" });
+    expect(dialog).toHaveTextContent("pode ficar com dois registros");
+    expect(within(dialog).getByRole("button", { name: "Enviar mesmo assim" })).toBeDisabled();
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    await user.click(await screen.findByRole("button", { name: "Abrir o registro anterior" }));
+    expect(await screen.findByText("Estornada depois do envio")).toBeVisible();
+    expect(await screen.findByRole("button", { name: "Decidir" })).toBeVisible();
     expect(calls.decide).not.toHaveBeenCalled();
   });
 

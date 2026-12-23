@@ -26037,6 +26037,7 @@ export interface components {
       | 'exclusion_decision'
       | 'duplicate'
       | 'uncertain'
+      | 'previous_record'
       | 'before_start'
       | 'waiting_channel'
       | 'queued'
@@ -26178,6 +26179,8 @@ export interface components {
         | 'open_settings'
       )[];
       changes: string[];
+      /** Format: uuid */
+      previousApplicationId: string | null;
     };
     OfficialRecordEvent: {
       /** Format: date-time */

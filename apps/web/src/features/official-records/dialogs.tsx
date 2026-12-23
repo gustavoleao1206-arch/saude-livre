@@ -133,10 +133,8 @@ function Buttons({
   );
 }
 
-const TEXTS: Record<
-  Exclude<Decision, "exclusion">,
-  { title: string; description: string; reason: string; confirm: string; submit: string }
-> = {
+type Texts = { title: string; description: string; reason: string; confirm: string; submit: string };
+const TEXTS: Record<Exclude<Decision, "exclusion">, Texts> = {
   keep: {
     title: "Manter como está na RNDS",
     description: "A RNDS recusou a mudança. O registro continua lá como foi aceito, e a pendência sai da lista.",
@@ -165,6 +163,26 @@ const TEXTS: Record<
     reason: "Por que retificar?",
     confirm: "Conferi os dados. A RNDS aceita só uma retificação por registro.",
     submit: "Enviar a retificação",
+  },
+};
+
+/** A dose estornada e aplicada de novo, com o registro anterior ainda na RNDS: a pergunta é qual dos dois vale. */
+const PREVIOUS: Partial<Record<Decision, Texts>> = {
+  external: {
+    title: "Vale o registro anterior",
+    description:
+      "Este registro sai da fila e nunca será enviado. Na RNDS fica o anterior, com o lote, a data e a dose que ele levou.",
+    reason: "Por que vale o anterior?",
+    confirm: "Confirmo que o registro anterior é o que deve valer na RNDS.",
+    submit: "Manter só o anterior",
+  },
+  release: {
+    title: "Enviar mesmo com o anterior na RNDS",
+    description:
+      "A RNDS pode ficar com dois registros desta dose. O caminho normal é decidir antes a exclusão do anterior.",
+    reason: "Por que enviar mesmo assim?",
+    confirm: "Confirmo que o registro anterior é de outra dose ou não vale mais na RNDS.",
+    submit: "Enviar mesmo assim",
   },
 };
 
@@ -213,7 +231,7 @@ function ReasonDialog({
   onClose: () => void;
   onSave: (reason: string, ria?: C.RiaClinicalContext) => Promise<void>;
 }) {
-  const text = TEXTS[decision];
+  const text = (detail.item.state === "previous_record" && PREVIOUS[decision]) || TEXTS[decision];
   const [reason, setReason] = useState("");
   const [sure, setSure] = useState(false);
   const [editing, setEditing] = useState(false);

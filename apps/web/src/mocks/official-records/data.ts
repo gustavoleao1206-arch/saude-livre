@@ -39,8 +39,9 @@ const VACCINES = [
 const PEOPLE = ["Felipe Teste", "Bruno Modelo"].map((name, i) => ({ id: id(3, i + 1), name }));
 
 /** Como na API: retificar só aparece no painel da dose, nunca em cada linha. */
-const rowAction = (actions: readonly C.OfficialRecordAction[]) =>
-  actions.find((a) => a !== "replace" && a !== "keep_record") ?? null;
+const rowAction = (state: C.OfficialRecordState, actions: readonly C.OfficialRecordAction[]) =>
+  // Quem espera o registro anterior se resolve nele, não aqui.
+  state === "previous_record" ? null : (actions.find((a) => a !== "replace" && a !== "keep_record") ?? null);
 
 interface Seed {
   state: C.OfficialRecordState;
@@ -241,6 +242,21 @@ const SEEDS: Seed[] = [
       [29, "rejected", "A RNDS recusou o registro"],
     ],
   },
+  {
+    // A mesma dose da Elisa, aplicada de novo depois do estorno.
+    state: "previous_record",
+    name: "Elisa Modelo",
+    vaccine: 4,
+    dose: "DA",
+    ago: 20,
+    issue: {
+      code: "previous_record",
+      message:
+        "Esta dose foi estornada e aplicada de novo, e a RNDS ainda pode ter o registro anterior. Se ele espera uma decisão, comece por ele: excluído de lá, este sai sozinho.",
+      target: null,
+    },
+    actions: ["mark_external", "release"],
+  },
 ];
 
 function seedRow(units: C.SessionContext["units"], s: Seed, i: number): Row {
@@ -305,7 +321,7 @@ function seedRow(units: C.SessionContext["units"], s: Seed, i: number): Row {
         vaccinator,
         nextAttemptAt: s.next === undefined ? null : iso(base + s.next * HOUR),
         issue,
-        action: rowAction(actions),
+        action: rowAction(s.state, actions),
       },
       recordedAt: iso(applied + 60_000),
       route: "intramuscular",
@@ -341,6 +357,8 @@ function seedRow(units: C.SessionContext["units"], s: Seed, i: number): Row {
           : [version(1, {})],
       actions,
       changes: s.changes ?? [],
+      previousApplicationId:
+        s.state === "previous_record" ? sendId(SEEDS.findIndex((x) => x.state === "exclusion_decision") + 1) : null,
     }),
   };
 }
@@ -436,7 +454,7 @@ export function createOfficialRecordsMock(session: C.SessionContext): OfficialRe
         ? session.networkPermissions.includes("admin.units.manage")
         : !NEEDS[a] || session.permissions.includes(NEEDS[a]),
     );
-  const itemOf = (row: Row) => ({ ...row.detail.item, action: rowAction(actionsOf(row)) });
+  const itemOf = (row: Row) => ({ ...row.detail.item, action: rowAction(row.detail.item.state, actionsOf(row)) });
   const view = (row: Row) =>
     C.OfficialRecordDetailSchema.parse({ ...row.detail, item: itemOf(row), actions: actionsOf(row) });
   const find = (applicationId: string) =>
@@ -469,6 +487,7 @@ export function createOfficialRecordsMock(session: C.SessionContext): OfficialRe
       item: { ...item, state, group: C.OFFICIAL_RECORD_STATE_GROUP[state], issue: null, late: false, dueSoon: false },
       issues: [],
       changes: [],
+      previousApplicationId: null,
       events: [...row.detail.events, { at: now().toISOString(), kind, title, detail: null, actor: session.user.name }],
     };
     db.revision++;

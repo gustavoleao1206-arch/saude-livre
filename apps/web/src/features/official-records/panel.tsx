@@ -51,6 +51,7 @@ export function SendPanel({
   revision,
   onClose,
   onChange,
+  onOpen,
 }: {
   id: string;
   data: OfficialRecordsData;
@@ -59,6 +60,8 @@ export function SendPanel({
   revision?: string | null;
   onClose: () => void;
   onChange: () => void;
+  /** Abre outra dose no mesmo painel. */
+  onOpen: (id: string) => void;
 }) {
   const state = useLoad(useCallback(() => data.detail(id), [data, id]));
   const { reload } = state;
@@ -89,6 +92,7 @@ export function SendPanel({
             reload();
             onChange();
           }}
+          onOpen={onOpen}
         />
       )}
     </Drawer>
@@ -100,14 +104,16 @@ function Content({
   data,
   act,
   onChange,
+  onOpen,
 }: {
   detail: C.OfficialRecordDetail;
   data: OfficialRecordsData;
   act: Act;
   onChange: () => void;
+  onOpen: (id: string) => void;
 }) {
   const session = useSession();
-  const { item, actions, issues } = detail;
+  const { item, actions, issues, previousApplicationId: previous } = detail;
   const wanted = act.wanted?.id === item.applicationId ? act.wanted.action : null;
   const [open, setOpen] = useState<Open>(wanted && actions.includes(wanted) ? (OPENS[wanted] ?? null) : null);
   const limit = deadline(item, new Date());
@@ -184,8 +190,13 @@ function Content({
             Próxima tentativa automática: <strong className="font-semibold">{when(item.nextAttemptAt)}</strong>
           </p>
         )}
-        {buttons.length > 0 && (
+        {(buttons.length > 0 || previous) && (
           <div className="flex flex-wrap gap-2">
+            {previous && (
+              <Button size="sm" onClick={() => onOpen(previous)}>
+                Abrir o registro anterior
+              </Button>
+            )}
             {buttons.map((action, i) => {
               const dialog = OPENS[action];
               return (

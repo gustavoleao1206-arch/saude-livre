@@ -63,6 +63,7 @@ type ResumeBatchInput = z.output<typeof OfficialRecordResumeBatchRequestSchema>;
 
 /** Antes de qualquer envio confirmado: a pessoa ainda pode dizer que a dose foi registrada por outra via. */
 const UNSENT: readonly OfficialRecordState[] = [
+  'previous_record',
   'before_start',
   'duplicate',
   'missing_data',
@@ -72,6 +73,8 @@ const UNSENT: readonly OfficialRecordState[] = [
   'queued',
   'retrying',
 ];
+/** Pode já estar na RNDS: só sai se uma pessoa liberar (ou, no registro anterior, quando ele sair de lá). */
+const HELD: readonly OfficialRecordState[] = ['previous_record', 'before_start'];
 /** A RNDS recusou a exclusão ou a retificação: nada mudou lá, e a pessoa pode desistir. O incerto não entra aqui. */
 const refusedChange = (row: OfficialRecordRow): boolean =>
   row.active_status === 'error' && row.active_kind !== 'register' && !isReviewCode(row.active_code);
@@ -287,7 +290,7 @@ export class OfficialRecordsWorkspaceService {
     const allowed =
       mode === 'check'
         ? review && ['pending', 'error'].includes(row.active_status)
-        : !review && (row.active_status === 'error' || waiting) && row.state !== 'before_start';
+        : !review && (row.active_status === 'error' || waiting) && !HELD.includes(row.state);
     if (!allowed) return false;
     const now = this.clock.now();
     await tx.rndsOutbox.update({
@@ -342,7 +345,7 @@ export class OfficialRecordsWorkspaceService {
           break;
         }
         case 'release': {
-          if (row.state !== 'before_start') throw new ProblemException('official_record.not_allowed');
+          if (!HELD.includes(row.state)) throw new ProblemException('official_record.not_allowed');
           await tx.rndsOutbox.update({
             where: { id: row.active_id },
             data: { ...decided, decision: 'release', status: 'pending', failures: 0, nextAttemptAt: now },
@@ -612,6 +615,7 @@ export class OfficialRecordsWorkspaceService {
         if (decide) list.push('mark_external');
         if (write) list.push('check');
         break;
+      case 'previous_record':
       case 'before_start':
         if (decide) list.push('mark_external', 'release');
         break;
@@ -700,6 +704,10 @@ export class OfficialRecordsWorkspaceService {
       if (canDecide) actions.push('replace');
     }
 
+    const previous =
+      row.state === 'previous_record' && row.previous_id
+        ? await tx.vaccineApplication.findUnique({ where: { id: row.previous_id }, select: { id: true, unitId: true } })
+        : null;
     const cancelled = outbox.find((o) => o.kind === 'cancel')?.status === 'confirmed';
     return {
       item: this.item(auth, row, now),
@@ -732,6 +740,8 @@ export class OfficialRecordsWorkspaceService {
       })),
       actions,
       changes,
+      // O anterior pode ser de uma unidade que esta pessoa não lê: aí ela não recebe nem o número.
+      previousApplicationId: previous && hasAt(auth.grants, previous.unitId, 'applications.read') ? previous.id : null,
     };
   }
 

@@ -48,6 +48,9 @@ Digital mostra a dose uma vez só. Acompanhar a tela por três dias úteis antes
 
 As doses anteriores ao início ficam em "Em conferência", como "Anterior ao início do envio". Nenhuma sai sozinha.
 
+A dose confirmada que for estornada e aplicada de novo fica como "Espera o registro anterior". Abrir o registro anterior e decidir: excluído da RNDS, o novo sai
+sozinho.
+
 ## 5. Parar o envio
 
 | Quero parar | Como | Efeito |

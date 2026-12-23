@@ -41,6 +41,10 @@
   documento `final` único com o nosso identificador.
 - **Exclusão remota é sempre decisão de uma pessoa**, com permissão, causa e motivo. A NT 9/2021 só admite duas causas: pessoa errada e registro duplicado. O
   estorno só abre a pendência; "Manter na RNDS" também a encerra.
+- **A mesma dose nunca fica em dobro.** Estornada e aplicada de novo, ela tem outra aplicação e outro registro na fila. Enquanto a RNDS guarda (ou pode
+  guardar) o anterior, o novo espera, como "Espera o registro anterior". Sai sozinho quando o anterior é excluído, ou quando a consulta prova que ele não
+  chegou. Se o anterior foi mantido, saiu por outra via ou é de antes do início do envio, só uma pessoa decide: vale o anterior (`external`) ou envia mesmo
+  assim (`release`), com motivo.
 - **Retificação** (`Composition.relatesTo` com `replaces`, mesmo identificador local e o id anterior): permissão `applications.reverse`, motivo e
   confirmação, com o que muda na tela antes. Reenvia os cadastros corrigidos e o contexto (grupo, condição maternal). Lote, dose, via e local são
   imutáveis na aplicação: erro ali é estorno e nova aplicação, como já era.
