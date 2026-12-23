@@ -4871,48 +4871,52 @@ model ServiceMessageOptOut {
 /// M09 C-27b (ADR-0013): envio oficial à RNDS — uma linha por aplicação (`register`) e por estorno (`cancel`); o
 /// reprocessamento reusa a linha; transmissor simulado até o credenciamento. Nunca excluída.
 model RndsOutbox {
-  tenantId            String    @map("tenant_id") @db.Uuid
-  id                  String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  applicationId       String    @map("application_id") @db.Uuid
-  unitId              String    @map("unit_id") @db.Uuid
+  tenantId              String    @map("tenant_id") @db.Uuid
+  id                    String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  applicationId         String    @map("application_id") @db.Uuid
+  unitId                String    @map("unit_id") @db.Uuid
   /// register | replace | cancel
-  kind                String
+  kind                  String
   /// pending | processing | confirmed | error | skipped
-  status              String    @default("pending")
+  status                String    @default("pending")
   /// simulated | homologation | production
-  environment         String?
-  externalId          String?   @map("external_id")
-  attempts            Int       @default(0)
+  environment           String?
+  externalId            String?   @map("external_id")
+  attempts              Int       @default(0)
   /// Contexto da aplicação (condição maternal e grupo), cifrado e vinculado à dose.
-  contextSealed       Bytes?    @map("context_sealed")
+  contextSealed         Bytes?    @map("context_sealed")
   /// Início efetivo da última tentativa. Ausente no legado.
-  lastAttemptAt       DateTime? @map("last_attempt_at") @db.Timestamptz(6)
+  lastAttemptAt         DateTime? @map("last_attempt_at") @db.Timestamptz(6)
   /// Prazo na classificação da sala ao registrar a dose, em horas (24 ou 360).
-  deadlineHours       Int       @default(24) @map("deadline_hours")
-  lastErrorCode       String?   @map("last_error_code")
-  lastErrorMessage    String?   @map("last_error_message")
-  nextAttemptAt       DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
-  processingStartedAt DateTime? @map("processing_started_at") @db.Timestamptz(6)
-  confirmedAt         DateTime? @map("confirmed_at") @db.Timestamptz(6)
-  /// (ADR-0066) external | release (registro) | replace | exclude | keep (estorno): sempre de uma pessoa.
-  decision            String?
+  deadlineHours         Int       @default(24) @map("deadline_hours")
+  lastErrorCode         String?   @map("last_error_code")
+  lastErrorMessage      String?   @map("last_error_message")
+  nextAttemptAt         DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  processingStartedAt   DateTime? @map("processing_started_at") @db.Timestamptz(6)
+  confirmedAt           DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  /// (ADR-0066) external | release (registro) | replace | exclude | keep (o que está na RNDS fica): sempre de uma pessoa.
+  decision              String?
   /// wrong_patient | duplicate
-  decisionCause       String?   @map("decision_cause")
-  decidedAt           DateTime? @map("decided_at") @db.Timestamptz(6)
-  decidedBy           String?   @map("decided_by") @db.Uuid
+  decisionCause         String?   @map("decision_cause")
+  decidedAt             DateTime? @map("decided_at") @db.Timestamptz(6)
+  decidedBy             String?   @map("decided_by") @db.Uuid
   /// HMAC do conteúdo recusado: mudou o cadastro, a dose volta sozinha para a fila.
-  contentHash         Bytes?    @map("content_hash")
-  checkedAt           DateTime? @map("checked_at") @db.Timestamptz(6)
+  contentHash           Bytes?    @map("content_hash")
+  checkedAt             DateTime? @map("checked_at") @db.Timestamptz(6)
   /// Quando a RNDS respondeu que o registro não existe (a repetição exige duas respostas iguais).
-  absentAt            DateTime? @map("absent_at") @db.Timestamptz(6)
+  absentAt              DateTime? @map("absent_at") @db.Timestamptz(6)
   /// Falhas passageiras seguidas: o intervalo e o limite. As tentativas (`attempts`) nunca zeram.
-  failures            Int       @default(0)
+  failures              Int       @default(0)
   /// O identificador de solicitante do último envio: a consulta do resultado incerto usa o mesmo.
-  sentRequesterId     String?   @map("sent_requester_id")
+  sentRequesterId       String?   @map("sent_requester_id")
   /// O que saiu no último envio, cifrado, até a confirmação (vira a versão aceita).
-  sentSealed          Bytes?    @map("sent_sealed")
-  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt           DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  sentSealed            Bytes?    @map("sent_sealed")
+  /// (ADR-0072) O registro original que esta correção continua na RNDS: o identificador local é o dele.
+  correctsApplicationId String?   @map("corrects_application_id") @db.Uuid
+  /// (ADR-0072) A versão da RNDS que esta correção substitui, escolhida na hora de sair. Nula = registro próprio.
+  replacesExternalId    String?   @map("replaces_external_id")
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
 
   @@unique([tenantId, id])
   @@unique([tenantId, applicationId, kind], map: "rnds_outbox_application_kind_key")

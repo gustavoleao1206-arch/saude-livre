@@ -870,11 +870,12 @@ describe('Envio ao DATASUS: os 10 cenários do pedido (banco de teste, RNDS fals
     rnds.plan.push({ status: 422, body: outcome('ERR872', 'Substituição inválida') });
     await w.queue();
     expectStatus(await w.decide(aceita.id, { decision: 'keep' }), 200);
+    // Desde o ADR-0072, a correção sai como a retificação oficial do mesmo registro, sem exclusão.
     const certa = await corrigir(aceita);
-    expectStatus(await w.decide(aceita.id, { decision: 'exclude', cause: 'duplicate' }), 200);
     await w.queue();
-    await w.queue();
-    const documento = JSON.stringify(rnds.valid(certa)[0]!.bundle);
+    expect(rnds.valid(certa)).toHaveLength(0);
+    expect(rnds.hits.filter((h) => h.method === 'DELETE')).toHaveLength(0);
+    const documento = JSON.stringify(rnds.valid(aceita.id)[0]!.bundle);
     expect(documento).toContain('000210');
     expect(documento).not.toContain(recusada.group);
   });

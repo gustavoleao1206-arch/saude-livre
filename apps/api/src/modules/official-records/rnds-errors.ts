@@ -269,3 +269,11 @@ export const STATE_MESSAGES: Partial<Record<OfficialRecordState, string>> = {
   exclusion_decision:
     'A aplicação foi estornada, mas o registro continua na RNDS. Decida se ele deve ser excluído ou mantido.',
 };
+
+/** (ADR-0072) A correção feita na Central que não pode sair sozinha: por que ela espera, e o que fazer. */
+export const CORRECTION_MESSAGES = {
+  busy: 'Este registro corrige outro que está em conferência na RNDS. Quando a resposta chegar, ele segue sozinho.',
+  used: 'Este registro corrige outro que já está na RNDS, e ela aceita uma retificação por registro. Comece pelo anterior: excluído de lá, este sai sozinho; mantido, a RNDS continua com a versão anterior.',
+  other:
+    'Este registro corrige outro que não pode ser retificado por aqui: a RNDS já usou a única retificação dele, ou ele foi registrado por outra via. Confira o registro anterior antes de decidir.',
+} as const;

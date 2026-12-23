@@ -55,6 +55,7 @@ import { postDoseRepasse, reverseDoseRepasse } from '../finance/intercompany-led
 import { requireUnit } from '../stock/stock-reads.service.js';
 import { sql } from '../../core/tenancy/sql.js';
 import { reopenForecasts } from './center/forecasts-sql.js';
+import { withdrawReversed } from './center/official-queue.js';
 import { DEFAULT_SCREENING_QUESTIONS } from './default-screening.js';
 import { externalScheduleDose, ExternalDosesService } from './external-doses.service.js';
 
@@ -639,20 +640,12 @@ export class ApplicationsService {
         recordedBy: auth.user.id,
       });
       // M09 C-27b: estornada antes do envio, nada sai; já enviada (ou em envio), o cancelamento entra na fila.
-      // Nem o estorno nem a fila excluem nada na RNDS sozinhos: o cancelamento espera a decisão de uma pessoa (ADR-0066).
-      const sends = await tx.$queryRaw<{ id: string; kind: string; status: string; last_error_code: string | null }[]>`
-        SELECT id, kind, status, last_error_code FROM rnds_outbox
-         WHERE application_id = ${row.id}::uuid ORDER BY id FOR UPDATE`;
-      const unsent = (o: (typeof sends)[number]) =>
-        ['pending', 'error'].includes(o.status) && !OFFICIAL_RECORD_REVIEW_CODES.includes(o.last_error_code ?? '');
-      for (const o of sends.filter((x) => x.kind !== 'cancel' && unsent(x)))
-        await tx.rndsOutbox.update({ where: { id: o.id }, data: { status: 'skipped', updatedAt: this.clock.now() } });
-      // A registrada por outra via (`skipped`) não tem o que cancelar por aqui.
-      const register = sends.find((o) => o.kind === 'register');
-      if (register && !unsent(register) && register.status !== 'skipped')
-        await tx.rndsOutbox.create({
-          data: { tenantId, applicationId: row.id, unitId: row.unit_id, kind: 'cancel' },
-        });
+      await withdrawReversed(tx, {
+        tenantId,
+        unitId: row.unit_id,
+        applicationId: row.id,
+        now: this.clock.now(),
+      });
       const view = await this.view(tx, tenantId, row.id);
       await this.audit.record(
         {

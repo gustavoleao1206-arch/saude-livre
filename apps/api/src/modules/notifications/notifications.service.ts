@@ -19,6 +19,7 @@ import type { ClientInfo } from '../../core/http/client-info.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import { CompanyRecordsService } from '../companies/company-records.service.js';
 import { FinanceReportsService } from '../finance/finance-reports.service.js';
+import { OfficialRecordsWorkspaceService } from '../official-records/official-records-workspace.service.js';
 import { PurchaseSuggestionsService } from '../purchase-suggestions/purchase-suggestions.service.js';
 import { hasAt } from '../purchases/purchase-rules.js';
 import { SalesReportsService } from '../sales/sales-reports.service.js';
@@ -60,6 +61,7 @@ export class NotificationsService {
     private readonly sales: SalesReportsService,
     private readonly companies: CompanyRecordsService,
     private readonly suggestions: PurchaseSuggestionsService,
+    private readonly officialRecords: OfficialRecordsWorkspaceService,
   ) {}
 
   async list(auth: RequestAuth, unitId: string): Promise<NotificationList> {
@@ -184,6 +186,36 @@ export class NotificationsService {
           message: `Sugestão de compra da semana: ${vaccines} ${vaccines === 1 ? 'vacina' : 'vacinas'} com compra sugerida`,
           refId: null,
           at: week.monday,
+          seen: false,
+        });
+      }
+    }
+
+    // O prazo oficial do envio ao DATASUS (ADR-0072): um aviso por unidade e situação, só com a contagem. A chave leva o dia e
+    // o prazo mais recente: o aviso já visto volta no dia seguinte, ou antes, se mais um registro entrar na conta.
+    const lateRoutine = settings.get('official_record_late')?.enabled;
+    const soonRoutine = settings.get('official_record_due_soon')?.enabled;
+    if ((lateRoutine || soonRoutine) && can('applications.read')) {
+      const deadlines = await this.quiet(() => this.officialRecords.deadlineAlerts(auth, unitId));
+      for (const [kind, found] of [
+        ['send_late', deadlines?.late],
+        ['send_due_soon', deadlines?.soon],
+      ] as const) {
+        if (!found) continue;
+        const records = `${found.count} ${found.count === 1 ? 'registro' : 'registros'}`;
+        const where = kind === 'send_late' ? 'fora do prazo' : 'perto do prazo';
+        const newest = Math.floor(found.last.getTime() / 1000).toString(36);
+        items.push({
+          source: 'official_records',
+          kind,
+          entityType: null,
+          key: `official_records:${kind}:${today.replaceAll('-', '')}-${newest}-${unitId.slice(-12)}`,
+          severity: kind === 'send_late' ? 'critical' : 'warning',
+          unitId,
+          unitName: unit.name,
+          message: `${records} ${where} de envio ao DATASUS${deadlines?.stopped ? '. O envio da unidade está parado' : ''}`,
+          refId: null,
+          at: found.first.toISOString(),
           seen: false,
         });
       }
