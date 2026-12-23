@@ -78,6 +78,11 @@ export const receiptFormSchema = z
         isBonus: z.boolean(),
         costs: costsSchema,
         confirmShortExpiry: z.boolean(),
+        // Só a conferência por item (ADR-0070) envia; as outras telas seguem com o padrão do contrato.
+        refusal: C.StockReceiptItemRefusalSchema.nullable().optional(),
+        rememberSupplierCode: z.boolean().optional(),
+        invoiceDescription: z.string().nullable().optional(),
+        invoiceUnit: z.string().nullable().optional(),
         lots: z.array(
           z
             .object({
@@ -106,6 +111,7 @@ export const receiptFormSchema = z
     consumables: z.array(consumableLineSchema).default([]),
     refusals: z.array(C.StockReceiptRefusalRequestSchema),
     installments: C.StockReceiptCreateRequestSchema.shape.installments,
+    draft: z.object({ id: z.string(), version: z.number() }).nullable().optional(),
   })
   // Sem vacina na nota, a temperatura e o equipamento não se aplicam e os campos não aparecem.
   .transform((v): C.StockReceiptCreateRequest =>

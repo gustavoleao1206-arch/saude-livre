@@ -6,6 +6,9 @@ import {
   patientCode,
   ReactionCreateRequestSchema,
   ReactionEntryRequestSchema,
+  RECTIFICATION_OFFICIAL_EFFECT_MESSAGES,
+  RECTIFICATION_OFFICIAL_EFFECTS,
+  RectificationOptionsSchema,
   ScheduleRulesDecisionRequestSchema,
   VACCINATION_BLOCK_CODES,
   VACCINATION_BLOCKS,
@@ -86,6 +89,21 @@ describe('Central de Vacinação (ADR-0068)', () => {
     const entry = { lastSeq: 1, ...state, followUpOn: '2026-12-26' };
     expect(ReactionEntryRequestSchema.safeParse({ kind: 'follow_up', ...entry }).success).toBe(true);
     expect(ReactionEntryRequestSchema.safeParse({ kind: 'closing', ...entry }).success).toBe(false);
+  });
+
+  it('a correção diz antes o que acontece no DATASUS, e só a que muda a RNDS fala em retificação (0.95.0)', () => {
+    expect(Object.keys(RECTIFICATION_OFFICIAL_EFFECT_MESSAGES)).toEqual([...RECTIFICATION_OFFICIAL_EFFECTS]);
+    expect(RECTIFICATION_OFFICIAL_EFFECT_MESSAGES.replace).toMatch(/retificação oficial/);
+    // O que espera uma pessoa diz isso, em vez de prometer que a RNDS será atualizada.
+    for (const effect of ['checking', 'already_replaced', 'other_system', 'before_start'] as const)
+      expect(RECTIFICATION_OFFICIAL_EFFECT_MESSAGES[effect]).toMatch(/uma pessoa/);
+    const options = {
+      current: { lotId: id, lotNumber: 'LF1', expiresOn: '2027-06-30' },
+      lots: [],
+      earliest: '2026-12-01T12:00:00.000Z',
+    };
+    expect(RectificationOptionsSchema.parse({ ...options, officialEffect: null }).officialEffect).toBeNull();
+    expect(RectificationOptionsSchema.safeParse({ ...options, officialEffect: 'exclude' }).success).toBe(false);
   });
 
   it('retirar a aprovação das regras pede o motivo', () => {

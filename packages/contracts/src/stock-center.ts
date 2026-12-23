@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { IsoDateTimeSchema, listOf, UuidSchema } from './common.js';
+import { SignedMoneyValueSchema } from './finance.js';
 import { MoneyValueSchema, UnitPriceValueSchema } from './money.js';
 import { IsoDateSchema } from './patients.js';
 import { STOCK_SHORT_EXPIRY_DAYS, StockBlockOriginSchema, StockLotRefSchema } from './stock.js';
@@ -309,8 +310,8 @@ export const StockCenterKpisSchema = z.object({
       saleValue: Money,
       /** Custo das doses que não giram: em quarentena, vencidas e de vacinas sem saída no período. */
       immobilizedValue: Money,
-      /** Valor de venda − custo das doses usáveis com preço e custo conhecidos. */
-      grossProfit: Money,
+      /** Valor de venda − custo das doses usáveis com preço e custo conhecidos. Negativo quando o preço não cobre o custo. */
+      grossProfit: SignedMoneyValueSchema,
       /** Margem bruta ponderada pelo valor de venda: lucro bruto / valor de venda × 100. */
       weightedMarginPct: Decimal1.nullable(),
       /** Nula até a rede informar os custos variáveis (impostos, taxas, comissões): etapa 3. */

@@ -10,7 +10,7 @@ Do cadastro do CRM ao documento oficial. Perfis do pacote `br.gov.saude.ria.fhir
 | Dado no CRM | Caminho FHIR | Tipo | Obrigatório | Regra |
 |---|---|---|---|---|
 | Identificador do solicitante da unidade | `Bundle.identifier.system` | URI | Sim | `…/NamingSystem/BRRNDS-` seguido do identificador dado no credenciamento |
-| Id da aplicação | `Bundle.identifier.value` | Texto | Sim | O mesmo no registro, na retificação e na consulta. É o que impede a dose dupla |
+| Id da aplicação | `Bundle.identifier.value` | Texto | Sim | O mesmo no registro, na retificação e na consulta. Na correção feita na Central, é o da aplicação original. É o que impede a dose dupla |
 | (fixo) | `Bundle.type` | Código | Sim | `document` |
 | Hora em que o documento foi montado | `Bundle.timestamp`, `Bundle.meta.lastUpdated` | Data e hora | Sim | Com a diferença do fuso da unidade |
 | (fixo) | `Bundle.entry` | Lista | Sim | `Composition` e `Immunization`, nesta ordem |

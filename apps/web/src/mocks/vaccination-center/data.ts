@@ -692,6 +692,7 @@ export function createVaccinationCenterMock(
         current: { lotId: a.lot.id, lotNumber: a.lot.number, expiresOn: a.lot.expiresOn },
         lots: db.lots.filter((l) => l.vaccineId === a.vaccine.id && l.unitId === a.unit.id && l.availableDoses > 0),
         earliest: C.instantOf(plusDays(today(), -400), "00:00", zone).toISOString(),
+        officialEffect: !a.officialRecord ? null : a.officialRecord.status === "confirmed" ? "replace" : "first_send",
       });
     },
     async rectify(id, input, key) {
@@ -718,6 +719,7 @@ export function createVaccinationCenterMock(
           dose: v.dose,
           site: v.site,
           applied: { ...a.applied, at: v.appliedAt },
+          officialRecord: a.officialRecord ? pendingOfficialRecord(nowIso()) : null,
         });
         a.reversed = { ...stamp(), reason: v.reason };
         db.records.unshift({ ...r, application: fixed, recordedAt: nowIso(), correctsId: a.id });

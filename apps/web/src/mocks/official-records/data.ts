@@ -359,6 +359,7 @@ function seedRow(units: C.SessionContext["units"], s: Seed, i: number): Row {
       changes: s.changes ?? [],
       previousApplicationId:
         s.state === "previous_record" ? sendId(SEEDS.findIndex((x) => x.state === "exclusion_decision") + 1) : null,
+      correctedById: null,
     }),
   };
 }
@@ -488,6 +489,7 @@ export function createOfficialRecordsMock(session: C.SessionContext): OfficialRe
       issues: [],
       changes: [],
       previousApplicationId: null,
+      correctedById: null,
       events: [...row.detail.events, { at: now().toISOString(), kind, title, detail: null, actor: session.user.name }],
     };
     db.revision++;

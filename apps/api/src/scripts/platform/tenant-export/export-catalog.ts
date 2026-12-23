@@ -46,6 +46,9 @@ export const EXCLUDED_COLUMNS: Readonly<Record<string, string>> = {
   // ADR-0064: o arquivo original da conta a pagar.
   'finance_title_attachments.data':
     'arquivo enviado (a rede tem o original; o nome, o tipo, o tamanho e o SHA-256 saem)',
+  // ADR-0071: a conferência de boletos em andamento (o que valeu está em finance_boletos e no arquivo da conta).
+  'finance_boleto_draft_files.data':
+    'arquivo enviado (a rede tem o original; o nome, o tipo, o tamanho e o SHA-256 saem)',
   // ADR-0067: o contrato assinado e o que a leitura achou nele (trabalho interno; o que valeu está no contrato).
   'company_contract_documents.data':
     'arquivo enviado (a rede tem o original; o nome, o tipo, o tamanho e o SHA-256 saem)',

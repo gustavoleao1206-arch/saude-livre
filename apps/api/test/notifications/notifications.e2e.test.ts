@@ -105,7 +105,7 @@ describe('Central de avisos (ADR-0025)', () => {
 
   it('as rotinas prontas da rede desligam o aviso e são só do Administrador, com auditoria', async () => {
     const padrao = NotificationSettingListSchema.parse((await admin.get('/notification-settings')).body);
-    expect(padrao.items).toHaveLength(11);
+    expect(padrao.items).toHaveLength(13);
     expect(padrao.items.find((s) => s.routine === 'lot_expiring')).toMatchObject({ enabled: true, days: 30 });
     // A sugestão de compra da semana nasce desligada; as outras, ligadas.
     expect(padrao.items.filter((s) => !s.enabled).map((s) => s.routine)).toEqual(['purchase_suggestion_weekly']);

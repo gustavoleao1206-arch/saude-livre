@@ -47,6 +47,7 @@ import { RndsQueueService } from './rnds-queue.service.js';
       },
     },
   ],
-  exports: [RndsQueueService, RiaAssembler],
+  // A tela nova também responde à Central (o efeito da correção) e à central de avisos (o prazo).
+  exports: [RndsQueueService, RiaAssembler, OfficialRecordsWorkspaceService],
 })
 export class OfficialRecordsModule {}

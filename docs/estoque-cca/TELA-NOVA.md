@@ -3,6 +3,8 @@
 Decisões no [ADR-0061](../../.ai/decisions/ADR-0061-estoque-tela-nova-e-conferencia-guardada.md). Testes no
 [parecer da T-0098](../../.ai/reports/T-0098-review.md). A publicação depende de autorização do proprietário, com backup.
 
+O recebimento de vacinas tem uma tela mais nova, com chave própria: [RECEBIMENTO.md](./RECEBIMENTO.md).
+
 ## O que muda na publicação
 
 - **Uma migração**, `20261221180000_estoque_conferencia_da_nota`. Ela só cria a tabela `stock_receipt_drafts`. Nenhum lote, movimento, saldo,

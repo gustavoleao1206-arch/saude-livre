@@ -9,6 +9,7 @@ import { Modal, Stamp, useCommerce, useLoad } from "@/features/sales/shared";
 import { useDocumentReadingStatus } from "../document-reader";
 import { TitleAttachments } from "../documents/attachments";
 import { DocumentTitleDialog } from "../documents/flow";
+import { useObligationSection } from "../boletos/obligation";
 import { BatchResult, ReverseSettlementDialog, reversalLock } from "../settlements";
 import { competenceLabel } from "../title-competence";
 import type { FinanceOptions } from "../title-form";
@@ -17,6 +18,7 @@ import {
   NoteLink,
   PaymentCodeDetail,
   TitleActions,
+  TitleObligation,
   TitleTaskDialog,
   titleTaskLabel,
   useTitleTasks,
@@ -120,6 +122,7 @@ function TitlePanel({
   const [batch, setBatch] = useState<C.SettlementBatch | null>(null);
   const [reverse, setReverse] = useState<C.FinanceTitleSettlement | null>(null);
   const reading = useDocumentReadingStatus();
+  const linking = useObligationSection(t);
   const payable = t.direction === "payable";
   const today = unitToday(session.units.find((u) => u.id === t.unitId)?.timezone ?? scope.timezone);
   const state = situation(t);
@@ -174,14 +177,18 @@ function TitlePanel({
       {noDate && (
         <div className="space-y-3 rounded-xl border border-warning/50 bg-warning-soft px-4 py-3 text-sm">
           <p>
-            <strong className="font-semibold">Falta o vencimento.</strong> Anexe o boleto: a data, o código e o valor
-            vêm preenchidos nesta mesma conta. Ou digite a data.
+            <strong className="font-semibold">Falta o vencimento.</strong>{" "}
+            {linking
+              ? "Vincule os boletos em “Parcelas e boletos”, logo abaixo: as datas vêm deles, nesta mesma conta. Ou digite a data."
+              : "Anexe o boleto: a data, o código e o valor vêm preenchidos nesta mesma conta. Ou digite a data."}
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button disabled={!options} onClick={() => setAttaching(true)}>
-              <FileUp aria-hidden="true" />
-              Anexar boleto
-            </Button>
+            {!linking && (
+              <Button disabled={!options} onClick={() => setAttaching(true)}>
+                <FileUp aria-hidden="true" />
+                Anexar boleto
+              </Button>
+            )}
             {missingDue(t) && (
               <Button variant="outline" disabled={!options} onClick={() => setDating(true)}>
                 Digitar a data
@@ -225,6 +232,8 @@ function TitlePanel({
           />
         )}
       </div>
+
+      <TitleObligation title={t} options={options} onChange={() => onChange()} />
 
       <Facts
         items={[

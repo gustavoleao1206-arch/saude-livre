@@ -268,4 +268,35 @@ test("a venda não envia nada, a aplicação cria um registro, e corrigir o cada
   const [used] = (await api<C.DoseEntitlementPage>(`/dose-entitlements?unitId=${unitId}&saleId=${draft.id}`)).items;
   expect(used).toMatchObject({ id: right!.id, status: "applied" });
   expect((await api<C.Sale>(`/sales/${draft.id}`)).paymentStatus).toBe("paid");
+
+  // --- Corrigida na Central por outra pessoa (ADR-0072): um registro só continua seguindo, e nada é excluído sozinho.
+  const listed = await api<C.OfficialRecordApplicationPage>("/official-records/applications/search", {
+    unitId,
+    search: `Camila Exemplo ${tag}`,
+  });
+  const original = listed.items[0]!.applicationId;
+  const detail = (id: string) => api<C.OfficialRecordDetail>(`/official-records/applications/${id}`);
+  const before = await api<C.RectificationOptions>(`/applications/${original}/rectification`);
+  expect(["first_send", "checking", "replace"]).toContain(before.officialEffect);
+  const fixed = await api<C.VaccineApplication>(`/applications/${original}/rectification`, {
+    lotId: before.current.lotId,
+    dose: "D1",
+    site: "right_deltoid",
+    appliedAt: listed.items[0]!.appliedAt,
+    reason: "Local anotado errado (fictício)",
+  } satisfies C.ApplicationRectificationRequest);
+  await expect
+    .poll(async () => (await detail(original)).item.state, { timeout: 60_000 })
+    .toMatch(/^(not_sent|corrected)$/);
+  await expect
+    .poll(async () => (await detail(fixed.id)).item.state, { timeout: 60_000 })
+    .toMatch(/^(waiting_channel|queued|replacing|sending|simulated)$/);
+  const [old, fresh] = [await detail(original), await detail(fixed.id)];
+  expect(old.actions).toEqual([]);
+  // Já aceito, continua com o identificador original; não enviado, só o certo sai, com o próprio.
+  expect(fresh.localId).toBe(old.item.state === "corrected" ? original : fixed.id);
+  await page.goto(`/aplicacoes/envios?dose=${fixed.id}`);
+  await expect(page.getByRole("dialog", { name: patient.fullName })).toContainText(
+    C.APPLICATION_SITE_LABELS.right_deltoid,
+  );
 });

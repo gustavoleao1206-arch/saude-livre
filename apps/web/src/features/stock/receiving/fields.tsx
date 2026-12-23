@@ -90,7 +90,8 @@ export function ExpiryField({ name, required }: { name: Name; required?: boolean
   return (
     <FormField control={control} name={name} label="Validade">
       {(field, a11y) => (
-        <>
+        // `relative` prende a ajuda invisível ao campo: solta, ela alargava a página em telas estreitas.
+        <span className="relative block">
           <Input
             {...a11y}
             {...fieldId(name)}
@@ -107,7 +108,7 @@ export function ExpiryField({ name, required }: { name: Name; required?: boolean
           <span id={id} className="sr-only">
             Dia, mês e ano, ou só mês e ano, como 12/2027.
           </span>
-        </>
+        </span>
       )}
     </FormField>
   );

@@ -79,6 +79,8 @@ export const VOLATILE_COLUMNS: ReadonlySet<string> = new Set([
   'rnds_outbox.absent_at',
   'rnds_outbox.sent_requester_id',
   'rnds_outbox.sent_sealed',
+  // ADR-0072: a versão que a correção substitui é escolhida em cada tentativa de sair.
+  'rnds_outbox.replaces_external_id',
   'rnds_outbox.updated_at',
 ]);
 

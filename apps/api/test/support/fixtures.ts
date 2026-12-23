@@ -70,6 +70,10 @@ export interface TenantFixture {
   cardPaymentId: string;
   saleRequestId: string;
   financeTitleId: string;
+  /** ADR-0071: a conta a pagar do boleto, a conferência aberta e o vínculo. */
+  payableTitleId: string;
+  boletoDraftId: string;
+  titleOperationId: string;
   /** Etapa 4b: empresa cliente e contrato em RASCUNHO com um preço (vacina). */
   companyId: string;
   contractId: string;
@@ -888,6 +892,85 @@ export async function createTenantFixture(client: PrismaClient, label: string): 
         createdBy: user.id,
       },
     });
+    // ADR-0071: a conta a pagar com um boleto já trocado, o vínculo dela e uma conferência aberta com arquivo.
+    const payableTitle = await tx.financeTitle.create({
+      data: {
+        tenantId,
+        direction: 'payable',
+        unitId: unit.id,
+        legalEntityId: legalEntity.id,
+        origin: 'manual',
+        counterpartyKind: 'other',
+        counterpartyName: 'Fornecedor sintético',
+        description: 'Conta com boleto sintética',
+        issuedOn: today!.d,
+        dueOn: today!.d,
+        amount: '40.00',
+        status: 'open',
+        createdBy: user.id,
+      },
+    });
+    const boletoDraft = await tx.financeBoletoDraft.create({
+      data: {
+        tenantId,
+        unitId: unit.id,
+        targetTitleId: payableTitle.id,
+        payload: {},
+        createdBy: user.id,
+        updatedBy: user.id,
+      },
+    });
+    await tx.financeBoletoDraftFile.create({
+      data: {
+        tenantId,
+        draftId: boletoDraft.id,
+        fileName: 'boletos.pdf',
+        contentType: 'application/pdf',
+        sizeBytes: 4,
+        sha256: '0'.repeat(64),
+        pages: 1,
+        pagesRead: 0,
+        data: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+        createdBy: user.id,
+      },
+    });
+    const titleOperation = await tx.financeTitleOperation.create({
+      data: {
+        tenantId,
+        unitId: unit.id,
+        titleId: payableTitle.id,
+        draftId: boletoDraft.id,
+        kind: 'link',
+        identification: 'person',
+        boletos: 1,
+        before: [],
+        after: [],
+        amountBefore: '40.00',
+        amountAfter: '40.00',
+        openBefore: '40.00',
+        openAfter: '40.00',
+        createdBy: user.id,
+      },
+    });
+    const boleto = await tx.financeBoleto.create({
+      data: {
+        tenantId,
+        unitId: unit.id,
+        titleId: payableTitle.id,
+        operationId: titleOperation.id,
+        openAmount: false,
+        amount: '40.00',
+        principal: '40.00',
+        dueOn: today!.d,
+        source: 'manual',
+        identification: 'person',
+        createdBy: user.id,
+      },
+    });
+    await tx.financeBoleto.update({
+      where: { id: boleto.id },
+      data: { status: 'replaced', endedAt: new Date(), endedBy: user.id, endReason: 'Trocado no teste' },
+    });
 
     return {
       label,
@@ -942,6 +1025,9 @@ export async function createTenantFixture(client: PrismaClient, label: string): 
       cardPaymentId: cardPayment.id,
       saleRequestId: saleRequest.id,
       financeTitleId: financeTitle.id,
+      payableTitleId: payableTitle.id,
+      boletoDraftId: boletoDraft.id,
+      titleOperationId: titleOperation.id,
       companyId: company.id,
       contractId: contract.id,
       settlementBatchId: batch.id,

@@ -4,6 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as C from "@sl/contracts";
+import { NotificationItems } from "@/features/notifications/items";
 import { BackToSends } from "@/features/official-records/back";
 import { OfficialRecordsEntry } from "@/features/official-records/entry";
 import { rememberSends, sendsHref } from "@/features/official-records/return";
@@ -441,6 +442,78 @@ describe("correção e ação", () => {
     expect(await screen.findByText("Estornada depois do envio")).toBeVisible();
     expect(await screen.findByRole("button", { name: "Decidir" })).toBeVisible();
     expect(calls.decide).not.toHaveBeenCalled();
+  });
+
+  it("o registro corrigido na Central leva ao novo, que mostra as duas versões e não fala em exclusão (ADR-0072)", async () => {
+    const user = userEvent.setup();
+    const api = createOfficialRecordsMock(session());
+    const index = officialRecordsStore(session()).rows.findIndex(
+      (r) => r.detail.item.patient.name === "Olívia Exemplo",
+    );
+    const fresh = await api.detail(sendId(index + 1));
+    const old = sendId(index + 2);
+    calls.detail.mockImplementation((id: string) =>
+      id === old
+        ? Promise.resolve(
+            C.OfficialRecordDetailSchema.parse({
+              ...fresh,
+              item: { ...fresh.item, applicationId: old, state: "corrected", group: null, action: null, issue: null },
+              actions: [],
+              changes: [],
+              correctedById: fresh.item.applicationId,
+              events: [
+                ...fresh.events,
+                { ...fresh.events[0]!, kind: "unchanged", title: "Nada a enviar", detail: null, actor: null },
+              ],
+            }),
+          )
+        : undefined,
+    );
+    window.history.replaceState(null, "", `/aplicacoes/envios?dose=${old}`);
+    mount();
+    const panel = await screen.findByRole("dialog", { name: "Olívia Exemplo" });
+    expect(await within(panel).findByText("Corrigida por outro registro")).toBeVisible();
+    expect(within(panel).getByText("Nada a enviar")).toBeVisible();
+    expect(within(panel).queryByRole("button", { name: /Decidir|Retificar|Tentar/ })).toBeNull();
+    await user.click(within(panel).getByRole("button", { name: "Abrir o registro corrigido" }));
+    await waitFor(() => expect(window.location.search).toBe(`?dose=${fresh.item.applicationId}`));
+    await waitFor(() => expect(screen.queryByText("Corrigida por outro registro")).not.toBeInTheDocument());
+  });
+
+  it("o aviso do sino abre as atrasadas inteiras, sem a busca que ficou da última visita (ADR-0072)", async () => {
+    const user = userEvent.setup();
+    const view = mount();
+    await table();
+    await user.type(screen.getByRole("searchbox"), "Alice");
+    await waitFor(async () => expect(await rows()).toHaveLength(1));
+    view.unmount();
+    const notice = C.NotificationSchema.parse({
+      source: "official_records",
+      kind: "send_late",
+      entityType: null,
+      key: "official_records:send_late:20261223-t8a1b2-0123456789ab",
+      severity: "critical",
+      unitId: session().activeUnitId,
+      unitName: "Unidade Fictícia",
+      message: "2 registros fora do prazo de envio ao DATASUS",
+      refId: null,
+      at: "2026-12-23T12:00:00.000Z",
+      seen: false,
+    });
+    const bell = render(<NotificationItems items={[notice]} />);
+    const link = screen.getByRole("link", { name: notice.message });
+    expect(link).toHaveAttribute("href", "/aplicacoes/envios?prazo=atrasadas");
+    link.addEventListener("click", (e) => e.preventDefault());
+    await user.click(link);
+    bell.unmount();
+    window.history.replaceState(null, "", link.getAttribute("href"));
+    calls.overview.mockClear();
+    mount();
+    const totals = await createOfficialRecordsMock(session()).overview({ unitId: session().activeUnitId! });
+    await waitFor(async () => expect(await rows()).toHaveLength(totals.late));
+    expect(totals.late).toBeGreaterThan(1);
+    expect(screen.getByRole("searchbox")).toHaveValue("");
+    expect(calls.overview.mock.calls.every(([filter]) => !(filter as { search?: string }).search)).toBe(true);
   });
 
   it("as anteriores ao início são marcadas em lote, com motivo, e saem da conferência", async () => {

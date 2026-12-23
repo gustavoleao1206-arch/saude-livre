@@ -174,6 +174,10 @@ export interface MockSupplierCode {
   confirmed: C.PersonStamp;
   lastReceiptId: string | null;
   lastUsedAt: string;
+  /** (0.93.0) Como a nota veio na última confirmação. */
+  invoiceDescription?: string | null;
+  invoiceGtin?: string | null;
+  invoiceUnit?: string | null;
 }
 export interface MockReservation {
   id: string;

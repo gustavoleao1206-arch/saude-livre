@@ -105,6 +105,8 @@ describe('Imobilizado: cadastro, depreciação, mudança, baixa e mapa (ADR-0058
         documentNumber: 'NF-900',
         dueOn: hoje(),
         amount: '18000.00',
+        // Várias compras de teste usam o mesmo número de nota.
+        acknowledgeDuplicate: true,
         ...corpo,
       },
       chave(),

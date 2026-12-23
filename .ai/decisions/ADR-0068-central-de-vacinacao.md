@@ -54,7 +54,8 @@ no menu, no título e na navegação, no mesmo endereço. As áreas são abas de
 
 - **Corrigir o registro** (`POST /applications/:id/rectification`): a dose foi aplicada, e o registro ficou errado (lote, dose, via, local ou hora). Outra
   pessoa, com `applications.reverse`, informa o certo e o motivo. Numa transação, o registro original é estornado e nasce outro, ligado a ele
-  (`rectifies_id`), com o mesmo vacinador. O DataSUS segue a regra do ADR-0066 para estorno e nova aplicação.
+  (`rectifies_id`), com o mesmo vacinador. O DataSUS seguia a regra do
+  ADR-0066 para estorno e nova aplicação; desde o ADR-0072, a correção de uma dose já aceita vai como retificação oficial, e a tela avisa antes de gravar.
   - **Mesmo lote:** a dose devolvida pelo estorno sai de novo na mesma transação. A `stock_post` aceita essa saída mesmo com o lote já vencido, porque a
     dose foi usada quando valia; fora disso, o vencido continua sem sair.
   - **Outro lote:** o lote registrado por engano recebe a dose de volta, porque ela nunca saiu dele; o lote certo baixa uma. Lote sem saldo, vencido no dia

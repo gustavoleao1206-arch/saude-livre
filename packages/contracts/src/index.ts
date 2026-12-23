@@ -49,6 +49,9 @@ export * from './company-imports.js';
 export * from './finance-titles.js';
 // (0.85.0, ADR-0064) O documento da conta a pagar: a conta que já existe, o vínculo do boleto e o arquivo guardado.
 export * from './finance-title-documents.js';
+// (0.94.0, ADR-0071) Os boletos vinculados à nota: a conferência, a prévia e a conta com as parcelas.
+export * from './boleto-linking.js';
+export * from './boleto-plan.js';
 export * from './finance-recurring.js';
 export * from './finance-settlements.js';
 export * from './bank-statement-file.js';
@@ -103,6 +106,7 @@ export * from './addresses.js';
 export * from './sales-desk.js';
 
 export * from './catalog-search.js';
+export * from './receipt-match.js';
 export * from './catalog-workspace.js';
 export * from './catalog-rules.js';
 export * from './package-offers.js';

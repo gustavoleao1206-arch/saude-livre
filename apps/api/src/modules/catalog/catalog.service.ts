@@ -73,6 +73,7 @@ export const PRODUCT_SELECT = {
   openVialHours: true,
   storageMinC: true,
   storageMaxC: true,
+  volumeMl: true,
   firstUsedAt: true,
   status: true,
   version: true,
@@ -116,6 +117,7 @@ export const toProduct = (row: ProductRow): VaccineProduct => ({
   openVialHours: row.openVialHours,
   storageMinC: Number(row.storageMinC),
   storageMaxC: Number(row.storageMaxC),
+  volumeMl: row.volumeMl === null ? null : Number(row.volumeMl),
   locked: row.firstUsedAt !== null,
   status: row.status as ActiveStatus,
   version: row.version,
@@ -143,6 +145,7 @@ const productFields = (row: ProductRow) => ({
   openVialHours: row.openVialHours,
   storageMinC: Number(row.storageMinC),
   storageMaxC: Number(row.storageMaxC),
+  volumeMl: row.volumeMl === null ? null : Number(row.volumeMl),
 });
 
 /**

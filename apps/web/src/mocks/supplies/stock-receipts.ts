@@ -59,6 +59,11 @@ export function receive(
   if (data.invoice.issuerCnpj !== supplier.cnpj) fail("stock.receipt_issuer_mismatch", "invoice.issuerCnpj");
   if (s.units.some((v) => v.legalEntityCnpj === data.invoice.issuerCnpj))
     fail("stock.receipt_own_note", "invoice.issuerCnpj");
+  // ADR-0070 §2.7: a entrada é a da conferência que a pessoa viu.
+  if (data.draft) {
+    const draft = db.receiptDrafts.find((d) => d.id === data.draft!.id && d.unitId === u.id);
+    if (draft?.version !== data.draft.version) fail("resource.version_conflict");
+  }
   const branchPurchase = headOfficeUnitOf(s, u) !== null;
   if (branchPurchase && data.branchReason === null) fail("stock.receipt_branch_reason_required", "branchReason");
   if (
@@ -69,20 +74,40 @@ export function receive(
   const receiptId = stockId(db);
   let outOfRange = false,
     total = 0n;
-  const items = data.items.map((item, index): C.StockReceipt["items"][number] => {
+  const itemRefusals: C.StockReceipt["refusals"] = [];
+  const items = data.items.flatMap((item, index): C.StockReceipt["items"] => {
     const path = `items.${index}`;
     const p = supplies.products.find((p) => p.id === item.productId) ?? fail("validation_failed", `${path}.productId`);
     if (p.status !== "active") fail("catalog.product_inactive", `${path}.productId`);
     const dosesPerUnit = C.dosesPerCommercialUnit(item.commercialUnit, p),
-      doses = dosesPerUnit * item.quantity;
+      lineDoses = dosesPerUnit * item.quantity,
+      refused = item.refusal?.doses ?? 0,
+      // ADR-0070 §2.6: a linha é a da nota inteira; os lotes somam só o aceito.
+      doses = lineDoses - refused;
+    if (refused > lineDoses) fail("stock.conversion_invalid", `${path}.refusal.doses`);
     if (!Number.isSafeInteger(doses) || item.lots.reduce((n, l) => n + l.doses, 0) !== doses)
       fail("stock.conversion_invalid", `${path}.lots.0.doses`);
     const invoiceCents = C.acquisitionCostCents(item.costs);
     if (invoiceCents < 0n) fail("validation_failed", `${path}.costs.discount`);
     // Como na API: a bonificação conta no total da nota, e o custo da dose fica zero.
     total += invoiceCents;
-    const cost = item.isBonus ? 0n : invoiceCents;
+    if (item.refusal) {
+      const whole = refused % dosesPerUnit === 0;
+      itemRefusals.push({
+        productId: p.id,
+        productName: p.tradeName,
+        commercialUnit: whole ? item.commercialUnit : "dose",
+        quantity: whole ? refused / dosesPerUnit : refused,
+        reason: item.refusal.reason,
+        note: item.refusal.note,
+        invoiceItemNumber: item.invoiceItemNumber,
+        doses: refused,
+      });
+    }
+    if (doses === 0) return [];
+    const cost = item.isBonus ? 0n : C.acquisitionCostCents(C.acceptedCostParts(item.costs, doses, lineDoses));
     const unitCost = C.costPerDoseTicks(cost, doses);
+    const whole = doses % dosesPerUnit === 0;
     let orderNumber: number | null = null,
       priceVariancePercent: number | null = null;
     if (item.orderItemId) {
@@ -148,20 +173,21 @@ export function receive(
       return { lot: l, doses: line.doses, blockedDoses: block ? line.doses : 0 };
     });
     p.locked = true;
-    return {
+    const received = {
       id: stockId(db),
       productId: p.id,
       productName: p.tradeName,
       vaccineName: p.vaccineName,
       orderItemId: item.orderItemId,
       orderNumber,
-      commercialUnit: item.commercialUnit,
+      // O aceito que não fecha em embalagens inteiras fica em doses.
+      commercialUnit: whole ? item.commercialUnit : ("dose" as const),
       supplierCode: item.supplierCode,
       gtin: C.gtin14(item.gtin),
       ncm: item.ncm,
       cfop: item.cfop,
-      quantity: item.quantity,
-      dosesPerUnit,
+      quantity: whole ? doses / dosesPerUnit : doses,
+      dosesPerUnit: whole ? dosesPerUnit : 1,
       doses,
       isBonus: item.isBonus,
       acquisitionCost: C.centsToMoney(cost),
@@ -169,6 +195,7 @@ export function receive(
       priceVariancePercent,
       lots,
     };
+    return [received];
   });
   const consumables = data.consumables.map((item, index) => {
     const path = `consumables.${index}`;
@@ -224,18 +251,21 @@ export function receive(
     arrivalTemperatureC: data.arrivalTemperatureC,
     arrivalOutOfRange: outOfRange,
     quarantine: false,
-    withoutOrder: data.items.some((i) => !i.isBonus && !i.orderItemId),
+    withoutOrder: data.items.some((i) => i.lots.length > 0 && !i.isBonus && !i.orderItemId),
     withoutOrderReason: data.withoutOrderReason,
     branchReason: branchPurchase ? data.branchReason : null,
     // Quem lê confere se o XML da nota chegou (`receiptView`).
     xmlStored: false,
     items,
-    refusals: data.refusals.map((v, i) => ({
-      ...v,
-      productName:
-        supplies.products.find((p) => p.id === v.productId)?.tradeName ??
-        fail("validation_failed", `refusals.${i}.productId`),
-    })),
+    refusals: [
+      ...itemRefusals,
+      ...data.refusals.map((v, i) => ({
+        ...v,
+        productName:
+          supplies.products.find((p) => p.id === v.productId)?.tradeName ??
+          fail("validation_failed", `refusals.${i}.productId`),
+      })),
+    ],
     consumables,
     received: stamp(s),
     reversed: null,
@@ -244,7 +274,13 @@ export function receive(
   db.receipts.push(r);
   // ADR-0045 etapa 4: o equipamento do recebimento é onde o lote fica, até alguém marcar outro.
   if (data.storageEquipmentId) db.receiptEquipment[r.id] = data.storageEquipmentId;
-  learnSupplierCodes(db, s, supplier.id, r.id, data.items);
+  learnSupplierCodes(
+    db,
+    s,
+    supplier.id,
+    r.id,
+    data.items.filter((i) => i.lots.length > 0),
+  );
   learnConsumableCodes(db, supplier.id, data.consumables);
   return r;
 }
@@ -275,13 +311,24 @@ function learnSupplierCodes(
   s: C.SessionContext,
   supplierId: string,
   receiptId: string,
-  items: readonly { supplierCode: string | null; productId: string; commercialUnit: C.CommercialUnit }[],
+  items: readonly C.StockReceiptCreateRequestParsed["items"][number][],
 ) {
-  const byCode = new Map<string, { productId: string; commercialUnit: C.CommercialUnit } | null>();
+  type Note = Pick<StockState["supplierCodes"][number], "invoiceDescription" | "invoiceGtin" | "invoiceUnit">;
+  const byCode = new Map<string, { productId: string; commercialUnit: C.CommercialUnit; note: Note } | null>();
   for (const item of items) {
-    if (!item.supplierCode) continue;
+    // ADR-0070 §2.5: a correção só desta entrada não mexe no vínculo guardado.
+    if (!item.supplierCode || !item.rememberSupplierCode) continue;
     const seen = byCode.get(item.supplierCode);
-    const next = { productId: item.productId, commercialUnit: item.commercialUnit };
+    const gtin = C.gtin14(item.gtin);
+    const next = {
+      productId: item.productId,
+      commercialUnit: item.commercialUnit,
+      note: {
+        ...(item.invoiceDescription ? { invoiceDescription: item.invoiceDescription } : {}),
+        ...(gtin ? { invoiceGtin: gtin } : {}),
+        ...(item.invoiceUnit ? { invoiceUnit: item.invoiceUnit } : {}),
+      },
+    };
     if (seen === undefined) byCode.set(item.supplierCode, next);
     else if (seen && (seen.productId !== next.productId || seen.commercialUnit !== next.commercialUnit))
       byCode.set(item.supplierCode, null);
@@ -289,19 +336,28 @@ function learnSupplierCodes(
   for (const [code, link] of byCode) {
     if (!link) continue;
     const existing = db.supplierCodes.find((c) => c.supplierId === supplierId && c.code === code);
-    if (existing && existing.productId === link.productId && existing.commercialUnit === link.commercialUnit) {
-      existing.lastReceiptId = receiptId;
-      existing.lastUsedAt = now();
+    const { note, ...target } = link;
+    if (existing && existing.productId === target.productId && existing.commercialUnit === target.commercialUnit) {
+      Object.assign(existing, { ...note, lastReceiptId: receiptId, lastUsedAt: now() });
       continue;
     }
+    const nothing = { invoiceDescription: null, invoiceGtin: null, invoiceUnit: null };
     if (existing)
-      Object.assign(existing, { ...link, confirmed: stamp(s), lastReceiptId: receiptId, lastUsedAt: now() });
+      Object.assign(existing, {
+        ...target,
+        ...nothing,
+        ...note,
+        confirmed: stamp(s),
+        lastReceiptId: receiptId,
+        lastUsedAt: now(),
+      });
     else
       db.supplierCodes.push({
         id: stockId(db),
         supplierId,
         code,
-        ...link,
+        ...target,
+        ...note,
         confirmed: stamp(s),
         lastReceiptId: receiptId,
         lastUsedAt: now(),

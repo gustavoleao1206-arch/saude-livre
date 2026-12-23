@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { OfficialRecordsModule } from '../official-records/official-records.module.js';
 import { PatientsModule } from '../patients/patients.module.js';
 import { ApplicationsController } from './applications.controller.js';
 import { ApplicationsService } from './applications.service.js';
@@ -15,7 +16,7 @@ import { ExternalDosesService } from './external-doses.service.js';
 
 /** M08 — Registro de aplicações (Etapa 5; ADR-0013), o cartão de vacinas (ADR-0014) e a Central de Vacinação (ADR-0068). */
 @Module({
-  imports: [PatientsModule],
+  imports: [PatientsModule, OfficialRecordsModule],
   controllers: [ApplicationsController, ExternalDosesController, VaccinationCenterController],
   providers: [
     ApplicationsService,

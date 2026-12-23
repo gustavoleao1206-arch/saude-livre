@@ -30,6 +30,7 @@ import { ApiProblems, ResponseSchema } from '../../core/serialization/response-s
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import { TenantContext } from '../../core/tenancy/tenant-context.js';
 import { sql } from '../../core/tenancy/sql.js';
+import { officialEventAtSql } from '../official-records/official-records-query.js';
 import { hasAt } from '../purchases/purchase-rules.js';
 import { salesDeskEnabled } from './sales-desk-settings.js';
 import { unitDayRange } from './sales.service.js';
@@ -268,7 +269,7 @@ function deskQuery(
    WHERE ${fiscal} AND f.tenant_id=tid AND f.unit_id=uid AND NOT (f.status='rejected' AND coalesce(f.rejection_code='DOSE-ESTORNADA',false))) f
   ORDER BY f.sale_id,(f.status<>'cancelled') DESC,(f.status='rejected' OR f.differs) DESC,(f.status='queued') DESC,f.created_at DESC,f.id DESC
  ), events AS (
-  SELECT d.sale_id,r.id,r.kind,r.status,r.created_at,r.environment,r.last_error_code,r.external_id,r.updated_at,r.last_attempt_at,r.attempts,r.next_attempt_at,r.deadline_hours, CASE WHEN r.kind='register' THEN a.applied_at ELSE r.created_at END + r.deadline_hours*interval '1 hour' deadline
+  SELECT d.sale_id,r.id,r.kind,r.status,r.created_at,r.environment,r.last_error_code,r.external_id,r.updated_at,r.last_attempt_at,r.attempts,r.next_attempt_at,r.deadline_hours, ${officialEventAtSql(sql`r`, null, sql`r.created_at`)} + r.deadline_hours*interval '1 hour' deadline
   FROM rnds_outbox r JOIN vaccine_applications a ON a.id=r.application_id JOIN rights_here d ON d.id=a.entitlement_id,scope
   WHERE ${clinical} AND a.tenant_id=tid AND r.tenant_id=tid AND a.unit_id=uid AND r.unit_id=uid
  ), transmission AS (

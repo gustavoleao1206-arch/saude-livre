@@ -61,6 +61,12 @@
   min-width: 0;
   overflow-wrap: break-word;
 }
+.table [data-cell="wide"] {
+  padding-top: 0;
+}
+.table tbody tr:has(+ tr > [data-cell="wide"]) td {
+  border-bottom: 0;
+}
 .label {
   display: none;
 }
@@ -128,6 +134,12 @@
   }
   .table tr:has([data-cell="check"]) [data-cell="aux"]:has(+ [data-cell="action"]) {
     grid-column: 2;
+  }
+  .table [data-cell="wide"] {
+    grid-column: 1 / -1;
+  }
+  .table tbody tr:has(+ tr > [data-cell="wide"]) {
+    border-bottom: 0;
   }
   .table [data-cell]:empty {
     display: none;

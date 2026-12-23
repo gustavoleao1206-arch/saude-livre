@@ -1,7 +1,8 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import {
   centsToMoney,
+  documentNumberKey,
   FINANCE_TITLE_EDITABLE_ORIGINS,
   FINANCE_TITLE_FILE_MAX_BYTES,
   FINANCE_TITLE_FILES_PER_TITLE,
@@ -34,6 +35,7 @@ import type { TenantTransactionClient } from '../../core/tenancy/tenant-transact
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { sniffAttachmentType } from '../stock/stock-attachments.js';
 import { stampOf, userNames } from '../stock/stock-views.js';
+import { FinanceObligationsService } from './finance-obligations.service.js';
 import { FinanceTitlesService, titleLabel } from './finance-titles.service.js';
 import { assertPaymentCodesFree } from './payment-codes.js';
 import { withholdingItems } from './withholdings.js';
@@ -54,13 +56,6 @@ const LEVELS: Record<FinanceDocumentMatchLevel, number> = { duplicate: 0, exact:
 
 const cents = (v: { toFixed(d: number): string }): bigint => moneyToCents(v.toFixed(2));
 const dateOf = (d: Date): string => d.toISOString().slice(0, 10);
-const dateColumn = (v: string): Date => new Date(`${v}T00:00:00Z`);
-
-/** O número da nota sem zeros à esquerda, pontos nem a parcela: "000.004.521", "NF 4521" e "4521/1" são o 4521. */
-export function documentNumberKey(value: string | null): string | null {
-  const digits = /\d+/.exec((value ?? '').replace(/(?<=\d)\.(?=\d)/g, ''))?.[0]?.replace(/^0+/, '');
-  return digits ? digits : null;
-}
 
 /** O líquido da conta: o boleto de uma nota com retenção vem sem o que a CCA recolhe. */
 const netCents = (row: TitleRow): bigint => cents(row.amount) - withholdingsCents(withholdingItems(row.withholdings));
@@ -72,11 +67,14 @@ const linkable = (row: TitleRow): boolean =>
   OPEN.has(row.status) &&
   cents(row.settledAmount) === 0n;
 
-/** A conta pode se dividir nas parcelas do documento: única, a conferir, sem retenção e fora das despesas fixas. */
+/**
+ * A conta pode se dividir nas parcelas do documento: única, a conferir ou à espera da aprovação, sem retenção e fora das
+ * despesas fixas. A já aprovada, ou dispensada da aprovação, muda só na conferência dos boletos, que avisa antes.
+ */
 const splittable = (row: TitleRow): boolean =>
   linkable(row) &&
   EDITABLE.has(row.origin) &&
-  row.status === 'to_review' &&
+  (row.status === 'to_review' || (row.status === 'open' && !row.flags.includes('approval_waived'))) &&
   row.installmentCount === 1 &&
   row.groupId === null &&
   row.recurringId === null &&
@@ -119,6 +117,7 @@ export class FinanceTitleDocumentsService {
     private readonly db: TenantDb,
     private readonly audit: AuditService,
     private readonly titles: FinanceTitlesService,
+    private readonly obligations: FinanceObligationsService,
   ) {}
 
   // ---------------------------------------------------------------- busca
@@ -174,6 +173,12 @@ export class FinanceTitleDocumentsService {
         ...(goodsNotes.length ? [{ nfeDocumentId: { in: goodsNotes.map((n) => n.id) } }] : []),
       ];
       const amounts = [...new Set(parcels.flatMap((p) => p.amount ?? []))];
+      // A soma dos boletos também é um sinal: a nota ainda sem parcelas deve o total deles.
+      const sum =
+        parcels.length > 1 && parcels.every((p) => p.amount)
+          ? parcels.reduce((t, p) => t + moneyToCents(p.amount!), 0n)
+          : null;
+      const totals = sum === null ? amounts : [...amounts, centsToMoney(sum)];
       const unnamed = cnpj === null && number === null && amounts.length > 0;
       const either: Prisma.FinanceTitleWhereInput[] = [
         ...(codes.length ? [{ paymentCode: { in: codes } }] : []),
@@ -183,7 +188,7 @@ export class FinanceTitleDocumentsService {
         ...(number && sameIssuer.length === 0 ? [{ documentNumber: { contains: number } }] : []),
         // Da foto sai só o código de barras, sem o nome de ninguém: a conta da unidade à espera do vencimento, com o
         // mesmo valor, entra como dúvida.
-        ...(unnamed ? [{ unitId: input.unitId, dueOn: null, amount: { in: amounts } }] : []),
+        ...(unnamed ? [{ unitId: input.unitId, dueOn: null, amount: { in: totals } }] : []),
       ];
       if (either.length === 0) return { items: [] };
       const rows = await tx.financeTitle.findMany({
@@ -302,7 +307,7 @@ export class FinanceTitleDocumentsService {
       else if (issuer && sameMonth) level = 'possible';
       else if (issuer && (fits || partial) && (row.dueOn === null || (!otherNumber && row.paymentCode === null)))
         level = 'possible';
-      else if (doc.unnamed && reasons.has('same_amount') && row.dueOn === null) level = 'possible';
+      else if (doc.unnamed && fits && row.dueOn === null) level = 'possible';
       else continue;
 
       let action: FinanceDocumentMatchAction = 'none';
@@ -418,12 +423,7 @@ export class FinanceTitleDocumentsService {
     const newNumber = documentNumber && row.documentNumber === null ? documentNumber : null;
     // O mesmo documento outra vez: nada muda, nem a versão.
     if (!newDue && !newCode && !newNumber) return row.id;
-    await this.titles.write(tx, row.id, {
-      ...(newDue ? { dueOn: dateColumn(newDue) } : {}),
-      ...(newCode ? { paymentCode: newCode } : {}),
-      ...(newNumber ? { documentNumber: newNumber } : {}),
-      version: { increment: 1 },
-    });
+    await this.obligations.linkDocument(tx, auth, row, [parcel], documentNumber);
     await this.record(tx, auth, client, row, {
       before: { dueOn, documentNumber: row.documentNumber },
       after: { dueOn: newDue ?? dueOn, documentNumber: newNumber ?? row.documentNumber },
@@ -445,7 +445,7 @@ export class FinanceTitleDocumentsService {
   ): Promise<string[]> {
     if (!splittable(row)) {
       throw new ProblemException('finance.invalid_transition', {
-        detail: 'Só a conta única, a conferir e sem retenção se divide em parcelas.',
+        detail: 'Só a conta única, ainda sem aprovação e sem retenção se divide em parcelas.',
       });
     }
     const sum = parcels.reduce((total, p) => total + moneyToCents(p.amount), 0n);
@@ -455,75 +455,12 @@ export class FinanceTitleDocumentsService {
         errors: [{ path: `titles.${String(index)}.parcels`, message: 'A soma é diferente do valor da conta' }],
       });
     }
-    const groupId = randomUUID();
     const count = parcels.length;
     const number = row.documentNumber ?? documentNumber;
-    const description = (i: number) => {
-      const suffix = ` · parcela ${String(i + 1)}/${String(count)}`;
-      return `${row.description.slice(0, 300 - suffix.length)}${suffix}`;
-    };
+    const first = parcels[0]!;
     // Quem lançou, quem mudou o valor e quem dividiu não aprovam nenhuma parcela (decisão 12; `approve` olha o grupo inteiro).
     // A dispensa da aprovação cai em todas.
-    const flags = row.flags.filter((f) => f !== 'approval_waived');
-    const first = parcels[0]!;
-    await this.titles.write(tx, row.id, {
-      amount: first.amount,
-      dueOn: first.dueOn ? dateColumn(first.dueOn) : row.dueOn,
-      // O código antigo era do valor inteiro: numa parcela menor, a pessoa pagaria a mais.
-      paymentCode: first.paymentCode,
-      ...(row.documentNumber === null && documentNumber ? { documentNumber } : {}),
-      description: description(0),
-      groupId,
-      installmentNumber: 1,
-      installmentCount: count,
-      amountChangedBy: auth.user.id,
-      flags,
-      version: { increment: 1 },
-    });
-    const ids = [row.id];
-    for (const [i, parcel] of parcels.entries()) {
-      if (i === 0) continue;
-      const created = await tx.financeTitle.create({
-        data: {
-          tenantId: row.tenantId,
-          direction: row.direction,
-          unitId: row.unitId,
-          legalEntityId: row.legalEntityId,
-          origin: row.origin,
-          stockReceiptId: row.stockReceiptId,
-          distributionDocumentId: row.distributionDocumentId,
-          nfeDocumentId: row.nfeDocumentId,
-          counterpartyKind: row.counterpartyKind,
-          supplierId: row.supplierId,
-          companyId: row.companyId,
-          counterpartyName: row.counterpartyName,
-          documentNumber: number,
-          description: description(i),
-          categoryId: row.categoryId,
-          expectedAccountId: row.expectedAccountId,
-          paymentCode: parcel.paymentCode,
-          issuedOn: row.issuedOn,
-          competenceOn: row.competenceOn,
-          dueOn: parcel.dueOn ? dateColumn(parcel.dueOn) : null,
-          amount: parcel.amount,
-          installmentNumber: i + 1,
-          installmentCount: count,
-          groupId,
-          flags,
-          status: 'to_review',
-          createdBy: row.createdBy,
-        },
-        select: { id: true },
-      });
-      // Quem tinha mudado o valor antes da divisão continua registrado: a primeira parcela guarda quem dividiu.
-      if (row.amountChangedBy) {
-        await this.titles.write(tx, created.id, {
-          amountChangedBy: row.amountChangedBy,
-          version: { increment: 1 },
-        });
-      }
-      ids.push(created.id);
-    }
+    const ids = await this.obligations.linkDocument(tx, auth, row, parcels, documentNumber);
     await this.record(tx, auth, client, row, {
       before: {
         dueOn: row.dueOn ? dateOf(row.dueOn) : null,

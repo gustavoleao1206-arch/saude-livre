@@ -375,7 +375,12 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     // 110: a Central de Vacinação (ADR-0068): quatro tabelas novas, colunas vazias, guardas e funções, sem DML.
     // 111: quem lançou ou alterou o contrato não ativa (ADR-0067, item 27): uma coluna vazia e um gatilho.
     // 112: as rotinas do título vencendo e da sugestão de compra (ADR-0025): só listas de CHECK.
-    expect(names.length).toBe(112);
+    // 113: o recebimento de vacinas por item (ADR-0070): seis colunas vazias, sem DML.
+    // 114: os boletos vinculados à nota (ADR-0071): quatro tabelas novas, guardas e funções. A distribuição do saldo grava
+    // só na rede da sessão (`app.tenant_id`), chamada pela API.
+    // 115: a correção de dose como retificação (ADR-0072): duas colunas vazias na fila, índices e guardas, sem DML.
+    // 116: as rotinas do prazo do DATASUS (ADR-0072): só listas de CHECK.
+    expect(names.length).toBe(116);
     for (const name of names) {
       const found = unfilteredTenantWrites(readFileSync(join(dir, name, 'migration.sql'), 'utf8'), tenantTables);
       problems.push(...found.map((f) => `${name}: ${f}`));

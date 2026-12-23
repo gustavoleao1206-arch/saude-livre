@@ -82,16 +82,17 @@ type LabelKind =
   | 'beneficiary'
   | 'payer'
   | 'guarantor'
+  /** (ADR-0071) O nosso número e a parcela, que só a leitura de cada boleto usa. */
+  | 'ourNumber'
+  | 'parcel'
   /** Rótulo conhecido que só serve para fechar a coluna do vizinho. */
   | 'other';
 
 /** Rótulos impressos (sem acento, em maiúsculas), com o peso de cada um. O primeiro que casa em cada posição vence. */
 const LABELS: readonly (readonly [LabelKind, number, RegExp])[] = [
-  [
-    'other',
-    0,
-    /DATA (?:DO |DE )?PROCESSAMENTO|NOSSO NUMERO|ESPECIE(?: DOC\.?)?|ACEITE|CARTEIRA|USO DO BANCO|QUANTIDADE/y,
-  ],
+  ['ourNumber', 1, /NOSSO NUMERO/y],
+  ['parcel', 1, /(?:NUMERO DA |NO\.? (?:DA )?)?PARCELA\b(?! UNICA)/y],
+  ['other', 0, /DATA (?:DO |DE )?PROCESSAMENTO|ESPECIE(?: DOC\.?)?|ACEITE|CARTEIRA|USO DO BANCO|QUANTIDADE/y],
   ['other', 0, /AGENCIA ?.? ?CODIGO(?: DO)?(?: BENEFICIARIO| CEDENTE)?|LOCAL DE PAGAMENTO|AUTENTICACAO MECANICA/y],
   ['other', 0, /VALOR TOTAL DOS PRODUTOS|VALOR DO FRETE|VALOR DO (?:SEGURO|IPI|ICMS|PIS|COFINS)|BASE DE CALCULO\S*/y],
   [
@@ -276,7 +277,7 @@ const maskCpf = (cpf: string): string => {
 };
 
 /** O valor mais votado (soma dos pesos); incerto quando outro valor diferente chega perto ou a leitura foi fraca. */
-function elect<T>(readings: readonly Reading<T>[]): { value: T | null; uncertain: boolean } {
+export function elect<T>(readings: readonly Reading<T>[]): { value: T | null; uncertain: boolean } {
   const votes = new Map<string, { value: T; weight: number; confidence: number }>();
   for (const r of readings) {
     const key = JSON.stringify(r.value);
@@ -292,13 +293,14 @@ function elect<T>(readings: readonly Reading<T>[]): { value: T | null; uncertain
   return { value: first.value, uncertain: close || first.confidence < LOW_CONFIDENCE };
 }
 
-interface PageReading {
+export interface PageReading {
   readonly text: string;
   readonly codes: readonly PaymentCodeOk[];
   readonly nfeKeys: readonly NfeKeyOk[];
   readonly values: {
     readonly [
-      K in 'dueOn' | 'issuedOn' | 'amount' | 'total' | 'documentNumber' | 'series' | 'description'
+      K in
+        'dueOn' | 'issuedOn' | 'amount' | 'total' | 'documentNumber' | 'series' | 'description' | 'ourNumber' | 'parcel'
     ]: Reading<string>[];
   };
   readonly beneficiary: Reading<string>[];
@@ -312,7 +314,7 @@ interface PageReading {
   readonly invalidCode: boolean;
 }
 
-function readPage(page: DocumentPage, today: string): PageReading {
+export function readPage(page: DocumentPage, today: string): PageReading {
   const lines = linesOf(page);
   const text = pageText(page);
   const labels = lines.flatMap((line, i) => labelsOf(line, i));
@@ -352,18 +354,22 @@ function readPage(page: DocumentPage, today: string): PageReading {
       documentNumber: read('documentNumber', documentNumberIn),
       series: read('series', (t) => /^\W*(\d{1,5}|[A-Z]{1,3})\b/.exec(t)?.[1] ?? null),
       description: read('description', (t) => cleanLine(t.replace(/^[\s:.-]+/, ''), 3, 200), true),
+      ourNumber: read('ourNumber', (t) => /^\W*(\d[\d./-]{2,30})/.exec(t)?.[1]?.replace(/[./-]+$/, '') ?? null, true),
+      parcel: read('parcel', (t) => /^\W*(\d{1,3}(?:\s*(?:\/|de)\s*\d{1,3})?)(?![\d.,/])/i.exec(t)?.[1] ?? null),
     },
     beneficiary: read('beneficiary', nameIn, true),
     payer: read('payer', nameIn, true),
     parties,
     parcels: duplicatesOf(lines),
-    // Cinco blocos no desenho da linha digitável, com algum algarismo trocado.
-    invalidCode:
-      codes.paymentCodes.length === 0 &&
-      (/\d{5}[. ]?\d{5} ?\d{5}[. ]?\d{6} ?\d{5}[. ]?\d{6} ?\d ?\d{14}/.test(text) ||
-        /8\d{10}[- ]?\d ?\d{11}[- ]?\d ?\d{11}[- ]?\d ?\d{11}[- ]?\d/.test(text)),
+    invalidCode: codes.paymentCodes.length === 0 && printedCodeIn(text) !== null,
   };
 }
+
+/** O trecho com o desenho de uma linha digitável: cinco blocos (boleto) ou quatro (conta de consumo). */
+export const printedCodeIn = (text: string): string | null =>
+  /\d{5}[. ]?\d{5} ?\d{5}[. ]?\d{6} ?\d{5}[. ]?\d{6} ?\d ?\d{14}/.exec(text)?.[0] ??
+  /8\d{10}[- ]?\d ?\d{11}[- ]?\d ?\d{11}[- ]?\d ?\d{11}[- ]?\d/.exec(text)?.[0] ??
+  null;
 
 /** As duplicatas da nota (quadro "Fatura / Duplicatas"): vencimento e valor de cada uma, em pares. */
 function duplicatesOf(lines: readonly DocumentLine[]): { dueOn: string; amount: string }[] {

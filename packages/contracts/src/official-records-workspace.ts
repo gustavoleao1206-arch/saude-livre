@@ -49,6 +49,8 @@ export const OFFICIAL_RECORD_STATES = [
   'external',
   'excluded',
   'kept',
+  /** (0.95.0, ADR-0072) Aceito e depois corrigido na Central: o registro novo segue como retificação deste. */
+  'corrected',
   'not_sent',
 ] as const;
 export const OfficialRecordStateSchema = z.enum(OFFICIAL_RECORD_STATES).meta({ id: 'OfficialRecordState' });
@@ -75,6 +77,7 @@ export const OFFICIAL_RECORD_STATE_GROUP: Record<OfficialRecordState, OfficialRe
   external: null,
   excluded: null,
   kept: null,
+  corrected: null,
   not_sent: null,
 };
 
@@ -99,6 +102,7 @@ export const OFFICIAL_RECORD_STATE_LABELS: Record<OfficialRecordState, string> =
   external: 'Registrada por outra via',
   excluded: 'Excluída da RNDS',
   kept: 'Mantida na RNDS',
+  corrected: 'Corrigida por outro registro',
   not_sent: 'Estornada antes do envio',
 };
 
@@ -308,6 +312,8 @@ export const OFFICIAL_RECORD_EVENT_KINDS = [
   'resumed',
   'reversed',
   'decision',
+  /** (0.95.0) A correção não mudou nenhum dado oficial: a RNDS já tem o registro certo. */
+  'unchanged',
 ] as const;
 export const OfficialRecordEventSchema = z
   .object({
@@ -347,7 +353,10 @@ export const OfficialRecordDetailSchema = z
     channel: OfficialRecordChannelStateSchema,
     attempts: count,
     lastAttemptAt: IsoDateTimeSchema.nullable(),
-    /** O identificador local (o id da aplicação) e o devolvido pela RNDS. */
+    /**
+     * O identificador local e o devolvido pela RNDS. O local é o id da aplicação; na correção que vai como retificação
+     * (0.95.0, ADR-0072), é o do registro original, que a RNDS já conhece.
+     */
     localId: UuidSchema,
     externalId: z.string().nullable(),
     /** Tudo o que falta, cada item com o cadastro que o resolve. */
@@ -362,6 +371,8 @@ export const OfficialRecordDetailSchema = z
     changes: z.array(z.string()),
     /** Em `previous_record`: a aplicação anterior da mesma dose, estornada, se quem lê tem acesso à unidade dela. */
     previousApplicationId: UuidSchema.nullable(),
+    /** (0.95.0) Em `corrected`: o registro que nasceu da correção. */
+    correctedById: UuidSchema.nullable(),
   })
   .meta({ id: 'OfficialRecordDetail' });
 export type OfficialRecordDetail = z.infer<typeof OfficialRecordDetailSchema>;

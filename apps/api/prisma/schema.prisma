@@ -872,6 +872,8 @@ model VaccineProduct {
   openVialHours        Int?      @map("open_vial_hours")
   storageMinC          Decimal   @default(2) @map("storage_min_c") @db.Decimal(4, 1)
   storageMaxC          Decimal   @default(8) @map("storage_max_c") @db.Decimal(4, 1)
+  /// (0.93.0, ADR-0070) Volume do frasco ou da seringa, só para reconhecer a caixa: nunca entra na conta das doses
+  volumeMl             Decimal?  @map("volume_ml") @db.Decimal(6, 3)
   firstUsedAt          DateTime? @map("first_used_at") @db.Timestamptz(6)
   /// active | inactive
   status               String    @default("active")
@@ -1656,18 +1658,22 @@ model StockScheduledReport {
 }
 
 model StockSupplierCode {
-  tenantId       String   @map("tenant_id") @db.Uuid
-  id             String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  supplierId     String   @map("supplier_id") @db.Uuid
-  code           String
-  productId      String   @map("product_id") @db.Uuid
+  tenantId           String   @map("tenant_id") @db.Uuid
+  id                 String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  supplierId         String   @map("supplier_id") @db.Uuid
+  code               String
+  productId          String   @map("product_id") @db.Uuid
   /// pack | vial | dose
-  commercialUnit String   @map("commercial_unit")
-  confirmedBy    String   @map("confirmed_by") @db.Uuid
-  confirmedAt    DateTime @default(now()) @map("confirmed_at") @db.Timestamptz(6)
-  lastReceiptId  String?  @map("last_receipt_id") @db.Uuid
-  lastUsedAt     DateTime @default(now()) @map("last_used_at") @db.Timestamptz(6)
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  commercialUnit     String   @map("commercial_unit")
+  confirmedBy        String   @map("confirmed_by") @db.Uuid
+  confirmedAt        DateTime @default(now()) @map("confirmed_at") @db.Timestamptz(6)
+  lastReceiptId      String?  @map("last_receipt_id") @db.Uuid
+  lastUsedAt         DateTime @default(now()) @map("last_used_at") @db.Timestamptz(6)
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// (0.93.0, ADR-0070) Como a nota veio na última confirmação; nulos nos vínculos de antes
+  invoiceDescription String?  @map("invoice_description")
+  invoiceGtin        String?  @map("invoice_gtin") @db.VarChar(14)
+  invoiceUnit        String?  @map("invoice_unit")
 
   supplier    Supplier       @relation(fields: [tenantId, supplierId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   product     VaccineProduct @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
@@ -1864,15 +1870,18 @@ model StockReceiptItemLot {
 
 /// Recusa na porta: o que a nota trouxe e não entrou (não gera movimento).
 model StockReceiptRefusal {
-  tenantId       String  @map("tenant_id") @db.Uuid
-  id             String  @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  receiptId      String  @map("receipt_id") @db.Uuid
-  productId      String  @map("product_id") @db.Uuid
-  commercialUnit String  @map("commercial_unit")
-  quantity       Int
+  tenantId          String  @map("tenant_id") @db.Uuid
+  id                String  @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  receiptId         String  @map("receipt_id") @db.Uuid
+  productId         String  @map("product_id") @db.Uuid
+  commercialUnit    String  @map("commercial_unit")
+  quantity          Int
   /// damaged | temperature | divergence | expired | other
-  reason         String
-  note           String?
+  reason            String
+  note              String?
+  /// (0.93.0, ADR-0070) O item da nota e as doses recusadas; nulos nas recusas soltas
+  invoiceItemNumber Int?    @map("invoice_item_number")
+  doses             Int?
 
   receipt StockReceipt   @relation(fields: [tenantId, receiptId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   product VaccineProduct @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
@@ -3030,6 +3039,133 @@ model FinanceTitleAttachment {
   @@unique([tenantId, titleId, sha256], map: "finance_title_attachments_once")
   @@index([tenantId, sha256], map: "finance_title_attachments_sha256_idx")
   @@map("finance_title_attachments")
+}
+
+/// ADR-0071: conferência de boletos em andamento. Não movimenta nada até a confirmação.
+model FinanceBoletoDraft {
+  tenantId      String   @map("tenant_id") @db.Uuid
+  id            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId        String   @map("unit_id") @db.Uuid
+  targetTitleId String?  @map("target_title_id") @db.Uuid
+  payload       Json
+  /// open | done | discarded
+  status        String   @default("open")
+  version       Int      @default(1)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy     String   @map("created_by") @db.Uuid
+  updatedAt     DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy     String   @map("updated_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  // Índice parcial das abertas (`finance_boleto_drafts_open_idx`), só na migração.
+  @@index([tenantId, targetTitleId], map: "finance_boleto_drafts_target_idx")
+  @@index([tenantId, unitId], map: "finance_boleto_drafts_unit_purge_idx")
+  @@index([tenantId, createdBy], map: "finance_boleto_drafts_created_by_purge_idx")
+  @@index([tenantId, updatedBy], map: "finance_boleto_drafts_updated_by_purge_idx")
+  @@map("finance_boleto_drafts")
+}
+
+/// ADR-0071: arquivo da conferência. Passa para a conta na confirmação.
+model FinanceBoletoDraftFile {
+  tenantId    String   @map("tenant_id") @db.Uuid
+  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  draftId     String   @map("draft_id") @db.Uuid
+  fileName    String   @map("file_name")
+  contentType String   @map("content_type")
+  sizeBytes   Int      @map("size_bytes")
+  sha256      String   @db.Char(64)
+  pages       Int
+  pagesRead   Int      @map("pages_read")
+  data        Bytes
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy   String   @map("created_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, draftId, sha256], map: "finance_boleto_draft_files_once")
+  @@index([tenantId, createdBy], map: "finance_boleto_draft_files_created_by_purge_idx")
+  @@map("finance_boleto_draft_files")
+}
+
+/// ADR-0071: vínculo, parcelamento, troca e desfazimento, com a foto de antes e depois. Só inclusão.
+model FinanceTitleOperation {
+  tenantId       String   @map("tenant_id") @db.Uuid
+  id             String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId         String   @map("unit_id") @db.Uuid
+  titleId        String   @map("title_id") @db.Uuid
+  draftId        String?  @map("draft_id") @db.Uuid
+  /// link | schedule | replace | remove | undo
+  kind           String
+  identification String?
+  reason         String?
+  boletos        Int      @default(0)
+  before         Json
+  after          Json
+  amountBefore   Decimal  @map("amount_before") @db.Decimal(14, 2)
+  amountAfter    Decimal  @map("amount_after") @db.Decimal(14, 2)
+  openBefore     Decimal  @map("open_before") @db.Decimal(14, 2)
+  openAfter      Decimal  @map("open_after") @db.Decimal(14, 2)
+  undoesId       String?  @map("undoes_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy      String   @map("created_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, undoesId], map: "finance_title_operations_undoes_once")
+  @@index([tenantId, titleId, createdAt(sort: Desc)], map: "finance_title_operations_title_idx")
+  @@index([tenantId, draftId], map: "finance_title_operations_draft_idx")
+  @@index([tenantId, unitId], map: "finance_title_operations_unit_purge_idx")
+  @@index([tenantId, createdBy], map: "finance_title_operations_created_by_purge_idx")
+  @@map("finance_title_operations")
+}
+
+/// ADR-0071: o boleto de cada parcela, com a leitura, os acréscimos e o histórico.
+model FinanceBoleto {
+  tenantId         String    @map("tenant_id") @db.Uuid
+  id               String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId           String    @map("unit_id") @db.Uuid
+  titleId          String    @map("title_id") @db.Uuid
+  operationId      String    @map("operation_id") @db.Uuid
+  /// active | replaced | undone
+  status           String    @default("active")
+  paymentCode      String?   @map("payment_code")
+  barcode          String?   @db.Char(44)
+  openAmount       Boolean   @map("open_amount")
+  amount           Decimal   @db.Decimal(14, 2)
+  principal        Decimal   @db.Decimal(14, 2)
+  interest         Decimal   @default(0) @db.Decimal(14, 2)
+  fine             Decimal   @default(0) @db.Decimal(14, 2)
+  discount         Decimal   @default(0) @db.Decimal(14, 2)
+  withheld         Decimal   @default(0) @db.Decimal(14, 2)
+  differenceReason String?   @map("difference_reason")
+  dueOn            DateTime  @map("due_on") @db.Date
+  previousDueOn    DateTime? @map("previous_due_on") @db.Date
+  bankCode         String?   @map("bank_code") @db.Char(3)
+  nossoNumero      String?   @map("nosso_numero")
+  documentRef      String?   @map("document_ref")
+  parcelLabel      String?   @map("parcel_label")
+  beneficiaryName  String?   @map("beneficiary_name")
+  beneficiaryCnpj  String?   @map("beneficiary_cnpj") @db.Char(14)
+  payerCnpj        String?   @map("payer_cnpj") @db.Char(14)
+  attachmentId     String?   @map("attachment_id") @db.Uuid
+  page             Int?
+  /// text | image | barcode | typed | manual
+  source           String
+  identification   String
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy        String    @map("created_by") @db.Uuid
+  endedAt          DateTime? @map("ended_at") @db.Timestamptz(6)
+  endedBy          String?   @map("ended_by") @db.Uuid
+  endReason        String?   @map("end_reason")
+
+  @@unique([tenantId, id])
+  // Índices parciais do boleto que vale (`finance_boletos_title_once` e `finance_boletos_barcode_once`), só na migração.
+  @@index([tenantId, barcode], map: "finance_boletos_barcode_idx")
+  @@index([tenantId, titleId], map: "finance_boletos_title_idx")
+  @@index([tenantId, operationId], map: "finance_boletos_operation_idx")
+  @@index([tenantId, attachmentId], map: "finance_boletos_attachment_purge_idx")
+  @@index([tenantId, unitId], map: "finance_boletos_unit_purge_idx")
+  @@index([tenantId, createdBy], map: "finance_boletos_created_by_purge_idx")
+  @@index([tenantId, endedBy], map: "finance_boletos_ended_by_purge_idx")
+  @@map("finance_boletos")
 }
 
 /// Despesa fixa mensal (decisão 37, M06-revisao-financeiro 4.5): o modelo aprovado gera o título de cada mês.
@@ -4871,48 +5007,52 @@ model ServiceMessageOptOut {
 /// M09 C-27b (ADR-0013): envio oficial à RNDS — uma linha por aplicação (`register`) e por estorno (`cancel`); o
 /// reprocessamento reusa a linha; transmissor simulado até o credenciamento. Nunca excluída.
 model RndsOutbox {
-  tenantId            String    @map("tenant_id") @db.Uuid
-  id                  String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  applicationId       String    @map("application_id") @db.Uuid
-  unitId              String    @map("unit_id") @db.Uuid
+  tenantId              String    @map("tenant_id") @db.Uuid
+  id                    String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  applicationId         String    @map("application_id") @db.Uuid
+  unitId                String    @map("unit_id") @db.Uuid
   /// register | replace | cancel
-  kind                String
+  kind                  String
   /// pending | processing | confirmed | error | skipped
-  status              String    @default("pending")
+  status                String    @default("pending")
   /// simulated | homologation | production
-  environment         String?
-  externalId          String?   @map("external_id")
-  attempts            Int       @default(0)
+  environment           String?
+  externalId            String?   @map("external_id")
+  attempts              Int       @default(0)
   /// Contexto da aplicação (condição maternal e grupo), cifrado e vinculado à dose.
-  contextSealed       Bytes?    @map("context_sealed")
+  contextSealed         Bytes?    @map("context_sealed")
   /// Início efetivo da última tentativa. Ausente no legado.
-  lastAttemptAt       DateTime? @map("last_attempt_at") @db.Timestamptz(6)
+  lastAttemptAt         DateTime? @map("last_attempt_at") @db.Timestamptz(6)
   /// Prazo na classificação da sala ao registrar a dose, em horas (24 ou 360).
-  deadlineHours       Int       @default(24) @map("deadline_hours")
-  lastErrorCode       String?   @map("last_error_code")
-  lastErrorMessage    String?   @map("last_error_message")
-  nextAttemptAt       DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
-  processingStartedAt DateTime? @map("processing_started_at") @db.Timestamptz(6)
-  confirmedAt         DateTime? @map("confirmed_at") @db.Timestamptz(6)
-  /// (ADR-0066) external | release (registro) | replace | exclude | keep (estorno): sempre de uma pessoa.
-  decision            String?
+  deadlineHours         Int       @default(24) @map("deadline_hours")
+  lastErrorCode         String?   @map("last_error_code")
+  lastErrorMessage      String?   @map("last_error_message")
+  nextAttemptAt         DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  processingStartedAt   DateTime? @map("processing_started_at") @db.Timestamptz(6)
+  confirmedAt           DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  /// (ADR-0066) external | release (registro) | replace | exclude | keep (o que está na RNDS fica): sempre de uma pessoa.
+  decision              String?
   /// wrong_patient | duplicate
-  decisionCause       String?   @map("decision_cause")
-  decidedAt           DateTime? @map("decided_at") @db.Timestamptz(6)
-  decidedBy           String?   @map("decided_by") @db.Uuid
+  decisionCause         String?   @map("decision_cause")
+  decidedAt             DateTime? @map("decided_at") @db.Timestamptz(6)
+  decidedBy             String?   @map("decided_by") @db.Uuid
   /// HMAC do conteúdo recusado: mudou o cadastro, a dose volta sozinha para a fila.
-  contentHash         Bytes?    @map("content_hash")
-  checkedAt           DateTime? @map("checked_at") @db.Timestamptz(6)
+  contentHash           Bytes?    @map("content_hash")
+  checkedAt             DateTime? @map("checked_at") @db.Timestamptz(6)
   /// Quando a RNDS respondeu que o registro não existe (a repetição exige duas respostas iguais).
-  absentAt            DateTime? @map("absent_at") @db.Timestamptz(6)
+  absentAt              DateTime? @map("absent_at") @db.Timestamptz(6)
   /// Falhas passageiras seguidas: o intervalo e o limite. As tentativas (`attempts`) nunca zeram.
-  failures            Int       @default(0)
+  failures              Int       @default(0)
   /// O identificador de solicitante do último envio: a consulta do resultado incerto usa o mesmo.
-  sentRequesterId     String?   @map("sent_requester_id")
+  sentRequesterId       String?   @map("sent_requester_id")
   /// O que saiu no último envio, cifrado, até a confirmação (vira a versão aceita).
-  sentSealed          Bytes?    @map("sent_sealed")
-  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt           DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  sentSealed            Bytes?    @map("sent_sealed")
+  /// (ADR-0072) O registro original que esta correção continua na RNDS: o identificador local é o dele.
+  correctsApplicationId String?   @map("corrects_application_id") @db.Uuid
+  /// (ADR-0072) A versão da RNDS que esta correção substitui, escolhida na hora de sair. Nula = registro próprio.
+  replacesExternalId    String?   @map("replaces_external_id")
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
 
   @@unique([tenantId, id])
   @@unique([tenantId, applicationId, kind], map: "rnds_outbox_application_kind_key")
