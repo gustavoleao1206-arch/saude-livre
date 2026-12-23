@@ -4,6 +4,15 @@
 .stacked {
   display: none;
 }
+/* Nesta tela, o que se lê a toda hora tem 14 px: situação, títulos das colunas e filtros aplicados. */
+.queue table th,
+.state > span,
+.tags * {
+  font-size: 0.875rem;
+}
+.state > span {
+  white-space: normal;
+}
 @container (min-width: 44rem) and (max-width: 61.99rem) {
   .queue table tr > :nth-last-child(2) {
     display: none;

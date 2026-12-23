@@ -37,6 +37,7 @@ import { matrixData } from "./data";
 import { Diagnosis } from "./diagnosis";
 import { clock } from "./model";
 import { Explained, QueueTable } from "./queue";
+import styles from "./queue.module.css";
 import { appliedFilters, GROUP_PARAMS, PERIODS, useQueueFilters } from "./queue-filters";
 import { useMatrixView } from "./rollout";
 import { SituationBlock } from "./status";
@@ -336,7 +337,11 @@ function Workspace() {
             A data final deve ser igual ou posterior à inicial. A lista mostra todas as datas até lá.
           </p>
         )}
-        <AppliedFilters items={applied} onClear={f.clear} />
+        {applied.length > 0 && (
+          <div className={styles.tags}>
+            <AppliedFilters items={applied} onClear={f.clear} />
+          </div>
+        )}
       </div>
 
       <Panel>

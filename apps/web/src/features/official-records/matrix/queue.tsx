@@ -114,7 +114,9 @@ export function QueueTable({
               <span className="block text-muted-foreground">{C.APPLICATION_DOSE_LABELS[i.dose]}</span>
             </Cell>
             <Cell kind="aux">
-              <Chip tone={STATE_TONES[i.state]}>{C.OFFICIAL_RECORD_STATE_LABELS[i.state]}</Chip>
+              <span className={styles.state}>
+                <Chip tone={STATE_TONES[i.state]}>{C.OFFICIAL_RECORD_STATE_LABELS[i.state]}</Chip>
+              </span>
               {(i.deadlineAt || i.nextAttemptAt) && (
                 <span className={styles.stacked}>
                   <When item={i} now={now} />

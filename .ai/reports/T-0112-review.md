@@ -73,6 +73,7 @@ Na unidade matriz, com a chave `OFFICIAL_RECORDS_MATRIX_UNITS` ligada:
 2. Depois do primeiro clique em "Atualizar", a atualização automática também acendia o botão. Agora só a leitura pedida pela pessoa o acende.
 3. Sem credencial cadastrada, o controle de ligar o envio não dizia tudo o que faltava. Agora diz, ao lado dele.
 4. Um id novo do React mudava o HTML da configuração da filial. Trocado por um id fixo, e o retrato voltou a ser idêntico.
+5. A situação, os títulos das colunas e os filtros aplicados tinham 12 px, abaixo dos 14 px pedidos. Aumentados só nesta tela, com um teste que mede a fila.
 
 ## 7. Limitações e o que não foi verificado
 

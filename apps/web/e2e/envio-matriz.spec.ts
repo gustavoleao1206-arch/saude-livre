@@ -391,6 +391,16 @@ for (const dark of [false, true])
       for (const name of ["Exigem ação", "Em processamento", "Em conferência", "Confirmados"])
         await expect(card(page, name)).toBeInViewport({ ratio: 1 });
       if (width >= 1070) await expect(rows(page).first()).toBeInViewport();
+      // O que se lê a toda hora tem pelo menos 14 px.
+      const small = await page.getByRole("table", { name: "Fila de aplicações do envio ao DATASUS" }).evaluate((t) =>
+        [...t.querySelectorAll<HTMLElement>("tbody *, thead th")]
+          .filter(
+            (e) => e.checkVisibility() && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim()),
+          )
+          .filter((e) => parseFloat(getComputedStyle(e).fontSize) < 14 && e.getBoundingClientRect().width > 1)
+          .map((e) => e.textContent),
+      );
+      expect(small).toEqual([]);
       await fits(page);
       await axe(page);
       await shot(page, `matriz-fila-${String(width)}${tag}`);
