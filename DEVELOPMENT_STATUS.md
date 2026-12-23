@@ -6,6 +6,9 @@ _Atualizado em 23/12/2026 pelo Claude._
 
 - **Publicação 154** (`producao` bae9dc47, `main` 84072310), com o backup e o OK do proprietário. A migração `20261224110000` entrou na subida. Conferido sem login: a entrada
   responde, as telas internas pedem a entrada e as rotas novas recusam quem não entrou.
+- **Conferido no login do proprietário às 12h37, sem gravar:** na Serraria, as sete áreas da Central, o Envio ao DATASUS e a configuração dele; na Ponta Verde, as telas anteriores;
+  as duas rotinas novas de aviso e a contagem do sexo pelo primeiro nome. Ainda não há dose contratada nem aplicada: o atendimento completo de verdade falta.
+- **Detalhe visto:** o botão do sexo mostra o total que o nome resolve, mas cada confirmação grava até 1.000. Acima disso, é preciso confirmar de novo para o restante.
 - **Central de Vacinação e a tela nova do Envio ao DATASUS estão ligadas só na Serraria** (`VACCINATION_CENTER_UNITS` e `OFFICIAL_RECORDS_REDESIGN_UNITS`), com o OK do
   proprietário, no mesmo reinício. A Ponta Verde só com novo OK.
 - **O envio à RNDS continua desligado** (`RNDS_PROVIDER` sem valor): nada é transmitido.
@@ -28,7 +31,7 @@ Construídos em 29/11 e parados numa branch, porque a tela era de outra frente. 
 Pedido do proprietário de 18/12/2026, que tinha ficado parado com a CI vermelha. A importação do sistema antigo não trouxe o sexo, e cerca
 de 2.300 cadastros ficaram com a pendência "Paciente sem o sexo informado".
 
-- **Onde:** Configurações › Importar planilhas, card "Sexo pelo primeiro nome". "Conferir" só conta; "Preencher" grava, até 1.000 por vez.
+- **Onde:** Gestão e administração › Importar planilhas, card "Sexo pelo primeiro nome". "Conferir" só conta; "Preencher" grava, até 1.000 por vez.
   Só o administrador da rede vê.
 - **Nunca sobrescreve** quem já tem o sexo, inclusive "Não informado". Nome usado nos dois sexos ou fora da lista fica para o balcão.
 - **O que estava errado:** a gravação não subia a versão do cadastro, e o banco recusava tudo (erro 500). Corrigido, com os 12 testes verdes.
