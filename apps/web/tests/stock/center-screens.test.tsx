@@ -68,6 +68,27 @@ it("painel mostra os números da fachada, valores e links filtrados", async () =
   expect(screen.getByText("Aguardando tributos e taxas")).toBeVisible();
   expect(screen.getByRole("link", { name: "Visão geral" })).toHaveAttribute("aria-current", "page");
 });
+it("lucro previsto negativo aparece com o sinal, sem derrubar o painel", async () => {
+  const api = createStockMock(admin());
+  const base = await api.center({ unitId, periodDays: "90" });
+  const negative = C.StockCenterSchema.parse({
+    ...base,
+    kpis: {
+      ...base.kpis,
+      money: {
+        ...base.kpis.money!,
+        unknownCostDoses: 0,
+        unpricedDoses: 0,
+        grossProfit: "-40.00",
+        weightedMarginPct: -25,
+      },
+    },
+  });
+  vi.spyOn(api, "center").mockResolvedValue(negative);
+  mount(<OverviewPage />, admin(), api);
+  const card = (await screen.findByRole("heading", { name: "Lucro bruto potencial" })).closest("a")!;
+  expect(card).toHaveTextContent(/-\s?R\$\s?40,00/);
+});
 it("aplicador não vê grupo Valores, moedas ou custos nos gráficos", async () => {
   const { container } = mount(<OverviewPage />, getMockSession("aplicador"));
   await screen.findByRole("heading", { name: "Quantidades" });

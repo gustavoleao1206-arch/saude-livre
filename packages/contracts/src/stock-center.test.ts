@@ -5,6 +5,7 @@ import {
   expiryRiskOf,
   splitDoses,
   STOCK_EXPIRY_BANDS,
+  StockCenterKpisSchema,
   StockCenterLotsQuerySchema,
   StockCenterQuerySchema,
   stockLevelOf,
@@ -15,6 +16,13 @@ const UNIT = '00000000-0000-4000-8000-000000000001';
 const VACCINE = '00000000-0000-4000-8000-000000000002';
 
 describe('ADR-0045: regras da central do estoque', () => {
+  it('lucro previsto negativo é resposta válida; os outros valores continuam sem sinal', () => {
+    const money = StockCenterKpisSchema.shape.money.unwrap().shape;
+    expect(money.grossProfit.safeParse('-40.00').success).toBe(true);
+    expect(money.grossProfit.safeParse('300.00').success).toBe(true);
+    expect(money.costValue.safeParse('-40.00').success).toBe(false);
+  });
+
   it('cobertura: dias que o disponível dura na saída média; sem saída, sem cobertura', () => {
     expect(coverageDaysOf(18, 6 / 30)).toBe(90);
     expect(coverageDaysOf(10, 3)).toBe(3.3);

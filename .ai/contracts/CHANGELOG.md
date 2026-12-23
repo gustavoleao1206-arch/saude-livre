@@ -22,6 +22,10 @@ de avisos). As versões 0.93.0 e 0.94.0 são de outras entregas (recebimento de 
 - `POST /applications/:id/rectification`: a dose já aceita gera uma retificação oficial, e não mais um pedido de exclusão e um registro novo.
   O pedido e a resposta não mudam.
 
+### Corrigido
+- `StockCenter.kpis.money.grossProfit` aceita valor negativo. A API já o devolvia com sinal quando o preço não cobria o custo, e a tela
+  recusava a resposta inteira.
+
 ### Atenção
 - `PUT /notification-settings` pede todas as rotinas: agora são 13.
 
