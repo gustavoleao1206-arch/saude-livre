@@ -2,10 +2,13 @@
 
 _Atualizado em 23/12/2026 pelo Claude._
 
-## Três módulos juntos na `develop`, desligados (23/12/2026, contratos 0.90.0)
+## No ar desde 23/12/2026, 10h00: DATASUS, Empresas e contratos e Central de Vacinação, desligados (contratos 0.90.0)
 
 - **O que entrou:** Envio ao DATASUS (T-0103), Empresas e contratos (T-0104) e Central de Vacinação (T-0105), nesta ordem, com o OK do proprietário de 23/12/2026.
-  Publicar e ligar cada um são outros OKs. A publicação leva quatro migrações e exige o backup.
+  Ligar cada um é outro OK.
+- **No ar desde 23/12/2026, 10h00** (publicação 152, `producao` d0d6a393, `main` 321dd316), com o backup e o OK do proprietário. As quatro migrações entraram na subida.
+  Conferido sem login: as telas pedem a entrada, as rotas novas respondem e nenhuma chave nova está definida.
+- **Memória da montagem:** o site monta com 1.800 MB e falha com 1.700; o servidor para em 2.048. Reduzir antes da próxima entrega grande.
 - **Ligação entre a Central e o DATASUS:** a conferência pergunta o contato com hanseníase na BCG. A dose corrigida depois de aceita pela RNDS espera a decisão de uma
   pessoa sobre o registro anterior, e nunca sai em dobro (cenário 08h de `rnds-scenarios.e2e.test.ts`).
 - **Falta antes de ligar o envio:** usar a substituição oficial (`replace`) quando a Central corrige lote, data ou dose de um registro já aceito. Hoje o caminho é
@@ -30,7 +33,7 @@ _Atualizado em 23/12/2026 pelo Claude._
 - **Migração** `20261224100000_m08_central_de_vacinacao`: quatro colunas vazias, quatro tabelas novas e cinco funções do banco atualizadas e duas restrições ampliadas. Nenhuma linha existente muda. A publicação
   exige o backup do proprietário.
 - **Desligada por padrão.** `VACCINATION_CENTER_UNITS` liga por unidade. Como ligar, conferir e voltar: `docs/central-vacinacao/README.md`.
-- **Situação:** na `develop` desde 23/12/2026, desligada. **Não publicada.** Parecer e dez cenários em `.ai/reports/T-0105-review.md` e `docs/central-vacinacao/CENARIOS.md`.
+- **Situação:** no ar desde 23/12/2026 (publicação 152), desligada. Parecer e dez cenários em `.ai/reports/T-0105-review.md` e `docs/central-vacinacao/CENARIOS.md`.
 
 ## Empresas e contratos, com importação do contrato em PDF (23/12/2026, contratos 0.89.0, ADR-0067, T-0104)
 
@@ -48,7 +51,7 @@ _Atualizado em 23/12/2026 pelo Claude._
 - **Duas migrações:** `20261223090000_m05_contratos_importacao_e_aditivos` (sete tabelas novas e seis colunas vazias nas vendas) e
   `20261223110000_m05_ativacao_por_outra_pessoa` (uma coluna vazia e a trava da ativação). A publicação exige o backup do proprietário.
 - **Desligada por padrão.** `COMPANIES_REDESIGN_UNITS` liga por unidade. Como ligar, conferir e voltar: `docs/empresas-contratos/ATIVACAO.md`.
-- **Situação:** na `develop` desde 23/12/2026, desligada. **Não publicada.** Parecer e testes em
+- **Situação:** no ar desde 23/12/2026 (publicação 152), desligada. Parecer e testes em
   `.ai/reports/T-0104-review.md`.
 
 ## Envio ao DATASUS, a RNDS (22/12/2026, contratos 0.88.0, ADR-0066, T-0103)
@@ -64,7 +67,7 @@ _Atualizado em 23/12/2026 pelo Claude._
 - **Desligado por padrão**, com duas chaves: `OFFICIAL_RECORDS_REDESIGN_UNITS` (tela) e `RNDS_PROVIDER` (envio). Como ligar, conferir e voltar:
   `docs/envio-datasus/ATIVACAO.md`.
 - **Não homologado.** Nada foi enviado à RNDS. Faltam a credencial de cada unidade, a homologação e as decisões de `docs/envio-datasus/PENDENCIAS.md`.
-- **Situação:** na `develop` desde 23/12/2026, desligado. **Não publicado.** Parecer e testes em `.ai/reports/T-0103-review.md`.
+- **Situação:** no ar desde 23/12/2026 (publicação 152), desligado. Parecer e testes em `.ai/reports/T-0103-review.md`.
 
 ## Cadastro de pacientes e Termo do Pacote preenchido pela contratação (22/12/2026, contratos 0.87.0, ADR-0065, T-0102)
 
