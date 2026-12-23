@@ -11,6 +11,7 @@ import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { cnpjFrom, expectNoInternalFields, signInWith, unitId } from '../support/admin.js';
 import { createTestApp, expectProblem, expectStatus, signIn, type TestApp, TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, PASSWORDS, seedNetwork } from '../support/auth-fixtures.js';
+import { activateAsOther } from '../support/company-contracts.js';
 import { createOwnerClient } from '../support/db.js';
 import { chave } from '../support/patients.js';
 
@@ -67,8 +68,8 @@ describe('ADR-0067: convênio na venda (sl_test)', () => {
     },
   });
   const activeContract = async (extra: object = {}) => {
-    const { id, version } = await created('/company-contracts', contractBody(extra));
-    expectStatus(await admin.post(`/company-contracts/${id}/activate`, { version }, chave()), 200);
+    const { id } = await created('/company-contracts', contractBody(extra));
+    await activateAsOther(owner, id);
     return id;
   };
   const item = (itemId: string, extra: Partial<SaleItemRequest> = {}) => ({
@@ -445,7 +446,7 @@ describe('ADR-0067: convênio na venda (sl_test)', () => {
   });
 
   it('cenário 3: vigência de 2027 nas duas unidades, recebimento na matriz e aditivo 30 dias antes avisa em 01/12/2027', async () => {
-    const { id, version } = await created(
+    const { id } = await created(
       '/company-contracts',
       contractBody({
         startsOn: '2027-01-01',
@@ -459,7 +460,7 @@ describe('ADR-0067: convênio na venda (sl_test)', () => {
         },
       }),
     );
-    expectStatus(await admin.post(`/company-contracts/${id}/activate`, { version }, chave()), 200);
+    await activateAsOther(owner, id);
     const get = async () => CompanyContractSchema.parse((await admin.get(`/company-contracts/${id}`)).body);
     const before = await get();
     expect(before.status).toBe('active');

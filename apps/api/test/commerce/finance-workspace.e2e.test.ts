@@ -596,7 +596,7 @@ describe('Financeiro, tela nova: leituras e operações da ADR-0064 (sl_*_test)'
         installments: 1,
         prices: [{ itemKind: 'vaccine', itemId: vaccineId, price: '100.00' }],
       });
-      expectStatus(await admin.post(`/company-contracts/${c.id}/activate`, { version: 1 }, chave()), 200);
+      expectStatus(await finance.post(`/company-contracts/${c.id}/activate`, { version: 1 }, chave()), 200);
       return c.id;
     };
     const sell = async (contractId: string, quantity: number, unitOf = MCZ()) => {

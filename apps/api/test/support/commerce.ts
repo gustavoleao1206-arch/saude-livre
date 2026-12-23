@@ -1,6 +1,8 @@
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import type { TestBrowser } from './auth-app.js';
 import { inTenant } from './auth-fixtures.js';
+import { activateAsOther } from './company-contracts.js';
+import { createOwnerClient } from './db.js';
 import { syntheticPdf } from './documents.js';
 import { chave, type Familia } from './patients.js';
 
@@ -135,9 +137,13 @@ export async function semearComercial(
     ),
     'contrato',
   );
-  const ativado = await nav.post(`/company-contracts/${contrato.id}/activate`, { version: contrato.version }, chave());
-  if (ativado.status !== 200)
-    throw new Error(`ativação do contrato: ${ativado.status} ${JSON.stringify(ativado.body)}`);
+  // Quem lança não ativa (ADR-0067, item 27).
+  const owner = createOwnerClient(1);
+  try {
+    await activateAsOther(owner, contrato.id);
+  } finally {
+    await owner.$disconnect();
+  }
   // (ADR-0067) Um PDF fictício na importação de contratos.
   const envio = await nav.post(
     '/company-contract-imports/files',

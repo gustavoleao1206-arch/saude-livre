@@ -102,8 +102,8 @@ test.afterAll(async () => {
   await secondCtx?.close();
 });
 
-async function api<T>(path: string, body?: object, method = body ? "POST" : "GET"): Promise<T> {
-  const result = await ctx.request.fetch(`/api/v1${path}`, {
+async function api<T>(path: string, body?: object, method = body ? "POST" : "GET", as = ctx): Promise<T> {
+  const result = await as.request.fetch(`/api/v1${path}`, {
     method,
     headers: {
       [C.CSRF_HEADER]: C.CSRF_HEADER_VALUE,
@@ -151,10 +151,16 @@ async function confirm(message: string) {
   await expect(h1(/^Contrato nº \d+/)).toBeVisible();
   return C.UuidSchema.parse(new URL(page.url()).pathname.split("/").at(-1));
 }
-async function activate() {
-  await page.getByRole("button", { name: "Ativar contrato" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Ativar contrato" }).click();
-  await expect(page.getByText("Contrato ativado.")).toBeVisible();
+/** Quem lançou não ativa: a segunda pessoa ativa, e a ficha de quem lançou muda. */
+async function activate(id: string) {
+  await expect(page.getByText(/Quem lançou ou alterou não ativa/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ativar contrato" })).toHaveCount(0);
+  await second.goto(`/empresas/contratos/${id}`);
+  await second.getByRole("button", { name: "Ativar contrato" }).click();
+  await second.getByRole("dialog").getByRole("button", { name: "Ativar contrato" }).click();
+  await expect(second.getByText("Contrato ativado.")).toBeVisible();
+  await page.reload();
+  await settled(page);
 }
 const priceOf = (c: C.CompanyContract, itemId: string) =>
   c.priceTables.find((t) => t.current)?.items.find((i) => i.itemId === itemId)?.price;
@@ -204,7 +210,7 @@ test("a rede de teste: vacina, pacote, preços da clínica, caixa e a segunda pe
     isPatient: true,
   });
 
-  // Quem aprova o aditivo é outra pessoa, com o próprio login.
+  // Quem ativa o contrato e aprova o aditivo é outra pessoa, com o próprio login.
   const roles = await api<C.RoleList>("/roles");
   const user = await api<C.CreateUserResponse>("/users", {
     name: data.second.name,
@@ -290,7 +296,7 @@ test("o PDF de uma empresa nova vira empresa, contrato e preços, com o trecho d
 
   // Rascunho não vale no caixa; ativado, vale.
   expect(await agreements()).toEqual([]);
-  await activate();
+  await activate(contractId);
   expect((await agreements()).map((a) => a.contractId)).toEqual([contractId]);
   await accessible(page);
   await evidence(page, "ficha-do-contrato");
@@ -318,7 +324,7 @@ test("antes do início e depois do fim, o convênio não aparece no caixa", asyn
     }),
   );
   const later = await confirm("Contrato criado como rascunho.");
-  await activate();
+  await activate(later);
   await expect(page.getByText(`Começa em ${br(day(10))}`).first()).toBeVisible();
 
   // Depois: o contrato que terminou ontem, cadastrado à mão.
@@ -337,7 +343,7 @@ test("antes do início e depois do fim, o convênio não aparece no caixa", asyn
     terms: { kind: "agreement", payer: "beneficiary" },
     prices: [{ itemKind: "vaccine", itemId: vaccineId, price: "210.00" }],
   });
-  await api(`/company-contracts/${gone.id}/activate`, { version: gone.version });
+  await api(`/company-contracts/${gone.id}/activate`, { version: gone.version }, "POST", secondCtx);
   await page.goto(`/empresas/contratos/${gone.id}`);
   await expect(page.getByText(`Terminou em ${br(day(-1))}`).first()).toBeVisible();
 

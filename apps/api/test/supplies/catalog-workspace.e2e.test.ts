@@ -23,6 +23,7 @@ import { createUser, signInAdmin, signInWith, systemRoleIds, unitId } from '../s
 import { createTestApp, expectProblem, expectStatus, type TestApp, type TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
 import { abrirPendente, abrirSaldo, criarApresentacao, criarVacina } from '../support/catalog.js';
+import { activateAsOther } from '../support/company-contracts.js';
 import { createOwnerClient } from '../support/db.js';
 import { chave } from '../support/patients.js';
 import { gtinValido } from '../support/supplies.js';
@@ -447,10 +448,10 @@ describe('ADR-0060: lista, indicadores, ficha e comparação do catálogo (sl_te
       chave(),
     );
     expectStatus(contrato, 201);
-    const { id, version } = contrato.body as { id: string; version: number };
+    const { id } = contrato.body as { id: string };
     // Rascunho ainda não vale.
     expectProblem(await admin.get(`/catalog/vaccines?unitId=${mcz}&contractId=${id}`), 400, 'validation_failed');
-    expectStatus(await admin.post(`/company-contracts/${id}/activate`, { version }, chave()), 200);
+    await activateAsOther(owner, id);
     const page = await vacinas(admin, `&contractId=${id}&price=set`);
     expect(page.items.map((v) => [v.name, v.price.amount, v.price.source])).toEqual([
       ['Meningocócica ACWY', '250.00', 'contract'],

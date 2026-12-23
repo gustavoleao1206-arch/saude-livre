@@ -65,7 +65,9 @@ it("preços só no rascunho, ativação exige preços e empresa ativa; encerrame
   await expect(company().activateContract(cid(1010), { version: 1 })).rejects.toMatchObject({
     code: "contract.prices_required",
   });
-  let r = await company().updateContract(cid(1010), {
+  // O contrato de exemplo foi lançado pelo Financeiro, que também põe o preço.
+  const author = createCompaniesMock(fin());
+  let r = await author.updateContract(cid(1010), {
     version: 1,
     prices: [{ itemKind: "service", itemId: cid(500), price: "17.25" }],
   });
@@ -74,7 +76,14 @@ it("preços só no rascunho, ativação exige preços e empresa ativa; encerrame
     code: "company.inactive",
   });
   await company().reactivateCompany(cid(1000), { version: 2 });
+  // Quem lançou ou alterou o rascunho não ativa (ADR-0067, item 27): outra pessoa que cuida das empresas ativa.
+  expect(r.activationNeedsOther).toBe(true);
+  await expect(author.activateContract(r.id, { version: r.version })).rejects.toMatchObject({
+    code: "contract.self_approval",
+  });
+  expect((await company().contract(r.id)).activationNeedsOther).toBe(false);
   r = await company().activateContract(r.id, { version: r.version });
+  expect(r).toMatchObject({ status: "active", activationNeedsOther: false });
   await expect(company().updateContract(r.id, { version: r.version, prices: [] })).rejects.toMatchObject({
     code: "contract.invalid_transition",
   });

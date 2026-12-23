@@ -18,15 +18,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { DocumentOcr } from '../../src/core/documents/document-ocr.js';
 import { ContractImportQueueService } from '../../src/modules/companies/contract-import-queue.service.js';
-import {
-  cnpjFrom,
-  createUser,
-  expectNoInternalFields,
-  signInAdmin,
-  signInWith,
-  systemRoleIds,
-  unitId,
-} from '../support/admin.js';
+import { cnpjFrom, expectNoInternalFields, signInAdmin, signInWith, unitId } from '../support/admin.js';
 import { createTestApp, expectProblem, expectStatus, type TestApp, type TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
 import {
@@ -39,6 +31,7 @@ import {
   recognizedPages,
   SAMPLE_CLIENT,
 } from '../support/contract-documents.js';
+import { financePerson } from '../support/company-contracts.js';
 import { createOwnerClient } from '../support/db.js';
 import { chave } from '../support/patients.js';
 
@@ -403,7 +396,12 @@ describe('ADR-0067: importação do contrato em PDF (documentos fictícios)', ()
     const done = await confirm(review);
     const contractId = done.result!.contractId;
     const draft = await contract(contractId);
-    const active = await admin.post(`/company-contracts/${contractId}/activate`, { version: draft.version }, chave());
+    // Quem confirmou a importação não ativa.
+    expect(draft.activationNeedsOther).toBe(true);
+    const activation = `/company-contracts/${contractId}/activate`;
+    expectProblem(await admin.post(activation, { version: draft.version }, chave()), 403, 'contract.self_approval');
+    const { browser: finance } = await financePerson(t, owner, net.tenantId, admin);
+    const active = await finance.post(activation, { version: draft.version }, chave());
     expectStatus(active, 200);
 
     const amendment = digitalContract([
@@ -437,14 +435,7 @@ describe('ADR-0067: importação do contrato em PDF (documentos fictícios)', ()
     expect(pending.priceTables.filter((x) => x.status === 'approved')).toHaveLength(1);
     const path = `/company-contracts/${contractId}/amendments/${amended.result!.amendmentId!}`;
     expectProblem(await admin.post(`${path}/approve`, { version: pending.version }), 403, 'contract.self_approval');
-    const roles = await systemRoleIds(owner, net.tenantId);
-    const { browser: finance } = await createUser(
-      t,
-      admin,
-      { memberships: [{ roleId: roles.finance, unitId: null }] },
-      { login: true },
-    );
-    const approved = await finance!.post(`${path}/approve`, { version: pending.version });
+    const approved = await finance.post(`${path}/approve`, { version: pending.version });
     expectStatus(approved, 200);
     const after = CompanyContractSchema.parse(approved.body);
     const tables = after.priceTables.filter((x) => x.status === 'approved');
@@ -782,15 +773,9 @@ describe('ADR-0067: importação do contrato em PDF (documentos fictícios)', ()
     expectStatus(noted, 200);
     await rows((tx) => tx.vaccine.update({ ...vaccine, data: { status: 'active', version: { increment: 1 } } }));
     const { version } = CompanyContractSchema.parse(noted.body);
-    expectStatus(await admin.post(`/company-contracts/${contractId}/activate`, { version }, chave()), 200);
+    const { browser: finance } = await financePerson(t, owner, net.tenantId, admin);
+    expectStatus(await finance.post(`/company-contracts/${contractId}/activate`, { version }, chave()), 200);
 
-    const roles = await systemRoleIds(owner, net.tenantId);
-    const { browser: finance } = await createUser(
-      t,
-      admin,
-      { memberships: [{ roleId: roles.finance, unitId: null }] },
-      { login: true },
-    );
     const amend = async (number: string, from: string, price: string) => {
       const change = await read(
         digitalContract([
@@ -807,7 +792,7 @@ describe('ADR-0067: importação do contrato em PDF (documentos fictícios)', ()
     const approve = async (change: ContractImport) => {
       const { amendmentId } = (await confirm(change)).result!;
       const path = `/company-contracts/${contractId}/amendments/${amendmentId!}/approve`;
-      expectStatus(await finance!.post(path, { version: (await contract(contractId)).version }), 200);
+      expectStatus(await finance.post(path, { version: (await contract(contractId)).version }), 200);
     };
     // O primeiro tira a Ponta Verde e muda o preço, daqui a alguns anos.
     let first = await amend('1', '01/06/2030', 'R$ 100,00');

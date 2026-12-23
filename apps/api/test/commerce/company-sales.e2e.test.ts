@@ -6,6 +6,7 @@ import { addMonthsClamped } from '../../src/modules/sales/sale-invoice.js';
 import { cnpjFrom, expectNoInternalFields, signInAdmin, signInWith, unitId } from '../support/admin.js';
 import { createTestApp, expectProblem, expectStatus, type TestApp, type TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
+import { activateAsOther } from '../support/company-contracts.js';
 import { createAppClient, createOwnerClient, dbError } from '../support/db.js';
 import { chave } from '../support/patients.js';
 
@@ -58,8 +59,6 @@ describe('Etapa 4b: venda à empresa e fatura (sl_test)', () => {
     });
     return contract;
   };
-  const activate = async (id: string, version = 1) =>
-    expectStatus(await admin.post(`/company-contracts/${id}/activate`, { version }, chave()), 200);
   const companyDraft = async (b: TestBrowser = manager, extra: object = {}) => {
     const res = await b.post(
       '/sales',
@@ -117,7 +116,7 @@ describe('Etapa 4b: venda à empresa e fatura (sl_test)', () => {
     ).id;
     const contract = await newContract();
     contractId = contract.id;
-    await activate(contractId);
+    await activateAsOther(owner, contractId);
     manager = await signInWith(t, net.manager.email, net.manager.password);
     reception = await signInWith(t, net.reception.email, net.reception.password);
   });
@@ -248,7 +247,7 @@ describe('Etapa 4b: venda à empresa e fatura (sl_test)', () => {
     expect(notCovered.errors?.[0]?.path).toBe('items.0.itemId');
     // Contrato de outra unidade.
     const elsewhere = await newContract({ unitId: SSA() });
-    await activate(elsewhere.id);
+    await activateAsOther(owner, elsewhere.id);
     const wrongUnit = expectProblem(
       await manager.post(
         '/sales',
@@ -271,7 +270,7 @@ describe('Etapa 4b: venda à empresa e fatura (sl_test)', () => {
       'contract.inactive',
     );
     const future = await newContract({ startsOn: '2099-01-01' });
-    await activate(future.id);
+    await activateAsOther(owner, future.id);
     expectProblem(
       await manager.post(
         '/sales',
@@ -295,7 +294,7 @@ describe('Etapa 4b: venda à empresa e fatura (sl_test)', () => {
     );
     // Empresa desativada.
     const reopened = await newContract();
-    await activate(reopened.id);
+    await activateAsOther(owner, reopened.id);
     expectStatus(await admin.post(`/client-companies/${companyId}/deactivate`, { version: 1 }, chave()), 200);
     expectProblem(
       await manager.post(
