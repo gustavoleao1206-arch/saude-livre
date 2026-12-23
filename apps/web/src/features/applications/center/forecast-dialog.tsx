@@ -77,15 +77,24 @@ export function ForecastDialog({
     );
   return (
     <Form
-      key={state.data.current?.id ?? "nova"}
       target={t}
       title={title}
       suggestion={state.data}
       onClose={onClose}
+      onCancelled={onDone}
       onDone={setSaved}
       onReload={state.reload}
     />
   );
+}
+
+const optionId = (o: C.VaccinationForecastSuggestion["options"][number]) => [o.basis, o.dueOn, o.dose ?? ""].join(":");
+/** Validar é decidir sobre a data que está esperando, e não sobre a primeira que o sistema calculou. */
+function firstChoice({ current, options }: C.VaccinationForecastSuggestion) {
+  const start = current?.dueOn
+    ? options.find((o) => o.dueOn === current.dueOn && o.basis === current.basis)
+    : options[0];
+  return start ? optionId(start) : "manual";
 }
 
 function Form({
@@ -93,6 +102,7 @@ function Form({
   title,
   suggestion: s,
   onClose,
+  onCancelled,
   onDone,
   onReload,
 }: {
@@ -100,22 +110,25 @@ function Form({
   title: string;
   suggestion: C.VaccinationForecastSuggestion;
   onClose: () => void;
+  onCancelled: () => void;
   onDone: (forecast: C.VaccinationForecast) => void;
   onReload: () => void;
 }) {
   const { api } = useCenter();
   const saving = useSaving();
   const current = s.current;
-  const [choice, setChoice] = useState<string>(() => {
-    if (!current?.dueOn) return s.options.length ? "0" : "manual";
-    // Validar é decidir sobre a data que está esperando, e não sobre a primeira que o sistema calculou.
-    const same = s.options.findIndex((o) => o.dueOn === current.dueOn && o.basis === current.basis);
-    return same < 0 ? "manual" : String(same);
-  });
-  const picked = choice === "manual" ? undefined : s.options[Number(choice)];
-  const [dueOn, setDueOn] = useState(current?.dueOn ?? "");
-  const [dose, setDose] = useState<C.ApplicationDose | "">(current?.dose ?? "");
-  const [note, setNote] = useState(current?.note ?? "");
+  // Outra pessoa pode mudar o retorno enquanto esta preenche: o que foi mexido aqui fica, e o resto acompanha o que chegou.
+  const [chosen, setChoice] = useState<string>();
+  const [typedDay, setDueOn] = useState<string>();
+  const [typedDose, setDose] = useState<C.ApplicationDose | "">();
+  const [typedNote, setNote] = useState<string>();
+  const choice =
+    chosen === "manual" || s.options.some((o) => optionId(o) === chosen) ? (chosen as string) : firstChoice(s);
+  const picked = s.options.find((o) => optionId(o) === choice);
+  const dueOn = typedDay ?? current?.dueOn ?? "";
+  const dose = typedDose ?? current?.dose ?? "";
+  const note = typedNote ?? current?.note ?? "";
+  const [touched, setTouched] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const mayConfirm = s.canConfirm && (picked ? picked.canConfirm : true);
   const [decision, setDecision] = useState<"confirm" | "review">(mayConfirm ? "confirm" : "review");
@@ -123,7 +136,12 @@ function Form({
   const day = picked ? picked.dueOn : dueOn || null;
   if (cancelling && current)
     return (
-      <CancelForecast forecast={current} onClose={() => setCancelling(false)} onDone={onClose} person={t.person.name} />
+      <CancelForecast
+        forecast={current}
+        person={t.person.name}
+        onClose={() => setCancelling(false)}
+        onDone={onCancelled}
+      />
     );
   return (
     <FormDialog
@@ -131,6 +149,8 @@ function Form({
       description={`${t.person.name} · ${t.entitlementId ? "dose já contratada" : "dose ainda não contratada"}`}
       submit={confirm ? "Validar a data" : "Deixar para revisão"}
       saving={saving}
+      touched={touched}
+      onTouch={() => setTouched(true)}
       onClose={onClose}
       onSubmit={() => {
         if (confirm && !day) {
@@ -156,7 +176,9 @@ function Form({
               return await api.saveForecast(input, key);
             } catch (e) {
               if (e instanceof ProblemError && e.code === "forecast.changed") {
-                toast.warning("Outra pessoa mudou este retorno. Os dados foram carregados de novo.");
+                toast.warning(
+                  "Outra pessoa mudou este retorno. O que você preencheu continua aqui: confira e grave de novo.",
+                );
                 onReload();
               }
               throw e;
@@ -197,8 +219,8 @@ function Form({
         value={choice}
         onChange={setChoice}
         options={[
-          ...s.options.map((o, i) => ({
-            id: String(i),
+          ...s.options.map((o) => ({
+            id: optionId(o),
             label: `${shortDate(o.dueOn)} · ${C.VACCINATION_FORECAST_BASIS_LABELS[o.basis]}`,
             hint: (
               <>
@@ -218,7 +240,10 @@ function Form({
             type="date"
             value={dueOn}
             error={saving.fields.dueOn}
-            onChange={setDueOn}
+            onChange={(v) => {
+              setChoice("manual");
+              setDueOn(v);
+            }}
           />
           <SelectField
             id="forecast-dose"
@@ -227,7 +252,10 @@ function Form({
             value={dose}
             options={Object.entries(C.APPLICATION_DOSE_LABELS)}
             error={saving.fields.dose}
-            onChange={(v) => setDose(v as C.ApplicationDose | "")}
+            onChange={(v) => {
+              setChoice("manual");
+              setDose(v as C.ApplicationDose | "");
+            }}
           />
         </div>
       )}

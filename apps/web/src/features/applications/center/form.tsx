@@ -228,7 +228,7 @@ export function RadioCards<T extends string>({
 
 /**
  * Um formulário numa janela: título, erro no alto, ações no pé. Não fecha enquanto grava, e pergunta antes de descartar o
- * que foi preenchido.
+ * que foi preenchido. `touched`: já havia algo preenchido, para quem sai do formulário e volta a ele.
  */
 export function FormDialog({
   title,
@@ -238,6 +238,8 @@ export function FormDialog({
   saving,
   wide,
   disabled,
+  touched: before = false,
+  onTouch,
   onSubmit,
   onClose,
   children,
@@ -249,11 +251,13 @@ export function FormDialog({
   saving: Saving;
   wide?: boolean;
   disabled?: boolean;
+  touched?: boolean;
+  onTouch?: () => void;
   onSubmit: () => void;
   onClose: () => void;
   children: ReactNode;
 }) {
-  const [touched, setTouched] = useState(false);
+  const [touched, setTouched] = useState(before);
   const [leaving, setLeaving] = useState(false);
   const close = () => {
     if (saving.busy) return;
@@ -267,7 +271,10 @@ export function FormDialog({
         method="post"
         autoComplete="off"
         className="min-w-0 space-y-4"
-        onChange={() => setTouched(true)}
+        onChange={() => {
+          setTouched(true);
+          onTouch?.();
+        }}
         onSubmit={(e) => {
           e.preventDefault();
           // Um formulário aberto por cima de outro não envia o de baixo.

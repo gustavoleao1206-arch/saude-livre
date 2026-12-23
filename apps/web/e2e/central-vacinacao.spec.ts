@@ -353,6 +353,46 @@ test("o voltar do navegador e o recarregar não levam embora a conferência sem 
   expect(sent).toHaveLength(0);
 });
 
+test("depois de gravar, o voltar traz a fila sem a dose e não reabre o registro substituído", async ({
+  page,
+  context,
+}) => {
+  await signIn(context, "admin");
+  const sent = applications(page);
+  await page.goto("/aplicacoes");
+  await expect(rows(page)).toHaveCount(3);
+  await page
+    .getByRole("button", { name: /^Conferir dose: .*Ana Exemplo/ })
+    .first()
+    .click();
+  await conference(page, "Ana Exemplo");
+  await page.getByRole("button", { name: "Confirmar aplicação" }).click();
+  await expect(page.getByRole("dialog", { name: "Aplicação registrada" })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(rows(page)).toHaveCount(2);
+  await expect(indicator(page, /Aplicadas hoje/)).toContainText("1");
+  expect(sent).toHaveLength(1);
+
+  await page.getByRole("link", { name: "Histórico" }).first().click();
+  await page.getByRole("button", { name: /^Todo o período/ }).click();
+  await page.getByRole("button", { name: /^Ver registro: .*Maria Aparecida/ }).click();
+  const drawer = page.getByRole("dialog", { name: /Maria Aparecida/ });
+  await drawer.getByRole("button", { name: /^Mais:/ }).click();
+  const old = new URL(page.url()).searchParams.get("registro");
+  await page.getByRole("menuitem", { name: "Corrigir registro" }).click();
+  const form = page.getByRole("dialog", { name: "Corrigir registro" });
+  await form.getByLabel("Local da aplicação").selectOption("right_deltoid");
+  await form.getByLabel("O que estava errado").fill("Local anotado errado");
+  await form.getByRole("button", { name: "Gravar a correção" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(drawer).toContainText("Local anotado errado");
+  await expect.poll(() => new URL(page.url()).searchParams.get("registro")).not.toBe(old);
+  await page.goBack();
+  expect(new URL(page.url()).searchParams.get("registro")).not.toBe(old);
+  await expect(page.getByRole("dialog", { name: "Corrigir registro" })).toHaveCount(0);
+});
+
 test("duas abas confirmam a mesma dose: uma registra, a outra é avisada", async ({ page, context }) => {
   await signIn(context, "admin");
   const other = await context.newPage();

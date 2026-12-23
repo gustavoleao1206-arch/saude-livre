@@ -2,7 +2,7 @@
 // número do indicador é o da lista que ele abre; conferir, voltar e fechar não registram nada; o duplo clique registra uma
 // aplicação; o vazio, a falha e a falta de acesso dizem coisas diferentes; e nenhum nome vai para o endereço.
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as C from "@sl/contracts";
 import { visibleNavigation } from "@/config/navigation";
@@ -125,6 +125,7 @@ function open(address = "/aplicacoes", s: C.SessionContext = session()) {
   return render(tree(s));
 }
 const user = () => userEvent.setup({ delay: null });
+const shortDay = (iso: string) => iso.split("-").reverse().join("/");
 const queue = () => screen.findByRole("table", { name: "Fila de doses" });
 const rows = async () =>
   within(await queue())
@@ -597,6 +598,71 @@ describe("a conferência", () => {
     await u.click(within(done).getByRole("button", { name: "Voltar à fila" }));
     await waitFor(async () => expect(await rows()).toHaveLength(2));
   });
+  it("registrada a dose, o “voltar” do navegador traz a fila já sem ela", async () => {
+    const u = user();
+    open();
+    const before = (await rows()).length;
+    await u.click((await screen.findAllByRole("button", { name: /^Conferir dose: .*Ana Exemplo/ }))[0]!);
+    const panel = await screen.findByRole("dialog", { name: "Ana Exemplo" });
+    await conference(u, panel);
+    await u.click(within(panel).getByRole("button", { name: "Confirmar aplicação" }));
+    await screen.findByRole("dialog", { name: "Aplicação registrada" });
+    act(() => window.history.back());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(async () => expect(await rows()).toHaveLength(before - 1));
+  });
+  it("a página revalidada com a mesma sessão não apaga o que já foi conferido", async () => {
+    const u = user();
+    const s = session();
+    window.history.replaceState(null, "", `/aplicacoes?entitlementId=${CENTER.anaFirst}`);
+    const view = render(tree(s));
+    const panel = await screen.findByRole("dialog", { name: "Ana Exemplo" });
+    const check = await within(panel).findByRole("checkbox", { name: /Confirmei o nome/ });
+    await u.click(check);
+    view.rerender(tree(structuredClone(s)));
+    await act(() => new Promise((done) => setTimeout(done, 20)));
+    expect(check).toBeInTheDocument();
+    expect(check).toBeChecked();
+  });
+  it("o lote do frasco que venceu só registra a dose aplicada antes disso", async () => {
+    const u = user();
+    const lot = centerStore.lots.find((l) => l.lotNumber === "GRIPE-A1")!;
+    const closed = new Date(Date.now() - 5 * 60_000).toISOString();
+    lot.openVial = { remainingDoses: 3, expiresAt: closed };
+    open(`/aplicacoes?entitlementId=${CENTER.joseNow}`);
+    const panel = await screen.findByRole("dialog", { name: "José Exemplo Homônimo" });
+    const p = within(panel);
+    await u.click(await p.findByRole("checkbox", { name: /Confirmei o nome e o nascimento/ }));
+    for (const radio of p.getAllByRole("radio", { name: "Não" })) await u.click(radio);
+    await u.click(p.getByRole("button", { name: "Continuar" }));
+    expect(await p.findByText(/Nenhum lote pode ser aplicado agora: o frasco aberto venceu/)).toBeVisible();
+    const card = p.getByRole("radio", { name: /GRIPE-A1.*doses no frasco/ });
+    expect(card).not.toBeChecked();
+    await u.click(card);
+    expect(p.queryByLabelText("Por que usar outro lote")).not.toBeInTheDocument();
+    await u.click(p.getByRole("checkbox", { name: /Conferi no frasco/ }));
+    await u.click(p.getByRole("button", { name: "Continuar" }));
+    await u.selectOptions(await p.findByLabelText("Local da aplicação"), "left_deltoid");
+    // Agora, ou depois de o frasco vencer, não passa.
+    await u.click(p.getByRole("radio", { name: /^Agora/ }));
+    await u.click(p.getByRole("button", { name: "Continuar" }));
+    expect(await p.findByText(/Escolha “Outra hora” e informe quando a dose foi aplicada/)).toBeVisible();
+    await u.click(p.getByRole("radio", { name: /^Outra hora/ }));
+    const local = (minutes: number) => {
+      const { date, time } = C.localDateTimeOf(new Date(Date.now() - minutes * 60_000), HERE.timezone);
+      return `${date}T${time}`;
+    };
+    const field = await p.findByLabelText("Dia e hora em que a dose foi aplicada");
+    fireEvent.change(field, { target: { value: local(1) } });
+    await u.click(p.getByRole("button", { name: "Continuar" }));
+    expect(await p.findByText(/Informe uma hora anterior/)).toBeVisible();
+    fireEvent.change(field, { target: { value: local(10) } });
+    await u.click(p.getByRole("button", { name: "Continuar" }));
+    await u.click(await p.findByRole("checkbox", { name: /A dose já foi administrada/ }));
+    await u.click(p.getByRole("button", { name: "Confirmar aplicação" }));
+    expect(await screen.findByRole("dialog", { name: "Aplicação registrada" })).toBeVisible();
+    expect(spy.apply.mock.calls[0]![0]).toMatchObject({ lotId: lot.lotId, lotReason: null });
+  });
   it("se o lote acabou enquanto conferia, volta à etapa do lote e nada é registrado", async () => {
     const u = user();
     open(`/aplicacoes?entitlementId=${CENTER.joseNow}`);
@@ -656,6 +722,62 @@ describe("registro, retorno, reação e carteira", () => {
       "aria-disabled",
       "true",
     );
+  });
+  it("depois de corrigir, o “voltar” não reabre o registro que foi substituído", async () => {
+    const u = user();
+    window.history.pushState(null, "", "/aplicacoes?aba=historico");
+    window.history.pushState(null, "", `/aplicacoes?aba=historico&registro=${RECORD}`);
+    render(tree(session()));
+    const drawer = await screen.findByRole("dialog", { name: /Maria Aparecida/ });
+    await u.click(await within(drawer).findByRole("button", { name: /^Mais:/ }));
+    await u.click(await screen.findByRole("menuitem", { name: "Corrigir registro" }));
+    await u.selectOptions(await screen.findByLabelText("Local da aplicação"), "right_deltoid");
+    const form = within(screen.getByRole("dialog", { name: "Corrigir registro" }));
+    await u.type(form.getByLabelText("O que estava errado"), "Local anotado errado");
+    await u.click(form.getByRole("button", { name: "Gravar a correção" }));
+    const fresh = await waitFor(() => {
+      const id = new URLSearchParams(window.location.search).get("registro")!;
+      expect(id).not.toBe(RECORD);
+      return id;
+    });
+    expect(centerStore.records.map((r) => r.application.id)).toContain(fresh);
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.search).toBe("?aba=historico"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+  it("se outra pessoa mudou o retorno, o que foi preenchido continua ali; desistir de cancelar também não apaga", async () => {
+    const u = user();
+    open("/aplicacoes?aba=retornos&ver=review");
+    await u.click(await screen.findByRole("button", { name: /^Validar data: .*Clara Modelo/ }));
+    const form = () => within(screen.getByRole("dialog", { name: /^Retorno de/ }));
+    await u.type(await screen.findByLabelText("Data"), plusDays(today, 20));
+    await u.type(form().getByLabelText("Observação (opcional)"), "Combinado por telefone");
+    // Abrir o cancelamento e desistir traz de volta o que estava escrito, e a pergunta antes de fechar.
+    await u.click(form().getByRole("button", { name: "Cancelar este retorno" }));
+    await u.click(
+      within(await screen.findByRole("dialog", { name: "Cancelar o retorno" })).getByRole("button", {
+        name: "Cancelar",
+      }),
+    );
+    expect(await screen.findByLabelText("Data")).toHaveValue(plusDays(today, 20));
+    await u.keyboard("{Escape}");
+    await u.click(await screen.findByRole("button", { name: "Continuar preenchendo" }));
+    // Outra pessoa grava antes: a data dela aparece no alto, e a escrita aqui fica.
+    const waiting = centerStore.forecasts.find((f) => f.entitlementId === CENTER.review)!;
+    centerStore.forecasts.unshift({
+      ...waiting,
+      id: centerId(7_777),
+      dueOn: plusDays(today, 50),
+      note: "De outra pessoa",
+    });
+    Object.assign(waiting, { status: "superseded" });
+    await u.click(form().getByRole("button", { name: "Validar a data" }));
+    expect(await form().findByText(new RegExp(shortDay(plusDays(today, 50))))).toBeVisible();
+    expect(form().getByLabelText("Data")).toHaveValue(plusDays(today, 20));
+    expect(form().getByLabelText("Observação (opcional)")).toHaveValue("Combinado por telefone");
+    await u.click(form().getByRole("button", { name: "Validar a data" }));
+    expect(await screen.findByRole("dialog", { name: "Retorno definido" })).toBeVisible();
+    expect(centerStore.forecasts[0]).toMatchObject({ dueOn: plusDays(today, 20), note: "Combinado por telefone" });
   });
   it("o retorno validado entra em Aprazamentos sem marcar horário nem criar dose", async () => {
     const u = user();

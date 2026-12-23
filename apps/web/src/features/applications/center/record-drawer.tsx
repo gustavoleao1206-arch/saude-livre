@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import type { RecordAction } from "@/components/ds/record-actions";
@@ -38,6 +38,12 @@ export function RecordDrawer({
   const { go, update } = useCenterUrl();
   const state = useLoad(useCallback(() => api.record(applicationId), [api, applicationId]));
   const [dialog, setDialog] = useState<Dialog>();
+  // O registro que nasceu da correção abre depois que a janela saiu, com o passo que ela deixou no histórico: o "voltar"
+  // não traz de novo o que foi substituído.
+  const [corrected, setCorrected] = useState<string>();
+  useEffect(() => {
+    if (corrected) update({ registro: corrected });
+  }, [corrected, update]);
   const d = state.data;
   if (!d)
     return (
@@ -287,7 +293,7 @@ export function RecordDrawer({
           onDone={(fresh) => {
             setDialog(undefined);
             onChanged();
-            update({ registro: fresh.application.id });
+            setCorrected(fresh.application.id);
           }}
         />
       )}

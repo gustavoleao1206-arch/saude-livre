@@ -13,7 +13,9 @@ import { createVaccinationCenterData } from "./data";
 
 export function useCenter() {
   const session = useSession();
-  const api = useMemo(() => createVaccinationCenterData(session), [session]);
+  // Ao revalidar a página, a mesma sessão chega como outro objeto: o que está aberto e preenchido não recarrega por isso.
+  const content = useMemo(() => JSON.stringify(session), [session]);
+  const api = useMemo(() => createVaccinationCenterData(JSON.parse(content) as C.SessionContext), [content]);
   const can = useCallback((code: C.PermissionCode) => session.permissions.includes(code), [session]);
   return { session, api, can };
 }

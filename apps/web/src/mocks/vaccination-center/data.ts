@@ -199,10 +199,16 @@ export function createVaccinationCenterMock(
     if (!d || (queueUnit(d) !== unitId && blockAt(d, unitId) !== null)) return fail("resource.not_found");
     return d;
   }
-  /** O disponível desconta o que está reservado para outras doses. */
-  const eligibleLots = (d: MockDose, unitId: string): C.ApplicationLotOption[] =>
+  const vialExpired = (l: { openVial: C.ApplicationLotOption["openVial"] }) =>
+    !!l.openVial && l.openVial.expiresAt <= nowIso();
+  /**
+   * O disponível desconta o que está reservado para outras doses. `late`: os lotes que só servem para a dose aplicada antes
+   * de o frasco aberto vencer.
+   */
+  const eligibleLots = (d: MockDose, unitId: string, late = false): C.ApplicationLotOption[] =>
     db.lots
       .filter((l) => l.vaccineId === d.vaccineId && l.unitId === unitId && l.expiresOn >= today())
+      .filter((l) => vialExpired(l) === late)
       .map((l) => {
         const others = db.doses.filter(
           (x) => x.status === "open" && x.reservedLotId === l.lotId && x.entitlementId !== d.entitlementId,
@@ -500,7 +506,7 @@ export function createVaccinationCenterMock(
           ...(block ? [block] : []),
           ...(registry() ? [] : ["registry_missing"]),
           ...(p.isMinor && !p.guardians.length ? ["guardian_missing"] : []),
-          ...(lots.length ? [] : ["lot_empty"]),
+          ...(lots.length || eligibleLots(d, unitId, true).length ? [] : ["lot_empty"]),
         ],
         siblings: db.doses
           .filter((x) => x.status === "open" && x.personId === p.personId && x.entitlementId !== entitlementId)
@@ -531,6 +537,7 @@ export function createVaccinationCenterMock(
         },
         vaccine: db.vaccines.find((v) => v.id === d.vaccineId),
         lots: eligibleLots(d, unitId),
+        lateLots: eligibleLots(d, unitId, true),
         screening: db.screening,
         previousDoses: db.records
           .filter((r) => valid(r) && r.application.patient.personId === p.personId)
@@ -558,10 +565,15 @@ export function createVaccinationCenterMock(
         if (risks.length && !v.riskConfirmation)
           return field("riskConfirmation", "Confirme a aplicação apesar da resposta de risco, com o motivo");
         const lots = eligibleLots(d, v.unitId);
-        const lot = lots.find((l) => l.lotId === v.lotId);
+        const listed = lots.find((l) => l.lotId === v.lotId);
+        const lot =
+          listed ??
+          eligibleLots(d, v.unitId, true).find(
+            (l) => l.lotId === v.lotId && !!v.appliedAt && v.appliedAt < l.openVial!.expiresAt,
+          );
         if (!lot || (v.verifiedLot && v.verifiedLot.expiresOn !== lot.expiresOn))
           return fail("application.lot_unavailable");
-        const outside = lot.lotId !== lots[0]!.lotId;
+        const outside = !!listed && listed.lotId !== lots[0]!.lotId;
         if (outside && !v.lotReason) return field("lotReason", "Informe o motivo para usar outro lote");
         const vaccine = db.vaccines.find((x) => x.id === d.vaccineId)!;
         const application = C.VaccineApplicationSchema.parse({

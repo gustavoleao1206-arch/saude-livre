@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { CalendarPlus, Syringe } from "lucide-react";
 import * as C from "@sl/contracts";
 import { toast } from "sonner";
@@ -113,6 +113,15 @@ export function RoomView({ pending = false }: { pending?: boolean }) {
     list.reload();
     summary.reload();
   };
+  // Uma dose foi registrada, ou pode ter sido: a fila recarrega quando a conferência sai da frente, por qualquer caminho,
+  // inclusive o "voltar" do navegador.
+  const stale = useRef(false);
+  const onLeave = useEffectEvent(refresh);
+  useEffect(() => {
+    if (!stale.current) return;
+    stale.current = false;
+    onLeave();
+  }, [linked]);
   const clear = () => {
     setTyped("");
     update({
@@ -355,14 +364,9 @@ export function RoomView({ pending = false }: { pending?: boolean }) {
         <DosePanel
           key={linked}
           entitlementId={linked}
-          onClose={(changed) => {
-            update({ entitlementId: null });
-            if (changed) refresh();
-          }}
-          onNext={(id) => {
-            update({ entitlementId: id });
-            refresh();
-          }}
+          onChanged={() => void (stale.current = true)}
+          onClose={() => update({ entitlementId: null })}
+          onNext={(id) => update({ entitlementId: id })}
         />
       )}
       {moving && <SwitchUnit {...moving} onClose={() => setMoving(undefined)} />}

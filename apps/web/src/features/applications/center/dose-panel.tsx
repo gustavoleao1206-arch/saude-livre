@@ -66,11 +66,14 @@ const FIELD_STEP: Record<string, number> = {
  */
 export function DosePanel({
   entitlementId,
+  onChanged,
   onClose,
   onNext,
 }: {
   entitlementId: string;
-  onClose: (changed: boolean) => void;
+  /** A dose foi registrada, ou pode ter sido. */
+  onChanged: () => void;
+  onClose: () => void;
   onNext: (entitlementId: string) => void;
 }) {
   const { api, session } = useCenter();
@@ -101,7 +104,7 @@ export function DosePanel({
   const close = () => {
     if (busy) return;
     if (dirty && !applied) setLeaving(true);
-    else onClose(!!applied);
+    else onClose();
   };
   useLeaveGuard(dirty && !applied, close, "entitlementId");
   return (
@@ -128,9 +131,7 @@ export function DosePanel({
       {state.loading && !d && <Loading />}
       {!state.loading && !!state.error && <Unavailable error={state.error} reload={state.reload} />}
       {notice && <Note tone="warning">{notice}</Note>}
-      {d && applied && (
-        <Done application={applied} context={d.context} onBack={() => onClose(true)} onNext={(id) => onNext(id)} />
-      )}
+      {d && applied && <Done application={applied} context={d.context} onBack={onClose} onNext={onNext} />}
       {d && !applied && (
         <Conference
           key={d.options?.screening.version ?? 0}
@@ -139,7 +140,10 @@ export function DosePanel({
           onDirty={setDirty}
           onBusy={setBusy}
           uncertain={uncertain}
-          onUncertain={() => setUncertain(true)}
+          onUncertain={() => {
+            setUncertain(true);
+            onChanged();
+          }}
           onReload={(text) => {
             setNotice(text);
             state.reload();
@@ -147,6 +151,7 @@ export function DosePanel({
           onDone={(a) => {
             setNotice(undefined);
             setApplied(a);
+            onChanged();
           }}
           onClose={close}
         />
@@ -162,7 +167,7 @@ export function DosePanel({
           stay="Continuar a conferência"
           leave={uncertain ? "Sair e conferir" : "Sair sem registrar"}
           onStay={() => setLeaving(false)}
-          onLeave={() => onClose(uncertain)}
+          onLeave={onClose}
         />
       )}
     </Drawer>
@@ -215,8 +220,10 @@ function Conference({
   const [answers, setAnswers] = useState<Record<string, C.ScreeningAnswer>>({});
   const [riskConfirmation, setRisk] = useState("");
 
-  const lots = o?.lots ?? [];
-  const [lotId, setLot] = useState(lots[0]?.lotId ?? "");
+  // O lote cujo frasco aberto já venceu só serve para a dose aplicada antes disso: nunca é o sugerido.
+  const usable = o?.lots ?? [];
+  const lots = [...usable, ...(o?.lateLots ?? [])];
+  const [lotId, setLot] = useState(usable[0]?.lotId ?? "");
   const [scan, setScan] = useState("");
   const [verified, setVerified] = useState(false);
   const [mismatch, setMismatch] = useState(false);
@@ -251,7 +258,9 @@ function Conference({
   const stopped = questions.some((q) => q.blocking && answers[q.id] === q.riskAnswer);
   const risk = questions.some((q) => !q.blocking && answers[q.id] === q.riskAnswer);
   const lot = lots.find((l) => l.lotId === lotId);
-  const outsideFefo = !!lot && lot.lotId !== lots[0]?.lotId;
+  const closedAt = (id?: string) => o?.lateLots?.find((l) => l.lotId === id)?.openVial?.expiresAt;
+  const vialClosedAt = closedAt(lot?.lotId);
+  const outsideFefo = !!lot && !vialClosedAt && lot.lotId !== usable[0]?.lotId;
   const minor = !!c.patient?.isMinor;
   const guardians = c.patient?.guardians ?? [];
   const appliedAt = when === "other" ? fromLocalInput(at, timezone) : null;
@@ -262,6 +271,10 @@ function Conference({
 
   function pickLot(id: string, message = "") {
     setLot(id);
+    // "Agora" não vale para o frasco vencido: a hora é a que a pessoa informar.
+    if (closedAt(id)) {
+      if (when === "now") setWhen("other");
+    } else if (vialClosedAt && !at) setWhen("now");
     setVerified(false);
     setMismatch(false);
     setLotReason("");
@@ -289,11 +302,15 @@ function Conference({
     }
     if (current === 2) {
       if (!site) e.site = "Selecione o local da aplicação.";
+      if (vialClosedAt && when === "now")
+        e.hora = `O frasco aberto deste lote venceu em ${dayAndHour(vialClosedAt, timezone)}. Escolha “Outra hora” e informe quando a dose foi aplicada.`;
       if (when === "other") {
         if (!appliedAt) e.appliedAt = "Informe o dia e a hora da aplicação.";
         else if (new Date(appliedAt) > new Date()) e.appliedAt = "A hora da aplicação não pode ser no futuro.";
         else if (late && !c.permissions.backdate)
           e.appliedAt = `Mais de ${C.APPLICATION_TIME_TOLERANCE_MINUTES} minutos atrás, só quem pode corrigir aplicações registra. Peça à gerência.`;
+        else if (vialClosedAt && appliedAt >= vialClosedAt)
+          e.appliedAt = `O frasco aberto deste lote venceu em ${dayAndHour(vialClosedAt, timezone)}. Informe uma hora anterior, ou volte e escolha outro lote.`;
         else if (tooOld(appliedAt))
           e.appliedAt = `O registro pode ser feito até ${C.APPLICATION_BACKDATE_MAX_DAYS} dias depois da aplicação.`;
         if (late && backdateReason.trim().length < 3)
@@ -539,6 +556,12 @@ function Conference({
             <p role="status" className="text-sm">
               {scan}
             </p>
+            {!usable.length && (
+              <Note tone="warning">
+                Nenhum lote pode ser aplicado agora: o frasco aberto venceu. Continue só se a dose foi aplicada antes
+                disso e falta registrar.
+              </Note>
+            )}
             <RadioCards
               name="lote"
               legend="Lote"
@@ -550,11 +573,22 @@ function Conference({
                 hint: (
                   <>
                     {l.tradeName} · {l.manufacturer} · {l.availableDoses.toLocaleString("pt-BR")}{" "}
-                    {l.availableDoses === 1 ? "dose disponível" : "doses disponíveis"}
+                    {closedAt(l.lotId)
+                      ? `${l.availableDoses === 1 ? "dose" : "doses"} no frasco`
+                      : l.availableDoses === 1
+                        ? "dose disponível"
+                        : "doses disponíveis"}
                     {l.reserved && " · Reservado para esta dose"}
+                    {closedAt(l.lotId) && (
+                      <span className="block font-medium text-warning">
+                        O frasco aberto venceu em {dayAndHour(closedAt(l.lotId)!, timezone)}: só para a dose aplicada
+                        antes disso
+                      </span>
+                    )}
                     {l.openVial &&
+                      !closedAt(l.lotId) &&
                       ` · Frasco aberto: ${l.openVial.remainingDoses.toLocaleString("pt-BR")} ${l.openVial.remainingDoses === 1 ? "dose" : "doses"} até ${hour(l.openVial.expiresAt, timezone)}`}
-                    {i === 0 && (
+                    {i === 0 && !!usable.length && (
                       <span className="block font-medium text-success">
                         {l.openVial
                           ? "Use primeiro: o frasco já está aberto"
@@ -648,13 +682,14 @@ function Conference({
               name="hora"
               legend="Hora da aplicação"
               value={when}
+              error={err("hora")}
               options={[
                 { id: "now", label: "Agora", hint: "Vale a hora do sistema quando você confirmar" },
                 { id: "other", label: "Outra hora", hint: "A dose foi aplicada antes deste registro" },
               ]}
               onChange={(v) => {
                 setWhen(v);
-                if (v === "other" && !at) setAt(toLocalInput(new Date(), timezone));
+                if (v === "other" && !at && !vialClosedAt) setAt(toLocalInput(new Date(), timezone));
               }}
             />
             {when === "other" && (
