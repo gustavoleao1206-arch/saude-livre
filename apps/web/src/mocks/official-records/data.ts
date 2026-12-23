@@ -11,20 +11,22 @@ const DAY = 24 * HOUR;
 const id = (kind: number, n: number) => `9${kind}000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 export const sendId = (n: number) => id(1, n);
 
-type Row = {
+export type SendRow = {
   detail: C.OfficialRecordDetail;
   /** As ações de quem tem todas as permissões; a leitura filtra por perfil. */
   actions: C.OfficialRecordAction[];
 };
-type Store = {
-  rows: Row[];
+export type SendStore = {
+  rows: SendRow[];
   settings: C.OfficialRecordUnitSettings[];
-  environment: C.OfficialRecordEnvironment;
+  environment: C.OfficialRecordEnvironment | null;
   provider: C.OfficialRecordSettings["provider"];
   revision: number;
 };
 export const officialRecordsMockControls = { latencyMs: 0, now: null as string | null };
-const stores = new Map<string, Store>();
+const stores = new Map<string, SendStore>();
+/** Outra massa no lugar da de sempre, por rede fictícia (a tela da matriz, ADR-0075). */
+export const officialRecordsWorlds = new Map<string, () => SendStore>();
 const now = () => (officialRecordsMockControls.now ? new Date(officialRecordsMockControls.now) : new Date());
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -259,7 +261,7 @@ const SEEDS: Seed[] = [
   },
 ];
 
-function seedRow(units: C.SessionContext["units"], s: Seed, i: number): Row {
+function seedRow(units: C.SessionContext["units"], s: Seed, i: number): SendRow {
   const base = now().getTime();
   const unit = units[s.unit ?? 0]!;
   const vaccine = VACCINES[s.vaccine]!;
@@ -413,18 +415,25 @@ function seedSettings(units: C.SessionContext["units"]): C.OfficialRecordUnitSet
   });
 }
 
-function store(session: C.SessionContext): Store {
+export const seedOfficialRecords = (units: C.SessionContext["units"]): SendStore => ({
+  rows: SEEDS.map((s, i) => seedRow(units, s, i)),
+  settings: seedSettings(units),
+  environment: "homologation",
+  provider: "fhir",
+  revision: 1,
+});
+
+function store(session: C.SessionContext): SendStore {
   const found = stores.get(session.tenant.id);
   if (found) return found;
+  const world = officialRecordsWorlds.get(session.tenant.id);
+  if (world) {
+    const own = world();
+    stores.set(session.tenant.id, own);
+    return own;
+  }
   // As unidades da rede, e não as de quem abre primeiro: os dados são os mesmos para todos os perfis.
-  const { units } = getMockSession("admin");
-  const created: Store = {
-    rows: SEEDS.map((s, i) => seedRow(units, s, i)),
-    settings: seedSettings(units),
-    environment: "homologation",
-    provider: "fhir",
-    revision: 1,
-  };
+  const created = seedOfficialRecords(getMockSession("admin").units);
   stores.set(session.tenant.id, created);
   return created;
 }
@@ -449,14 +458,14 @@ export function createOfficialRecordsMock(session: C.SessionContext): OfficialRe
   const need = (permission: C.PermissionCode, network = false) => {
     if (!(network ? session.networkPermissions : session.permissions).includes(permission)) fail("access.forbidden");
   };
-  const actionsOf = (row: Row) =>
+  const actionsOf = (row: SendRow) =>
     row.actions.filter((a) =>
       a === "open_settings"
         ? session.networkPermissions.includes("admin.units.manage")
         : !NEEDS[a] || session.permissions.includes(NEEDS[a]),
     );
-  const itemOf = (row: Row) => ({ ...row.detail.item, action: rowAction(row.detail.item.state, actionsOf(row)) });
-  const view = (row: Row) =>
+  const itemOf = (row: SendRow) => ({ ...row.detail.item, action: rowAction(row.detail.item.state, actionsOf(row)) });
+  const view = (row: SendRow) =>
     C.OfficialRecordDetailSchema.parse({ ...row.detail, item: itemOf(row), actions: actionsOf(row) });
   const find = (applicationId: string) =>
     db.rows.find(
@@ -480,7 +489,7 @@ export function createOfficialRecordsMock(session: C.SessionContext): OfficialRe
       );
     });
   }
-  function move(row: Row, state: C.OfficialRecordState, title: string, kind: C.OfficialRecordEvent["kind"]) {
+  function move(row: SendRow, state: C.OfficialRecordState, title: string, kind: C.OfficialRecordEvent["kind"]) {
     const item = row.detail.item;
     row.actions = [];
     row.detail = {

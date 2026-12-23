@@ -2,9 +2,19 @@
 
 _Atualizado em 23/12/2026 pelo Claude._
 
+## Na `develop` em 23/12/2026: Envio ao DATASUS, a tela da matriz (ADR-0075, T-0112)
+
+Juntada com o OK do proprietário ("Pode publicar", 23/12), desligada; a publicação vai junto com a lista de Pacientes. **Só interface:** sem migração, sem mudança de contrato, e nada foi transmitido à RNDS.
+
+- **Na unidade matriz**, uma tela nova: se dá para enviar agora e por quê, quatro totais que filtram a fila, painel com o próximo passo, e a configuração só da matriz, com
+  o que a equipe resolve separado do que depende de liberação.
+- **Na filial, nada muda.** A tela só aparece na unidade que está em `OFFICIAL_RECORDS_MATRIX_UNITS` (vazia por padrão) e é matriz pelo CNPJ.
+- **O envio continua por unidade:** cada dose sai com o CNES, a credencial e o certificado de quem aplicou. Uma credencial única para as duas é outra decisão.
+- **Roteiro:** `docs/envio-datasus/MATRIZ.md`. **Parecer:** `.ai/reports/T-0112-review.md`.
+
 ## Na `develop` em 23/12/2026: lista de Pacientes nova (ADR-0073, contratos 0.96.0, T-0110)
 
-Juntada com o OK do proprietário ("Pode juntar"), desligada. Falta o OK dele para publicar e para ligar. **Sem migração.**
+Juntada com o OK do proprietário ("Pode juntar"), desligada; ele autorizou publicar em 23/12 ("Pode publicar"). Ligar é outro OK. **Sem migração.**
 
 - **A lista começa logo:** 7 pacientes inteiros em 1073 × 818 com o menu aberto (antes, 2). Busca, unidade, situação e inicial ficam na mesma tela, sem abas.
 - **Uma busca só,** por nome, CPF, telefone ou responsável, em todos os cadastros que a pessoa pode ver. Quem veio pela mãe diz isso na linha.
@@ -15,15 +25,15 @@ Juntada com o OK do proprietário ("Pode juntar"), desligada. Falta o OK dele pa
 
 ## Na `develop` em 23/12/2026: as três entregas juntas (contratos 0.95.0)
 
-- **Juntas com o OK do proprietário ("Pode juntar"), sem publicar:** recebimento de vacinas, boletos nas notas e correção de dose no DATASUS, nos três blocos abaixo.
-- **Quatro migrações** na próxima publicação (`20261225090000`, `20261226090000`, `20261227090000` e `20261227100000`): só acrescentam. Pede backup antes.
+- **No ar desde 23/12/2026 às 18h20** (publicação 156), com backup e OK do proprietário; `RECEIVING_REDESIGN_UNITS` e `BOLETO_LINKING_UNITS` ligadas só na Serraria às 19h26 (reinício 157): recebimento de vacinas, boletos nas notas e correção de dose no DATASUS, nos três blocos abaixo.
+- **Quatro migrações**, já aplicadas (`20261225090000`, `20261226090000`, `20261227090000` e `20261227100000`): só acrescentam.
 - **Corrigido junto, no Estoque:** o lucro bruto previsto negativo (preço abaixo do custo) derrubava a tela; agora aparece com o sinal.
 - **CI:** o job das telas novas virou dois grupos em paralelo (`comercial` e `vacinas`), porque junto passaria do limite de 45 minutos.
-- **Ligar cada tela é outro OK, por unidade:** `RECEIVING_REDESIGN_UNITS` e `BOLETO_LINKING_UNITS`, vazias por padrão. O envio à RNDS continua desligado.
+- **Ligar cada tela é outro OK, por unidade:** na Ponta Verde, `RECEIVING_REDESIGN_UNITS` e `BOLETO_LINKING_UNITS` continuam vazias. O envio à RNDS continua desligado.
 
 ## Na `develop` em 23/12/2026: correção de dose no DATASUS e prazo no sino (ADR-0072, contratos 0.95.0, T-0109)
 
-Junto na `develop` com o OK do proprietário; falta publicar. São os dois pontos que faltavam no Envio ao DATASUS. **Nada foi transmitido à RNDS**, e o envio continua desligado em produção.
+Junto na `develop` com o OK do proprietário; no ar desde 23/12/2026 às 18h20. São os dois pontos que faltavam no Envio ao DATASUS. **Nada foi transmitido à RNDS**, e o envio continua desligado em produção.
 
 - **Corrigir na Central uma dose já aceita** gera uma única retificação oficial, com o identificador original e o id anterior. Antes, ficava à espera de uma exclusão
   manual. A janela "Corrigir registro" diz, antes de gravar, o que acontece na RNDS. Nenhuma exclusão é automática.
@@ -36,7 +46,7 @@ Junto na `develop` com o OK do proprietário; falta publicar. São os dois ponto
 
 ## Na `develop` em 23/12/2026: boletos vinculados à nota do Contas a pagar (ADR-0071, contratos 0.94.0, T-0108)
 
-Junto na `develop` com o OK do proprietário; falta publicar.
+Junto na `develop` com o OK do proprietário; no ar desde 23/12/2026 às 18h20.
 
 - **A regra:** uma compra é uma conta só. Os boletos dividem o saldo dela em parcelas, com os vencimentos. O total, o caixa, o estoque e o Contábil não mudam, e
   nada é aprovado nem pago. O banco confere o total na mesma transação (`finance_title_reschedule`).
@@ -51,7 +61,7 @@ Junto na `develop` com o OK do proprietário; falta publicar.
 
 ## Na `develop` em 23/12/2026: recebimento de vacinas novo (ADR-0070, contratos 0.93.0, T-0107)
 
-Pedido do proprietário de 23/12/2026. Junto na `develop` com o OK do proprietário; falta publicar.
+Pedido do proprietário de 23/12/2026. Junto na `develop` com o OK do proprietário; no ar desde 23/12/2026 às 18h20.
 
 - **A tela:** a lista dos itens de um lado e o item do outro, sem janela por cima. "Identificado" e "Conferido" são coisas diferentes, e cada
   pendência diz a causa e leva ao campo.

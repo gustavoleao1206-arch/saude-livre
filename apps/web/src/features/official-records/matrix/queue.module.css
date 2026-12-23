@@ -1,0 +1,28 @@
+/* A fila da matriz (ADR-0075) sobre a tabela do sistema. Entre o celular e a tela larga (o menu aberto em 1.070 px, por
+   exemplo), o prazo desce para baixo da situação: as colunas cabem sem rolagem lateral e nada é cortado. A largura que vale
+   é a da área útil (`@container`), como na tabela. */
+.stacked {
+  display: none;
+}
+/* Nesta tela, o que se lê a toda hora tem 14 px: situação, títulos das colunas e filtros aplicados. */
+.queue table th,
+.state > span,
+.tags * {
+  font-size: 0.875rem;
+}
+.state > span {
+  white-space: normal;
+}
+@container (min-width: 44rem) and (max-width: 61.99rem) {
+  .queue table tr > :nth-last-child(2) {
+    display: none;
+  }
+  .queue table th,
+  .queue table td {
+    padding-inline: 0.5rem;
+  }
+  .stacked {
+    display: block;
+    margin-top: 0.25rem;
+  }
+}

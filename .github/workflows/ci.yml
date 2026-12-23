@@ -420,6 +420,16 @@ jobs:
           OFFICIAL_RECORDS_REDESIGN_UNITS: '*'
         run: pnpm --filter @sl/web test:e2e envio-datasus.spec.ts --project=chromium --project=firefox --workers=1 --retries=0 --reporter=list
 
+      # A tela da matriz (ADR-0075) entra desligada. Ligada com `*`, a filial continua na tela dela.
+      - name: Envio ao DATASUS da matriz no Chrome e no Firefox
+        if: matrix.grupo == 'vacinas'
+        env:
+          OFFICIAL_RECORDS_REDESIGN_UNITS: '*'
+          OFFICIAL_RECORDS_MATRIX_UNITS: '*'
+          VACCINATION_CENTER_UNITS: '*'
+          CATALOG_WORKSPACE_UNITS: '*'
+        run: pnpm --filter @sl/web test:e2e envio-matriz.spec.ts --project=chromium --project=firefox --workers=1 --retries=0 --reporter=list
+
       - name: Da dose aplicada à fila do envio, com API e PostgreSQL de teste
         if: matrix.grupo == 'vacinas'
         env:
