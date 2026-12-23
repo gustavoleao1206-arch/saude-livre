@@ -1,13 +1,15 @@
 // Sessão do shell com a API fictícia: proteção de rota no proxy, validação da sessão em cada
 // página (não só no layout), troca de unidade persistida no servidor (PUT /me/active-unit + GET /me),
 // "Sair" pela API, falhas de GET /me (sem acesso, API fora, limite, rede suspensa) e o que o web repassa à API
-// (IP confiável, navegador e só os cookies da API). O fluxo contra a API real está em fluxo-real.spec.ts.
+// (IP confiável, navegador e só os cookies da API). Também o pedido que estava no ar durante a troca do token: não
+// derruba a sessão. O fluxo contra a API real está em fluxo-real.spec.ts.
 import { randomUUID } from "node:crypto";
 import { expect, test, type APIRequestContext, type APIResponse } from "@playwright/test";
-import { problemCodeInfo } from "@sl/contracts";
+import { problemCodeInfo, type ProblemCode } from "@sl/contracts";
 import { apiCookieNames } from "../src/lib/api/cookies";
 import { PRODUCTION_BUILD, WEB_ORIGIN, useFailingSession, useProfile } from "./support/env";
 import type { EchoedHeaders } from "./support/fake-api";
+import { holdNextGet } from "./support/held-request";
 
 const SESSION_COOKIE = apiCookieNames(PRODUCTION_BUILD).session;
 
@@ -74,6 +76,57 @@ test("troca de unidade vale no servidor e sair encerra a sessão", async ({ page
   expect((await context.cookies()).filter((cookie) => /sl_session$/.test(cookie.name))).toEqual([]);
   await page.goto("/dashboard");
   await expect(page).toHaveURL(/\/login$/);
+});
+
+test.describe("pedido que saiu antes da troca de unidade e foi recusado com o token antigo", () => {
+  // A API fictícia não troca o token: a resposta é a que a API real dá ao token antigo (401, sem Set-Cookie), provada
+  // em apps/api/test/auth/sessions.e2e.test.ts e, de ponta a ponta, em fluxo-real.spec.ts.
+  const refusal = (code: ProblemCode) => {
+    const info = problemCodeInfo(code);
+    return {
+      status: info.status,
+      contentType: "application/problem+json",
+      body: JSON.stringify({ type: "about:blank", title: info.message, status: info.status, code }),
+    };
+  };
+
+  test("a leitura é refeita com o token atual e a página continua aberta", async ({ page, context }) => {
+    await useProfile(context, "admin");
+    const held = await holdNextGet(page, context, "/api/v1/notifications", (route) =>
+      route.fulfill(refusal("auth.unauthenticated")),
+    );
+    await page.goto("/dashboard");
+    await held.sent;
+    await page.getByRole("combobox", { name: "Unidade ativa: Ponta Verde" }).click();
+    await page.getByRole("option", { name: /^Boa Viagem Recife/ }).click();
+    await expect(page.getByRole("combobox", { name: "Unidade ativa: Boa Viagem" })).toBeVisible();
+
+    expect((await held.release()).status()).toBe(401);
+    await expect.poll(() => held.statuses).toEqual([401, 200]);
+    // O documento é o mesmo: nenhuma ida ao login, nem de passagem.
+    await expect(page.getByRole("combobox", { name: "Unidade ativa: Boa Viagem" })).toBeVisible();
+    await expect(page).toHaveURL(/\/dashboard$/);
+  });
+
+  // A leitura refeita também é recusada: a sessão foi encerrada de fato. A expirada nem é refeita (provado em
+  // src/lib/api/browser.test.ts) e chega ao login com o aviso.
+  for (const code of ["auth.unauthenticated", "auth.session_expired"] as const)
+    test(`sessão encerrada de fato (${code}) continua indo ao login`, async ({ page, context }) => {
+      await useProfile(context, "admin");
+      await page.goto("/dashboard");
+      await expect(page.getByRole("combobox", { name: "Unidade ativa: Ponta Verde" })).toBeVisible();
+      await page.route("**/api/v1/**", (route) => route.fulfill(refusal(code)));
+      // A próxima leitura da tela aberta: o sino lê de novo quando a aba volta a ficar visível.
+      await expect(async () => {
+        await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+        // Pelo caminho: o `?expirada=1` só sai do endereço depois que a página de login carrega por inteiro.
+        await expect(page).toHaveURL((url) => url.pathname === "/login", { timeout: 1_000 });
+      }).toPass({ timeout: 15_000 });
+      await expect(page.getByRole("heading", { name: "Entre na sua conta" })).toBeVisible();
+      await expect(page.getByText(problemCodeInfo("auth.session_expired").message)).toHaveCount(
+        code === "auth.session_expired" ? 1 : 0,
+      );
+    });
 });
 
 test("rede suspensa com a tela aberta: a próxima chamada do navegador leva ao login com o aviso", async ({

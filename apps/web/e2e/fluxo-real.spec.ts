@@ -8,7 +8,8 @@
 // 1. sem cookie, cookie forjado e senha errada não entram;
 // 2. senha provisória → troca obrigatória → cadastro do MFA, com /dashboard voltando à tela do passo
 //    pendente (403 da API) em cada etapa;
-// 3. dashboard com o usuário real, troca de unidade, Meu perfil com o IP de quem conectou;
+// 3. dashboard com o usuário real, troca de unidade (também com um pedido ainda no ar, que saiu com o token
+//    antigo), Meu perfil com o IP de quem conectou;
 // 4. segundo navegador: MFA com código errado, TOTP com "Lembrar" desmarcado (sem cookie de
 //    dispositivo confiável) e código de recuperação;
 // 5. Meu perfil: encerrar as outras sessões (o segundo navegador volta ao login), remover o
@@ -22,6 +23,7 @@ import { expect, test, type Browser, type BrowserContext, type Page } from "@pla
 import { problemCodeInfo } from "@sl/contracts";
 import { WEB_ORIGIN, sessionCookie } from "./support/env";
 import { writeAdminState } from "./support/fullstack-state";
+import { holdNextGet, type HeldRequest } from "./support/held-request";
 import { secondsLeftInStep, totpAtStep, totpStep } from "./support/totp";
 
 const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? "admin@rede-demo.test";
@@ -155,6 +157,19 @@ async function openProfile(target: Page) {
   await expect(target.getByText(ADMIN_EMAIL, { exact: true })).toBeVisible();
 }
 
+/**
+ * A API recusa o pedido que saiu com o token antigo (a revogação continua valendo), mas a sessão nova fica: o cookie
+ * não muda, o web refaz a leitura com o token atual e a página segue aberta, sem passar pelo login.
+ */
+async function expectStaleRequestKeepsSession(held: HeldRequest, token: string) {
+  const path = new URL(page.url()).pathname;
+  expect((await held.release()).status()).toBe(401);
+  await expect.poll(() => held.statuses).toEqual([401, 200]);
+  expect((await cookiesOf(main, "sl_session")).map((cookie) => cookie.value)).toEqual([token]);
+  await page.reload();
+  await expect(page).toHaveURL((url) => url.pathname === path);
+}
+
 async function confirmAction(target: Page) {
   const dialog = target.getByRole("dialog");
   await dialog.getByRole("button", { name: "Confirmar" }).click();
@@ -251,6 +266,27 @@ test("dashboard com o usuário real, troca de unidade e o IP de quem conectou em
     expect((await change).status()).toBe(200);
     await expect(page.getByRole("combobox", { name: `Unidade ativa: ${target}` })).toBeVisible();
     await page.reload();
+    await expect(page.getByRole("combobox", { name: `Unidade ativa: ${target}` })).toBeVisible();
+  });
+
+  await test.step("um pedido que saiu antes da troca de unidade não derruba a sessão", async () => {
+    // O sino lê os avisos ao abrir a página: esse pedido fica no ar, com o token antigo, durante a troca.
+    const held = await holdNextGet(page, main, "/api/v1/notifications");
+    await page.goto("/dashboard");
+    await held.sent;
+    const tokenBefore = (await cookiesOf(main, "sl_session"))[0]!.value;
+    const selector = page.getByRole("combobox", { name: /^Unidade ativa: / });
+    const before = (await selector.getAttribute("aria-label"))!.replace("Unidade ativa: ", "");
+    const target = before === "Demo Salvador - Pituba" ? "Demo Recife - Boa Viagem" : "Demo Salvador - Pituba";
+    await selector.click();
+    const change = page.waitForResponse((r) => r.url().endsWith("/api/v1/me/active-unit"));
+    await page.getByRole("option", { name: new RegExp(`^${target} `) }).click();
+    expect((await change).status()).toBe(200);
+    await expect(page.getByRole("combobox", { name: `Unidade ativa: ${target}` })).toBeVisible();
+    const tokenAfter = (await cookiesOf(main, "sl_session"))[0]!.value;
+    expect(tokenAfter).not.toBe(tokenBefore);
+
+    await expectStaleRequestKeepsSession(held, tokenAfter);
     await expect(page.getByRole("combobox", { name: `Unidade ativa: ${target}` })).toBeVisible();
   });
 
@@ -378,8 +414,10 @@ test("trocar a senha em Meu perfil gira o token, encerra as outras sessões e re
     await verifyRecoveryCode(otherPage, state.recoveryCodes[2]!, false);
   });
 
-  await test.step("troca de senha", async () => {
+  await test.step("troca de senha, com um pedido ainda no ar que saiu com o token antigo", async () => {
+    const held = await holdNextGet(page, main, "/api/v1/notifications");
     await openProfile(page);
+    await held.sent;
     const tokenBefore = (await cookiesOf(main, "sl_session"))[0]!.value;
     const form = page.getByRole("region", { name: "Trocar senha" });
     await form.getByLabel("Senha atual").fill(state.password);
@@ -398,6 +436,7 @@ test("trocar a senha em Meu perfil gira o token, encerra as outras sessões e re
     await expect(
       page.getByRole("region", { name: "Dispositivos confiáveis" }).getByText("Nenhum dispositivo confiável."),
     ).toBeVisible();
+    await expectStaleRequestKeepsSession(held, (await cookiesOf(main, "sl_session"))[0]!.value);
     // A sessão atual continua valendo com o token novo.
     await page.goto("/dashboard");
     await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();

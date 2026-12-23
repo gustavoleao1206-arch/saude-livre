@@ -44,8 +44,9 @@ export { CLOSING_DETAIL, SEALING_DETAIL } from '../tenancy/tenant-active.js';
  * Primeiro guard das rotas protegidas (ordem: Throttler → Session → Csrf → Permission → UnitScope).
  *
  * 1. Lê o cookie de sessão e localiza a sessão pelo HMAC do token (`auth_find_session`, ADR-0008).
- * 2. Recusa sessão revogada ou vencida (inatividade ou duração máxima) → `auth.session_expired`;
- *    sem cookie ou token desconhecido → `auth.unauthenticated`.
+ * 2. Recusa sessão revogada ou vencida (inatividade ou duração máxima) → `auth.session_expired`, e apaga o
+ *    cookie; sem cookie ou token desconhecido (inclusive o anterior a uma troca, sem tolerância nenhuma) →
+ *    `auth.unauthenticated`, sem mexer no cookie.
  * 3. Na transação do tenant da sessão: usuário desativado encerra a sessão; sessão completa
  *    carrega vínculos e unidades, confere a unidade ativa, renova `last_seen_at`/inatividade
  *    (no máximo 1×/min) e o último uso do dispositivo confiável deste navegador.
@@ -88,10 +89,11 @@ export class SessionGuard implements CanActivate {
     const token = this.cookies.readSession(req);
     if (!token) throw new ProblemException('auth.unauthenticated');
     const found = await this.lookup.findSessionByTokenHash(this.tokens.hash('session', token));
-    if (!found) {
-      this.cookies.clearSession(res);
-      throw new ProblemException('auth.unauthenticated');
-    }
+    // Token desconhecido: recusa SEM mandar apagar o cookie. Pode ser o token anterior a uma troca (unidade ativa,
+    // senha, MFA), num pedido que já estava no ar: a resposta chega depois do cookie novo, e o `Set-Cookie` apagaria a
+    // sessão que acabou de ser renovada. O servidor não sabe qual cookie o navegador tem AGORA; o valor desconhecido
+    // não abre nada, e o próximo login o substitui.
+    if (!found) throw new ProblemException('auth.unauthenticated');
     const now = this.clock.now();
     if (found.revokedAt !== null || now >= found.expiresAt || now >= found.idleExpiresAt) {
       this.cookies.clearSession(res);
