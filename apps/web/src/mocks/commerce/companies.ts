@@ -40,6 +40,8 @@ export const emptyAddress: C.Address = {
   city: null,
   uf: null,
 };
+const isDraftAuthor = (db: CommerceStore, s: C.SessionContext, r: C.CompanyContract) =>
+  [r.created.userId, ...(db.contractEditors[r.id] ?? [])].includes(s.user.id);
 export function contractView(db: CommerceStore, s: C.SessionContext, r: C.CompanyContract) {
   const today = day(s, r.unitId);
   const current = currentTable(r, today);
@@ -58,6 +60,7 @@ export function contractView(db: CommerceStore, s: C.SessionContext, r: C.Compan
         a.status === "pending" && a.created.userId !== s.user.id && s.networkPermissions.includes("companies.manage"),
     })),
     deadlines: C.contractDeadlines({ ...r.terms, status: r.status, startsOn: r.startsOn, endsOn: r.endsOn }, today),
+    activationNeedsOther: r.status === "draft" && isDraftAuthor(db, s, r),
     salesCount: db.sales.filter(
       (v) =>
         (v.company?.contractId === r.id || v.agreement?.contractId === r.id) &&
@@ -213,6 +216,7 @@ export function createCompaniesMock(s: C.SessionContext): CompaniesData {
       if (to === "active") {
         if (!r.priceTables.some((t) => t.items.length)) fail("contract.prices_required", "prices");
         if (find(db().companies, r.company.id).status !== "active") fail("company.inactive", "companyId");
+        if (isDraftAuthor(db(), s, r)) fail("contract.self_approval");
         r.activated = stamp(s);
         r.priceTables = r.priceTables.map((t) => ({ ...t, status: "approved", approved: stamp(s) }));
       } else if (to === "ended") r.ended = { ...stamp(s), reason: (v as C.CompanyContractReasonRequest).reason };
@@ -482,6 +486,7 @@ export function createCompaniesMock(s: C.SessionContext): CompaniesData {
         if (comparable(candidate) === comparable(r))
           fail("validation_failed", undefined, "Nenhuma alteração foi informada.");
         Object.assign(r, { ...candidate, version: r.version + 1, updatedAt: now() });
+        db().contractEditors[r.id] = [...(db().contractEditors[r.id] ?? []), s.user.id];
         return contractView(db(), s, r);
       });
     },

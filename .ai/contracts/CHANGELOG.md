@@ -39,7 +39,7 @@ ADR-0068, T-0105. Migração `20261224100000_m08_central_de_vacinacao`, só de a
 
 ADR-0067, T-0104. Migração `20261223090000_m05_contratos_importacao_e_aditivos`, só de acréscimo: `company_contract_units`, `company_contract_terms`,
 `company_contract_imports`, `company_contract_amendments`, `company_contract_documents`, `company_contract_price_tables`, `company_contract_price_items` e
-seis colunas nulas em `sales` e `sale_items`.
+seis colunas nulas em `sales` e `sale_items`. Migração `20261223110000_m05_ativacao_por_outra_pessoa`: `company_contracts.editor_ids` e o gatilho da ativação.
 
 ### Novo
 - **Importação** (`/company-contract-imports`, tudo com `companies.manage` de rede):
@@ -66,6 +66,8 @@ seis colunas nulas em `sales` e `sale_items`.
   auditoria `contract_import.*`, `contract_amendment.*`, `company_contract.responsible_changed` e `company_contract.document_viewed`.
 
 ### Mudou
+- `POST /company-contracts/:id/activate`: quem lançou ou alterou o rascunho não ativa (403 `contract.self_approval`), depois das travas de preço e de empresa ativa.
+  `CompanyContract.activationNeedsOther` diz se é o caso de quem está vendo. Vale também para o contrato cadastrado à mão.
 - `CompanyContract.prices` passa a ser a parte avulsa (vacinas e serviços) da tabela que vale hoje. No contrato que já existe, é a mesma lista de antes.
 
 ## 0.88.0 — 2026-12-22 (Envio ao DATASUS)

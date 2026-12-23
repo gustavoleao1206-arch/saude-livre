@@ -44,9 +44,23 @@ export const CONTRACT_SELECT = {
   version: true,
   createdAt: true,
   createdBy: true,
+  editorIds: true,
   updatedAt: true,
+  updatedBy: true,
 } as const satisfies Prisma.CompanyContractSelect;
 export type ContractRow = Prisma.CompanyContractGetPayload<{ select: typeof CONTRACT_SELECT }>;
+
+/** Quem lançou ou alterou o rascunho não ativa (ADR-0067, item 27; a mesma regra do gatilho). */
+export const isDraftAuthor = (
+  row: Pick<ContractRow, 'createdBy' | 'updatedBy' | 'editorIds'>,
+  userId: string,
+): boolean => row.createdBy === userId || row.updatedBy === userId || row.editorIds.includes(userId);
+
+/** Quem entra na lista numa alteração: quem altera e quem alterou antes (o rascunho anterior à lista só tem o último). */
+export const newEditors = (row: Pick<ContractRow, 'createdBy' | 'updatedBy' | 'editorIds'>, userId: string): string[] =>
+  [...new Set([row.updatedBy, userId])].filter(
+    (id): id is string => id !== null && id !== row.createdBy && !row.editorIds.includes(id),
+  );
 
 type AmendmentDbRow = Prisma.CompanyContractAmendmentGetPayload<object>;
 export interface AmendmentRow extends Omit<AmendmentDbRow, 'effectiveOn' | 'signedOn' | 'changes' | 'status'> {

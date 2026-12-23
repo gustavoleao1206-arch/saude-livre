@@ -39,11 +39,14 @@ _Atualizado em 23/12/2026 pelo Claude._
 - **Importação:** anexar, conferir com o PDF ao lado e salvar, num fluxo só. Cada campo mostra a página e o trecho de onde saiu. O que não foi lido fica "Não localizado",
   sem adivinhar. Dá para sair e voltar depois.
 - **Preços por vigência, várias unidades e aditivo:** o aditivo parcial mantém o que não mudou, espera a aprovação de outra pessoa e vale a partir da data dele.
+- **Ativar o contrato é de outra pessoa** (decisão do proprietário, 23/12/2026): quem lançou ou alterou o rascunho não ativa, na tela nova e na anterior, nas duas unidades. Precisa de
+  duas pessoas com o papel Administrador da rede ou Financeiro. Contrato já ativo não muda.
 - **Convênio na venda à pessoa:** só com contrato aprovado, que vale hoje e naquela unidade. O preço do convênio não soma outro desconto.
 - **Prazos na central de avisos.** O sistema nunca renova sozinho. Importar não lança nada no caixa, no estoque, nas contas a receber nem nas notas.
 - **Leitura no próprio servidor, sem IA e sem custo.** O PDF com texto funciona ao publicar. O escaneado precisa do Tesseract ligado (`INSTALL_OCR=true` e
   `DOCUMENT_OCR=tesseract`); sem ele, a tela pede para completar à mão.
-- **Migração** `20261223090000_m05_contratos_importacao_e_aditivos`: sete tabelas novas e seis colunas vazias nas vendas. A publicação exige o backup do proprietário.
+- **Duas migrações:** `20261223090000_m05_contratos_importacao_e_aditivos` (sete tabelas novas e seis colunas vazias nas vendas) e
+  `20261223110000_m05_ativacao_por_outra_pessoa` (uma coluna vazia e a trava da ativação). A publicação exige o backup do proprietário.
 - **Desligada por padrão.** `COMPANIES_REDESIGN_UNITS` liga por unidade. Como ligar, conferir e voltar: `docs/empresas-contratos/ATIVACAO.md`.
 - **Situação:** na `develop` desde 23/12/2026, desligada. **Não publicada.** Parecer e testes em
   `.ai/reports/T-0104-review.md`.

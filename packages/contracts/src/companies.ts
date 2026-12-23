@@ -283,6 +283,8 @@ export const CompanyContractSchema = z
     /** (0.76.0, ADR-0057 §4) A retenção na fonte que vale agora; nulo enquanto ninguém informou (sem retenção). */
     withholding: ContractWithholdingSchema.nullable(),
     created: PersonStampSchema,
+    /** (0.89.0, ADR-0067) No rascunho, quem lançou ou alterou não ativa: `POST …/activate` responde `contract.self_approval`. */
+    activationNeedsOther: z.boolean(),
     activated: PersonStampSchema.nullable(),
     ended: ReasonStampSchema.nullable(),
     cancelled: ReasonStampSchema.nullable(),

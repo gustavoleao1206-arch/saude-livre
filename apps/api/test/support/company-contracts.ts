@@ -1,6 +1,47 @@
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { runInTenantTransaction } from '../../src/core/tenancy/tenant-transaction.js';
+import { createUser, systemRoleIds } from './admin.js';
+import type { TestApp, TestBrowser } from './auth-app.js';
 import type { TenantFixture } from './fixtures.js';
+
+/** Quem ativa o que o administrador lançou: outra pessoa, com o papel Financeiro na rede toda. */
+export async function financePerson(
+  t: TestApp,
+  owner: PrismaClient,
+  tenantId: string,
+  admin: TestBrowser,
+): Promise<{ id: string; browser: TestBrowser }> {
+  const roles = await systemRoleIds(owner, tenantId);
+  const membership = { roleId: roles.finance, unitId: null };
+  const { created, browser } = await createUser(t, admin, { memberships: [membership] }, { login: true });
+  return { id: created.user.id, browser: browser! };
+}
+
+/** Ativa no banco, em nome de outra pessoa da rede: para o teste em que o contrato ativo é só o ponto de partida. */
+export async function activateAsOther(owner: PrismaClient, contractId: string): Promise<void> {
+  for (const { id: tenantId } of await owner.tenant.findMany({ select: { id: true } })) {
+    const done = await runInTenantTransaction(owner, { tenantId }, async (tx) => {
+      const contract = await tx.companyContract.findUnique({ where: { id: contractId }, select: { createdBy: true } });
+      if (!contract) return false;
+      const other = await tx.user.findFirstOrThrow({
+        where: { tenantId, id: { not: contract.createdBy! } },
+        select: { id: true },
+      });
+      const now = new Date();
+      await tx.companyContract.update({
+        where: { id: contractId },
+        data: { status: 'active', activatedAt: now, activatedBy: other.id, version: { increment: 1 } },
+      });
+      await tx.companyContractPriceTable.updateMany({
+        where: { contractId, status: 'draft' },
+        data: { status: 'approved', approvedAt: now, approvedBy: other.id },
+      });
+      return true;
+    });
+    if (done) return;
+  }
+  throw new Error('contrato não encontrado');
+}
 
 /** (ADR-0067) Um contrato ativo com condições, unidade, importação, documento, aditivo e tabelas de preço. */
 export interface CompanyContractFixture {
@@ -51,11 +92,11 @@ export async function addCompanyContractRows(client: PrismaClient, f: TenantFixt
     });
     await tx.companyContract.update({
       where: { id: contract.id },
-      data: { status: 'active', activatedAt: new Date(), activatedBy: f.userId, version: { increment: 1 } },
+      data: { status: 'active', activatedAt: new Date(), activatedBy: f.user2Id, version: { increment: 1 } },
     });
     await tx.companyContractPriceTable.update({
       where: { id: first.id },
-      data: { status: 'approved', approvedAt: new Date(), approvedBy: f.userId },
+      data: { status: 'approved', approvedAt: new Date(), approvedBy: f.user2Id },
     });
     const imported = await tx.companyContractImport.create({
       data: { tenantId, kind: 'amendment', status: 'review', contractId: contract.id, createdBy: f.userId },

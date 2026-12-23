@@ -36,3 +36,4 @@ Ver `.ai/reports/T-0104-review.md`.
 ## Histórico
 - 2026-12-22 — criada (in-progress)
 - 2026-12-23 — pronta na branch (`e2548232`, CI 51255876102 verde), com o parecer. Falta o OK do proprietário para integrar e publicar (com backup).
+- 2026-12-23 — decisão do proprietário: ativar o contrato exige outra pessoa (ADR-0067, item 27), com a migração `20261223110000`.

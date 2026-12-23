@@ -44773,7 +44773,7 @@
         ]
       },
       "post": {
-        "description": "Ativar exige ao menos um preço e a empresa ativa.",
+        "description": "Ativar exige ao menos um preço, a empresa ativa e outra pessoa.",
         "operationId": "createCompanyContract",
         "parameters": [
           {
@@ -46166,6 +46166,7 @@
     },
     "/api/v1/company-contracts/{id}/activate": {
       "post": {
+        "description": "Quem lançou ou alterou o rascunho não ativa.",
         "operationId": "activateCompanyContract",
         "parameters": [
           {
@@ -46250,7 +46251,7 @@
             }
           },
           "403": {
-            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`, `contract.self_approval`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -124310,6 +124311,9 @@
             ],
             "additionalProperties": false
           },
+          "activationNeedsOther": {
+            "type": "boolean"
+          },
           "activated": {
             "nullable": true,
             "type": "object",
@@ -124428,6 +124432,7 @@
           "deadlines",
           "withholding",
           "created",
+          "activationNeedsOther",
           "activated",
           "ended",
           "cancelled"

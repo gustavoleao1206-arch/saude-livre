@@ -14,10 +14,13 @@ import { CompaniesSwitch } from "@/features/companies/redesign/frame";
 import { toMoney } from "@/features/companies/redesign/items";
 import { CompaniesUnitsProvider } from "@/features/companies/redesign/rollout";
 import { companiesRedesignUnits } from "@/features/companies/redesign/units";
+import { EDIT_BLOCKS_ACTIVATION, NEEDS_OTHER } from "@/features/companies/activation";
+import { ContractDetailPage } from "@/features/companies/contracts";
 import { contractFileProblem } from "@/features/companies/data";
 import { SessionProvider } from "@/lib/session/session-provider";
 import { createCompaniesMock } from "@/mocks/commerce/companies";
 import { getCommerceStore } from "@/mocks/commerce/store";
+import { getMockSession } from "@/mocks/session";
 import { getSuppliesStore } from "@/mocks/supplies/store";
 import { installBrowserMocks } from "../browser-mocks";
 import { admin, cid, manager, reset } from "../commerce/fixtures";
@@ -46,6 +49,8 @@ beforeEach(() => {
   reset();
 });
 const api = () => createCompaniesMock(admin());
+/** A outra pessoa que cuida das empresas na rede. */
+const finance = () => getMockSession("financeiro");
 const mount = (page: ReactNode, session: C.SessionContext = admin(), units = session.units.map((u) => u.id)) =>
   render(
     <CompaniesUnitsProvider units={units}>
@@ -138,13 +143,14 @@ async function agreement(status: "draft" | "active" = "active") {
     terms: { payer: "beneficiary", kind: "agreement", eligibility: "Apresentar o crachá" },
     priceItems: [{ itemKind: "vaccine", itemId: vaccine.id, price: "250.00" }],
   });
-  return status === "draft" ? created : api().activateContract(created.id, { version: created.version });
+  if (status === "draft") return created;
+  return createCompaniesMock(finance()).activateContract(created.id, { version: created.version });
 }
 
 describe("ficha do contrato", () => {
   it("rascunho avisa que os preços não valem; ativar muda a resposta para o balcão", async () => {
     const c = await agreement("draft");
-    mount(<ContractWorkspace id={c.id} />);
+    mount(<ContractWorkspace id={c.id} />, finance());
     expect(await screen.findByText(/^Rascunho: os preços ainda não valem/)).toBeVisible();
     expect(screen.queryByRole("link", { name: "Importar aditivo" })).not.toBeInTheDocument();
     await user().click(screen.getByRole("button", { name: "Ativar contrato" }));
@@ -156,6 +162,27 @@ describe("ficha do contrato", () => {
       `/empresas/importar?contrato=${c.id}`,
     );
   });
+  it.each([
+    ["nova", "Editar rascunho", (id: string) => <ContractWorkspace id={id} />],
+    ["anterior", "Alterar", (id: string) => <ContractDetailPage id={id} />],
+  ])(
+    "tela %s: quem lançou não vê Ativar; a outra pessoa vê, e é avisada antes de corrigir",
+    async (_name, edit, page) => {
+      const c = await agreement("draft");
+      const mine = mount(page(c.id));
+      expect(await screen.findByText(new RegExp(NEEDS_OTHER))).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Ativar contrato" })).not.toBeInTheDocument();
+      await user().click(screen.getAllByRole("button", { name: edit })[0]!);
+      expect(await screen.findByRole("dialog")).not.toHaveTextContent(EDIT_BLOCKS_ACTIVATION);
+      mine.unmount();
+
+      mount(page(c.id), finance());
+      expect(await screen.findByRole("button", { name: "Ativar contrato" })).toBeVisible();
+      expect(screen.queryByText(new RegExp(NEEDS_OTHER))).not.toBeInTheDocument();
+      await user().click(screen.getAllByRole("button", { name: edit })[0]!);
+      expect(await within(await screen.findByRole("dialog")).findByText(EDIT_BLOCKS_ACTIVATION)).toBeVisible();
+    },
+  );
   it("a ficha separa a situação da validade de hoje", async () => {
     const c = await agreement();
     Object.assign(

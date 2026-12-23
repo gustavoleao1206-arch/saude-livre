@@ -63,7 +63,10 @@ export function ConfirmImport({
           </Item>
           <Item label="Contrato">
             {plan.contract === "create" ? (
-              <p>Criar o contrato como rascunho. Os preços só valem depois que alguém ativar.</p>
+              <p>
+                Criar o contrato como rascunho. Os preços só valem depois que outra pessoa que cuida das empresas
+                ativar.
+              </p>
             ) : (
               <p>
                 Lançar o aditivo no contrato nº {d.contract?.number}. Ele só vale depois que outra pessoa que cuida das

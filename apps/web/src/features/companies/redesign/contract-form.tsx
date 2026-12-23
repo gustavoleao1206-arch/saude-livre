@@ -13,11 +13,13 @@ import {
   Field,
   LoadState,
   Modal,
+  Notice,
   optionsFor,
   selectClass,
   useCommerce,
   useLoad,
 } from "@/features/sales/shared";
+import { EDIT_BLOCKS_ACTIVATION } from "../activation";
 import { fromMoney, ItemPicker, MoneyBox, useContractItems, type ContractItem } from "./items";
 
 /** Criar ou editar o rascunho à mão, com as mesmas condições que a importação preenche. */
@@ -47,7 +49,7 @@ export function ContractDialog({
     <Modal
       wide
       title={contractId ? "Editar rascunho do contrato" : "Novo contrato"}
-      description="O contrato fica como rascunho até ser ativado."
+      description="O contrato fica como rascunho até outra pessoa ativar."
       onClose={onClose}
     >
       {ready ? (
@@ -171,6 +173,7 @@ function ContractForm({
         );
       }}
     >
+      {c && !c.activationNeedsOther && <Notice>{EDIT_BLOCKS_ACTIVATION}</Notice>}
       <Block title="Empresa e unidades">
         <div className="sm:col-span-2">
           <Field

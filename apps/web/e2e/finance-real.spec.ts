@@ -262,7 +262,7 @@ test("o administrador prepara o financeiro e cria a pessoa do Financeiro", async
   await api(financeContext).act(`/finance/openings/${opening.id}/approve`);
 });
 
-test("o Financeiro cadastra a empresa e o contrato pela tela e o ativa", async () => {
+test("o Financeiro cadastra a empresa e o contrato pela tela, e o administrador ativa", async () => {
   test.setTimeout(120_000);
   await fin.goto("/empresas");
   await settled(fin);
@@ -293,9 +293,13 @@ test("o Financeiro cadastra a empresa e o contrato pela tela e o ativa", async (
   await expect(fin).toHaveURL(/\/empresas\/contratos\/[^/]+$/);
   contractId = new URL(fin.url()).pathname.split("/").at(-1)!;
   await settled(fin);
-  await fin.getByRole("button", { name: "Ativar contrato", exact: true }).click();
-  await confirm(fin.getByRole("dialog"));
-  await expect(fin.getByRole("button", { name: "Excluir", exact: true })).toBeEnabled();
+  await expect(fin.getByText(/^Quem lançou ou alterou não ativa/)).toBeVisible();
+  await expect(fin.getByRole("button", { name: "Ativar contrato", exact: true })).toHaveCount(0);
+  await admin.goto(`/empresas/contratos/${contractId}`);
+  await settled(admin);
+  await admin.getByRole("button", { name: "Ativar contrato", exact: true }).click();
+  await confirm(admin.getByRole("dialog"));
+  await expect(admin.getByRole("button", { name: "Excluir", exact: true })).toBeEnabled();
 });
 
 test("o administrador vende à empresa pelo contrato e a fatura sai em 2 parcelas", async () => {

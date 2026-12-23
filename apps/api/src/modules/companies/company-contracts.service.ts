@@ -71,6 +71,8 @@ import {
   contractStates,
   deadlineInput,
   displayDay,
+  isDraftAuthor,
+  newEditors,
   payerOf,
 } from './contract-state.js';
 import {
@@ -110,6 +112,7 @@ const DATABASE_PROBLEMS: Record<string, ProblemCode> = {
   contract_prices_required: 'contract.prices_required',
   contract_has_sales: 'contract.has_sales',
   company_inactive: 'company.inactive',
+  contract_self_approval: 'contract.self_approval',
 };
 
 /** Termos de cobrança do pedido (o resto vem em `terms`). */
@@ -438,6 +441,7 @@ export class CompanyContractsService {
           }
         : null,
       created: stamp(row.createdAt, row.createdBy)!,
+      activationNeedsOther: row.status === 'draft' && isDraftAuthor(row, auth.user.id),
       activated: stamp(row.activatedAt, row.activatedBy),
       ended: reasonStamp(row.endedAt, row.endedBy, row.endReason),
       cancelled: reasonStamp(row.cancelledAt, row.cancelledBy, row.cancelReason),
@@ -929,6 +933,7 @@ export class CompanyContractsService {
         ...contractColumns(changes),
         unitId,
         ...(input.modality ? { modality: input.modality } : {}),
+        editorIds: { push: newEditors(current, auth.user.id) },
         version: { increment: 1 },
         updatedBy: auth.user.id,
       });
@@ -1036,7 +1041,10 @@ export class CompanyContractsService {
     return pricesChanged ? { before: summary(lines), after: summary(checked) } : null;
   }
 
-  /** Rascunho → ativo: ao menos um preço e a empresa ativa (também no gatilho). A tabela de preços é aprovada junto. */
+  /**
+   * Rascunho → ativo, por quem não lançou nem alterou: ao menos um preço e a empresa ativa (também no gatilho). A tabela
+   * de preços é aprovada junto.
+   */
   async activate(auth: RequestAuth, client: ClientInfo, id: string, version: number): Promise<CompanyContract> {
     return this.db.run(async (tx) => {
       const current = await this.lock(tx, id);
@@ -1046,6 +1054,10 @@ export class CompanyContractsService {
       if (!tables.some((t) => t.items.length > 0)) throw new ProblemException('contract.prices_required');
       const company = await tx.clientCompany.findUnique({ where: { id: current.companyId }, select: { status: true } });
       if (company?.status !== 'active') throw new ProblemException('company.inactive');
+      if (isDraftAuthor(current, auth.user.id))
+        throw new ProblemException('contract.self_approval', {
+          detail: 'Quem lançou ou alterou o contrato não pode ativar. Peça a outra pessoa que cuida das empresas.',
+        });
       const now = this.clock.now();
       const row = await this.write(tx, id, {
         status: 'active',

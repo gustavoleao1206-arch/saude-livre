@@ -10,6 +10,7 @@ import { SessionProvider } from "@/lib/session/session-provider";
 import { createCompaniesMock } from "@/mocks/commerce/companies";
 import { createSalesMock } from "@/mocks/commerce/sales";
 import { getCommerceStore } from "@/mocks/commerce/store";
+import { getMockSession } from "@/mocks/session";
 import { installBrowserMocks } from "../browser-mocks";
 import { admin, cid, input, reset } from "./fixtures";
 
@@ -42,8 +43,7 @@ beforeEach(() => {
 
 /** Um convênio que cobre a taxa domiciliar a R$ 20,00, pago pela pessoa no caixa. */
 async function agreement(startsOn = "2026-11-01", endsOn = "2027-10-31") {
-  const api = createCompaniesMock(admin());
-  const created = await api.createContract({
+  const created = await createCompaniesMock(admin()).createContract({
     companyId: cid(1000),
     unitId: admin().activeUnitId!,
     startsOn,
@@ -52,7 +52,9 @@ async function agreement(startsOn = "2026-11-01", endsOn = "2027-10-31") {
     terms: { payer: "beneficiary", kind: "agreement", eligibility: "Apresentar o crachá" },
     priceItems: [{ itemKind: "service", itemId: cid(500), price: "20.00" }],
   });
-  return api.activateContract(created.id, { version: created.version });
+  // Quem lança não ativa.
+  const other = createCompaniesMock(getMockSession("financeiro"));
+  return other.activateContract(created.id, { version: created.version });
 }
 const mount = (id?: string, units: string[] = admin().units.map((u) => u.id)) =>
   render(

@@ -2,7 +2,7 @@
 
 **Tarefa:** Empresas e contratos, com importação do contrato em PDF, preço por vigência, aditivo e convênio na venda (ADR-0067, contratos 0.89.0)
 **Branch:** `feature/claude-empresas-contratos` · **Data:** 23/12/2026 · **Construída e revisada pelo Claude Code** (ADR-0051)
-**Decisão:** aprovada tecnicamente, **desligada por padrão**. Integrar, publicar (tem migração: pede backup) e ligar dependem do OK do proprietário.
+**Decisão:** aprovada tecnicamente, **desligada por padrão**. Integrar, publicar (tem duas migrações: pede backup) e ligar dependem do OK do proprietário.
 
 ## 1. O que muda
 
@@ -10,13 +10,14 @@
 contrato (Ativo) fica separada de valer hoje ("Começa em 01/01/2027").
 **Importação.** Anexar, conferir com o PDF ao lado e confirmar. Cada campo mostra a página e o trecho de onde saiu. Empresa, contrato, preços e documentos entram numa
 gravação só, e o contrato nasce como rascunho.
+**Ativação.** Quem lançou ou alterou o rascunho não ativa: precisa de outra pessoa (decisão do proprietário, 23/12/2026; ADR-0067, item 27).
 **Contrato.** Várias unidades, tabela de preços por vigência, dose avulsa separada de pacote, aditivo parcial com a aprovação de outra pessoa, documentos e histórico.
 **Venda à pessoa.** O campo "Convênio" mostra só o que está aprovado e vale hoje naquela unidade.
 **Avisos.** Fim do contrato, reajuste e prazo do aditivo na central, com o responsável e o link da ficha.
 
 Caixa, estoque, contas a receber, notas, agenda, aplicações e RNDS não mudam. Importar não lança nada neles.
 
-**O que vale mesmo com a chave desligada:** o menu passa a dizer "Empresas e contratos"; a central de avisos lembra o fim dos contratos ativos que já existem; e o limite do corpo no
+**O que vale mesmo com a chave desligada:** ativar um contrato exige outra pessoa, também na tela anterior; o menu passa a dizer "Empresas e contratos"; a central de avisos lembra o fim dos contratos ativos que já existem; e o limite do corpo no
 site sobe de 10 MB para 16 MB. Os preços e as vendas ficam iguais.
 
 ## 2. Matriz de preservação
@@ -27,7 +28,8 @@ site sobe de 10 MB para 16 MB. Os preços e as vendas ficam iguais.
 | CNPJ que não muda depois do cadastro | igual; a importação vincula, nunca troca | `companies.e2e`, `company-imports.e2e` (2) | preservada |
 | Contato de gestão só para quem cuida da rede | igual, também na conferência e no histórico | `companies.e2e`, `test/isolation` | preservada |
 | Contrato à mão, com a lista de preços substituída inteira | igual no rascunho; vira a tabela inicial | `companies.e2e`, `empresas-real.spec` | preservada |
-| Ativar, encerrar e cancelar | as mesmas travas | `companies.e2e`, `empresas-real.spec` | preservada |
+| Ativar | as mesmas travas e, por decisão do proprietário, outra pessoa. O contrato já ativo não muda | `companies.e2e`, `screens.test`, `empresas-real.spec` | **mudou de propósito** |
+| Encerrar e cancelar | as mesmas travas | `companies.e2e`, `empresas-real.spec` | preservada |
 | Venda faturada à empresa, com o preço do contrato | igual, sem pacote | `companies.e2e`, `finance-real.spec` | preservada |
 | Retenções do contrato | iguais | `withholdings.e2e`, `apuracao.spec` | preservada |
 | Multa e juros da conta já lançada | os do dia do lançamento | `contract-values.test` | preservada |
@@ -67,7 +69,17 @@ suítes inteiras entraram só ajustes de texto e de largura dos filtros: o que e
 | PDF escaneado com o Tesseract de verdade (contrato fictício de 3 folhas, em imagem e um pouco torto) | 22 de 23 campos e os 40 preços iguais aos do PDF digital, em 6,5 segundos. A diferença: "Anexo I" lido como "Anexo \|" |
 | Telas anteriores, com a chave desligada (job "E2E" da CI) | 528 passaram com a API fictícia e 100 com a API e o banco reais; nenhuma falha |
 | `gitleaks` e `pnpm audit` de produção, nível alto | nenhum vazamento; nenhum alerta alto |
-| CI do GitHub na branch | rodada 51255876102, no código final (`e2548232`): os cinco jobs verdes |
+| CI do GitHub na branch, antes da mudança da ativação | rodada 51255876102, em `e2548232`: os cinco jobs verdes |
+
+**Depois da decisão de exigir outra pessoa para ativar (mesmo dia):**
+
+| Verificação | Resultado |
+|---|---|
+| API: empresas, importação e convênio | 35 passaram. Provas novas: quem lançou, quem editou e quem editou antes da migração recebem a recusa; outra pessoa ativa; o banco recusa sozinho; contrato já ativo continua igual |
+| API: isolamento, eliminação da rede e os outros testes que usam contrato, em quatro partes | 1.187 passaram. Seis falhas, já resolvidas: quatro por tempo esgotado, com a máquina carregada, uma do apoio de teste e uma do teste novo contra o código anterior. Repetidos: isolamento 10, eliminação 22 e empresas 35, sem falha |
+| Telas (Vitest), suíte inteira | 273 arquivos, 4.634 testes, sem falha |
+| Navegador, API fictícia: `empresas.spec` (Chrome e Firefox) e `commerce-4b.spec` | 16 e 13 passaram |
+| Navegador, API e banco reais, build de produção: `empresas-real.spec` e as telas anteriores até o Financeiro | 24 e 60 passaram; a segunda pessoa ativa com o próprio login |
 
 ## 5. Revisões independentes
 
@@ -115,6 +127,9 @@ conferiu e confirmou, porque são sempre duas pessoas.
 - **Dois testes de tela com seletor ambíguo.** "Aditivo aprovado" aparecia no aviso e no histórico; e, no campo de data, o Tab passa por dia, mês e ano. Corrigidos.
 - **OpenAPI fora de dia na primeira CI.** Depois da junção, foi regenerado antes de recompilar os contratos, e um campo novo da `develop` (`approvalNeedsOther`) ficou de fora. A CI pegou;
   refeito na ordem certa: primeiro `pnpm --filter @sl/contracts build`, depois `pnpm contracts:openapi`.
+- **Rascunho alterado antes da migração.** Na releitura do diff: quem tinha alterado sairia da conta quando outra pessoa alterasse depois. Agora o autor da alteração anterior também entra na
+  lista, com teste.
+- **Apoio de teste que escolhia a pessoa da outra rede.** O isolamento usa duas redes; o banco recusou, como deve. Corrigido no apoio.
 - **Filtros de Contratos em duas linhas a 1440 px.** Visto na captura. Agora cabem numa linha, com teste.
 
 ## 8. Limitações reais
@@ -122,14 +137,18 @@ conferiu e confirmou, porque são sempre duas pessoas.
 - A leitura é por regras. Contrato com redação muito diferente traz menos campos, e o que faltar aparece como "Não localizado".
 - PDF escaneado só é lido com o Tesseract ligado na produção. Sem ele, a pessoa completa à mão. Assinatura, carimbo e letra de mão não são lidos.
 - Nenhum contrato de verdade foi usado. A primeira importação real pede conferência campo a campo.
+- Rede com só duas pessoas que cuidam das empresas: quem confere pede a correção a quem lançou, porque quem altera também não ativa. A central de avisos não lembra que há
+  contrato esperando a outra pessoa.
 - A venda faturada à empresa continua sem pacote. O PDF de importação descartada fica guardado, fora das telas.
 - **Voltar a versão inteira do sistema:** a versão antiga não lê a tabela por vigência. Contrato importado ficaria sem preço nela (veja `docs/empresas-contratos/ATIVACAO.md`).
 
 ## 9. Decisões que são do proprietário
 
+**Já decidida em 23/12/2026:** ativar o contrato exige outra pessoa ("Exigir aprovação"). Feita nesta branch. Antes de publicar, conferir se há duas pessoas ativas com o papel
+Administrador da rede ou Financeiro.
+
 | Pergunta | Hoje | Recomendação |
 |---|---|---|
-| Ativar o contrato deve exigir outra pessoa, como o aditivo? | Quem importa pode ativar | Sim, quando houver mais de uma pessoa com esse acesso |
 | Quando o contrato manda receber na matriz, a conta e a nota da venda feita na filial saem por qual CNPJ? | Pelo CNPJ da unidade que vendeu; o contrato só guarda a informação | Perguntar ao contador antes de mudar |
 | Vender pacote faturado à empresa? | Não vende | Só se algum contrato pedir |
 | Ligar a leitura de PDF escaneado na produção? | Desligada | Sim: não tem custo por documento e nada sai do servidor |

@@ -20,6 +20,7 @@ import {
 } from "@/features/finance/workspace/ui";
 import { Stamp, useCommerce, useLoad } from "@/features/sales/shared";
 import { cn } from "cn";
+import { NEEDS_OTHER } from "../activation";
 import { ContractWithholding } from "../contract-withholding";
 import { Amendments } from "./amendments";
 import { ContractDialog } from "./contract-form";
@@ -85,10 +86,12 @@ function Contract({ id }: { id: string }) {
           <>
             {c.status === "draft" && (
               <>
-                <Button className="flex-1 sm:flex-none" onClick={() => setTask("activate")}>
-                  <BadgeCheck aria-hidden="true" />
-                  Ativar contrato
-                </Button>
+                {!c.activationNeedsOther && (
+                  <Button className="flex-1 sm:flex-none" onClick={() => setTask("activate")}>
+                    <BadgeCheck aria-hidden="true" />
+                    Ativar contrato
+                  </Button>
+                )}
                 <Button variant="outline" className="bg-card" onClick={() => setTask("edit")}>
                   <Pencil aria-hidden="true" />
                   Editar rascunho
@@ -168,7 +171,7 @@ function Use({ contract: c }: { contract: C.CompanyContract }) {
   const how = c.payer === "beneficiary" ? "no caixa, como convênio" : "na venda para a empresa";
   const text =
     c.status === "draft"
-      ? "Rascunho: os preços ainda não valem. Confira e ative o contrato."
+      ? `Rascunho: os preços ainda não valem. ${c.activationNeedsOther ? NEEDS_OTHER : "Confira e ative o contrato."}`
       : c.status !== "active"
         ? "Fora de uso: os preços não valem para vendas novas. As vendas feitas continuam como estão."
         : c.validity === "starts_later"

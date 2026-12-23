@@ -13,6 +13,8 @@
 
 **Contrato, convênio e aditivo**
 
+- **Ativar o contrato é de outra pessoa.** Quem lançou ou alterou o rascunho não ativa. No lugar do botão, a tela diz que outra pessoa que cuida das empresas precisa ativar. Vale para o
+  contrato importado e para o cadastrado à mão.
 - Um contrato pode atender as duas unidades. Dose avulsa e pacote têm preços separados.
 - "Ativo" e "vale hoje" são coisas diferentes: a tela mostra "Começa em…" ou "Terminou em…".
 - O aditivo parcial muda só o que está nele. Ele **espera a aprovação de outra pessoa** e começa a valer na data escrita. Os aditivos entram em ordem: um com data
@@ -25,18 +27,22 @@
 - O preço do convênio não aceita outro desconto. Cada item guarda o contrato de onde veio o preço.
 - Trocar a pessoa na venda pede de novo a conferência do direito.
 
-**O que não muda:** o cadastro manual, o CNPJ da empresa (não se altera), a venda faturada à empresa, as retenções, as permissões e as vendas já feitas. Importar não lança
+**O que não muda:** o cadastro manual, o CNPJ da empresa (não se altera), a venda faturada à empresa, as retenções, os contratos já ativos e as vendas já feitas. Importar não lança
 nada no caixa, no estoque, nas contas a receber nem nas notas.
 
 ## Antes de publicar
 
-1. **Backup.** Há uma migração (`20261223090000_m05_contratos_importacao_e_aditivos`): sete tabelas novas e seis colunas vazias nas vendas. O proprietário faz o backup do banco no
-   Coolify antes, como nas publicações anteriores.
-2. Publicar com `COMPANIES_REDESIGN_UNITS` vazia. As telas anteriores continuam iguais.
+1. **Backup.** Há duas migrações. A `20261223090000_m05_contratos_importacao_e_aditivos` cria sete tabelas e seis colunas vazias nas vendas. A
+   `20261223110000_m05_ativacao_por_outra_pessoa` cria uma coluna vazia nos contratos e a trava da ativação. O proprietário faz o backup do banco no Coolify antes, como nas
+   publicações anteriores.
+2. **Duas pessoas para ativar.** Conferir em Administração › Usuários se há pelo menos duas pessoas ativas com o papel **Administrador da rede** ou **Financeiro** na rede toda. Com uma só,
+   nenhum contrato novo pode ser ativado.
+3. Publicar com `COMPANIES_REDESIGN_UNITS` vazia. As telas anteriores continuam iguais.
 
 **O que já aparece ao publicar, mesmo com a variável vazia:**
 
 - O menu passa a dizer "Empresas e contratos".
+- Ativar um contrato já exige outra pessoa, também na tela anterior e nas duas unidades. Os contratos que já estão ativos continuam valendo.
 - A central de avisos lembra, 30 dias antes, o fim dos contratos ativos que já existem. Um contrato que já terminou e continua ativo aparece como vencido. Para o aviso
   sair, encerre o contrato ou lance o aditivo.
 
@@ -77,7 +83,8 @@ Contrato não vai para a leitura por IA, mesmo com `DOCUMENT_READER` ligado.
 1. Importar o PDF e conferir campo por campo, com atenção a CNPJ, início, fim, quem paga e preços.
 2. Em cada preço, conferir a vacina ou o pacote escolhido. Um nome que serve a mais de um item (por exemplo, "Hepatite A") fica esperando a escolha.
 3. "Confirmar cadastro": o contrato nasce como **rascunho** e ainda não vale no caixa.
-4. Na ficha, conferir de novo e só então "Ativar contrato".
+4. A outra pessoa abre a ficha (na lista de Contratos, filtro "Rascunho"), confere com o PDF e clica em "Ativar contrato". Se achar um erro, ela **pede a correção a quem lançou**: quem
+   salva uma mudança também deixa de poder ativar. A tela avisa antes.
 5. Numa venda, escolher o convênio e ver se o preço bate com o contrato. Se não for uma venda de verdade, descartar o rascunho.
 
 ## Como voltar atrás
@@ -94,7 +101,8 @@ Contrato não vai para a leitura por IA, mesmo com `DOCUMENT_READER` ligado.
 **Para parar de usar um convênio sem desligar a tela:** encerrar o contrato, na ficha dele.
 
 **Voltar a versão inteira do sistema** é outra coisa, e só com o backup em mãos. A migração fica, porque é de acréscimo, mas a versão antiga não lê a tabela de preços por vigência: um
-contrato importado ficaria **sem preço** nela. Antes de voltar, encerrar esses contratos ou cadastrar os preços à mão.
+contrato importado ficaria **sem preço** nela. Antes de voltar, encerrar esses contratos ou cadastrar os preços à mão. A trava da ativação também fica no banco: na versão antiga, quem
+lançou veria um erro sem explicação ao tentar ativar, e outra pessoa ativaria normalmente.
 
 **Voltar atrás quando:** um preço da venda não bater com o contrato; um contrato antigo aparecer diferente; ou alguém perder um acesso que tinha.
 
@@ -109,6 +117,8 @@ contrato importado ficaria **sem preço** nela. Antes de voltar, encerrar esses 
 - O PDF de uma importação descartada fica guardado, fora das telas.
 - Página escaneada é lida uma por vez, na mesma fila das fotos de Contas a pagar. Um contrato longo pode levar alguns minutos, e dá para sair da tela enquanto isso.
 - Só há um aditivo esperando aprovação por contrato.
+- A central de avisos não lembra que há contrato ou aditivo esperando a outra pessoa. É preciso avisar quem vai ativar.
+- O mesmo PDF não entra de novo depois que o contrato dele é cancelado. Se as duas pessoas já mexeram no rascunho, uma terceira ativa, ou o contrato é cancelado e cadastrado à mão.
 
 ## Capturas
 

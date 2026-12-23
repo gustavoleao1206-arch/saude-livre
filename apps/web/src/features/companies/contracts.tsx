@@ -32,6 +32,7 @@ import {
   formatMoney,
 } from "@/features/sales/shared";
 import { withConflict, unitToday } from "@/features/finance/shared";
+import { EDIT_BLOCKS_ACTIVATION, NEEDS_OTHER } from "./activation";
 import { ContractWithholding } from "./contract-withholding";
 const companyOptions = (items: C.ClientCompanyListItem[]) =>
   Object.fromEntries(items.map((c) => [c.id, c.corporateName]));
@@ -259,9 +260,13 @@ function ContractDetail({ id }: { id: string }) {
                 },
               )}
             />
-            {network("companies.manage") && c.status === "draft" && (
-              <Button onClick={() => setAction("activate")}>Ativar contrato</Button>
-            )}
+            {network("companies.manage") &&
+              c.status === "draft" &&
+              (c.activationNeedsOther ? (
+                <Notice>{NEEDS_OTHER}</Notice>
+              ) : (
+                <Button onClick={() => setAction("activate")}>Ativar contrato</Button>
+              ))}
           </Section>
           <ContractWithholding
             contract={c}
@@ -388,6 +393,7 @@ function ContractForm({
           onDone();
         }}
       >
+        {contract && !contract.activationNeedsOther && <Notice>{EDIT_BLOCKS_ACTIVATION}</Notice>}
         <Field
           name="companyId"
           label="Empresa do contrato"

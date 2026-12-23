@@ -10,6 +10,7 @@ import { runInTenantTransaction } from '../../src/core/tenancy/tenant-transactio
 import { cnpjFrom, expectNoInternalFields, signInAdmin, signInWith, unitId } from '../support/admin.js';
 import { createTestApp, expectProblem, expectStatus, type TestApp, type TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
+import { activateAsOther, financePerson } from '../support/company-contracts.js';
 import { createAppClient, createOwnerClient, dbError } from '../support/db.js';
 import { chave } from '../support/patients.js';
 
@@ -260,11 +261,12 @@ describe('Etapa 4b: empresas clientes e contratos (sl_test)', () => {
     );
     expectStatus(await admin.post(`/client-companies/${company.id}/reactivate`, { version: 2 }, chave()), 200);
 
-    const activated = await admin.post(`/company-contracts/${first.id}/activate`, { version: 2 }, chave());
+    const finance = await financePerson(t, owner, net.tenantId, admin);
+    const activated = await finance.browser.post(`/company-contracts/${first.id}/activate`, { version: 2 }, chave());
     expectStatus(activated, 200);
     const active = CompanyContractSchema.parse(activated.body);
     expect(active).toMatchObject({ status: 'active', inForce: true, version: 3 });
-    expect(active.activated?.userId).toBe(net.admin.id);
+    expect(active.activated?.userId).toBe(finance.id);
     expect(ClientCompanySchema.parse((await admin.get(`/client-companies/${company.id}`)).body).activeContracts).toBe(
       1,
     );
@@ -324,6 +326,92 @@ describe('Etapa 4b: empresas clientes e contratos (sl_test)', () => {
     }
   });
 
+  it('quem lançou ou alterou o rascunho não ativa, nem direto no banco; o contrato que já era ativo não muda', async () => {
+    const company = await newCompany();
+    const finance = await financePerson(t, owner, net.tenantId, admin);
+    const third = await financePerson(t, owner, net.tenantId, admin);
+    const { id } = await newContract(company.id, { prices: [vaccinePrice()] });
+    const seenBy = async (b: TestBrowser) =>
+      CompanyContractSchema.parse((await b.get(`/company-contracts/${id}`)).body);
+    const activate = (b: TestBrowser, version: number) =>
+      b.post(`/company-contracts/${id}/activate`, { version }, chave());
+    expect((await seenBy(admin)).activationNeedsOther).toBe(true);
+    expect((await seenBy(finance.browser)).activationNeedsOther).toBe(false);
+    expectProblem(await activate(admin, 1), 403, 'contract.self_approval');
+
+    // Quem corrige o rascunho dos outros também precisa de outra pessoa.
+    const edited = await finance.browser.patch(`/company-contracts/${id}`, {
+      version: 1,
+      prices: [vaccinePrice('1.00')],
+    });
+    expectStatus(edited, 200);
+    expect(CompanyContractSchema.parse(edited.body)).toMatchObject({ version: 2, activationNeedsOther: true });
+    // A última alteração ser do administrador não libera quem mexeu antes.
+    expectStatus(await admin.patch(`/company-contracts/${id}`, { version: 2, prices: [vaccinePrice('110.00')] }), 200);
+    expectProblem(await activate(finance.browser, 3), 403, 'contract.self_approval');
+    expectProblem(await activate(admin, 3), 403, 'contract.self_approval');
+
+    const direct = (data: object) =>
+      dbError(
+        asApp((tx) => tx.companyContract.update({ where: { id }, data: { version: { increment: 1 }, ...data } })),
+      );
+    for (const activatedBy of [net.admin.id, finance.id])
+      expect(await direct({ status: 'active', activatedAt: new Date(), activatedBy })).toContain(
+        'contract_self_approval',
+      );
+    expect(await direct({ editorIds: [] })).toContain('commerce_identity_immutable');
+
+    const active = await activate(third.browser, 3);
+    expectStatus(active, 200);
+    expect(CompanyContractSchema.parse(active.body)).toMatchObject({
+      status: 'active',
+      activationNeedsOther: false,
+      activated: { userId: third.id },
+    });
+
+    // Rascunho alterado antes da migração, sem a lista: quem alterou continua de fora depois de outra edição.
+    const before = await newContract(company.id, { prices: [vaccinePrice()] });
+    await inTenant(owner, net.tenantId, (tx) =>
+      tx.companyContract.update({
+        where: { id: before.id },
+        data: { updatedBy: finance.id, version: { increment: 1 } },
+      }),
+    );
+    const path = `/company-contracts/${before.id}`;
+    expectProblem(
+      await finance.browser.post(`${path}/activate`, { version: 2 }, chave()),
+      403,
+      'contract.self_approval',
+    );
+    expectStatus(await admin.patch(path, { version: 2, installments: 2 }), 200);
+    expectProblem(
+      await finance.browser.post(`${path}/activate`, { version: 3 }, chave()),
+      403,
+      'contract.self_approval',
+    );
+
+    // Contrato ativado pela mesma pessoa antes da regra: continua valendo e encerra normalmente.
+    const old = await inTenant(owner, net.tenantId, (tx) =>
+      tx.companyContract.create({
+        data: {
+          tenantId: net.tenantId,
+          number: 99,
+          companyId: company.id,
+          unitId: MCZ(),
+          startsOn: new Date('2020-01-01'),
+          paymentTermDays: 30,
+          status: 'active',
+          createdBy: net.admin.id,
+          updatedBy: net.admin.id,
+          activatedAt: new Date(),
+          activatedBy: net.admin.id,
+        },
+      }),
+    );
+    const ended = await admin.post(`/company-contracts/${old.id}/end`, { version: 1, reason: 'Fim' }, chave());
+    expectStatus(ended, 200);
+  });
+
   it('contrato: cancelamento do rascunho e do ativo sem venda; empresa, unidade e item recusados', async () => {
     const company = await newCompany();
     const draft = await newContract(company.id);
@@ -337,7 +425,7 @@ describe('Etapa 4b: empresas clientes e contratos (sl_test)', () => {
       cancelled: { reason: 'Desistência' },
     });
     const active = await newContract(company.id, { prices: [vaccinePrice()] });
-    expectStatus(await admin.post(`/company-contracts/${active.id}/activate`, { version: 1 }, chave()), 200);
+    await activateAsOther(owner, active.id);
     const gone = await admin.post(
       `/company-contracts/${active.id}/cancel`,
       { version: 2, reason: 'Sem vendas' },
@@ -384,7 +472,7 @@ describe('Etapa 4b: empresas clientes e contratos (sl_test)', () => {
   it('banco: contrato ativo imutável, preços só no rascunho, CNPJ fixo e sem exclusão (sl_app)', async () => {
     const company = await newCompany();
     const contract = await newContract(company.id, { prices: [vaccinePrice()] });
-    expectStatus(await admin.post(`/company-contracts/${contract.id}/activate`, { version: 1 }, chave()), 200);
+    await activateAsOther(owner, contract.id);
     const id = contract.id;
 
     expect(
