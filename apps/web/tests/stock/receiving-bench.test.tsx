@@ -235,7 +235,7 @@ describe("04 · códigos que não fecham", () => {
     // Não associa, não avança.
     expect(within(panel()).getByRole("heading", { level: 2 })).toHaveTextContent("Marcalfa");
     await user.click(within(panel()).getByRole("button", { name: "Conferir e avançar" }));
-    expect(within(panel()).getByText(/^Falta resolver: A caixa lida difere/)).toBeVisible();
+    expect(within(panel()).getByText(/^Antes de avançar: A caixa lida difere/)).toBeVisible();
     expect(screen.getByText(/^0 de 2 itens conferidos/)).toBeVisible();
     await user.click(within(conflict).getByRole("button", { name: "Vale o que está na caixa" }));
     expect(within(panel()).getByRole("heading", { level: 2 })).toHaveTextContent("Outra Marca");

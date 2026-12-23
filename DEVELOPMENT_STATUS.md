@@ -2,6 +2,21 @@
 
 _Atualizado em 23/12/2026 pelo Claude._
 
+## Em revisão em 23/12/2026: recebimento de vacinas novo (ADR-0070, contratos 0.93.0, T-0107)
+
+Pedido do proprietário de 23/12/2026. Na branch `feature/claude-recebimento-vacinas`, fora da `develop`.
+
+- **A tela:** a lista dos itens de um lado e o item do outro, sem janela por cima. "Identificado" e "Conferido" são coisas diferentes, e cada
+  pendência diz a causa e leva ao campo.
+- **Identificação explicada:** código de barras, caixa lida, vínculo do fornecedor ou escolha de uma pessoa. Texto parecido só sugere.
+- **Cadastro da apresentação sem sair da nota**, com os parecidos à vista antes de salvar.
+- **Recusa por item, em doses:** o que voltou na porta não entra no saldo nem no custo por dose.
+- **Uma entrada só:** repetir depois de perder a resposta traz o comprovante, e a conferência alterada por outra pessoa não é confirmada.
+- **Migração** `20261225090000_estoque_recebimento_por_item`: seis colunas vazias em três tabelas. Nenhuma linha muda.
+- **Desligada por padrão.** `RECEIVING_REDESIGN_UNITS` liga por unidade, só onde a tela nova do estoque já vale. Como ligar, homologar e voltar:
+  `docs/estoque-cca/RECEBIMENTO.md`.
+- **Memória da montagem do site:** igual à da versão atual (passa com 1.750 MB e falha com 1.700, sem os testes, como na imagem).
+
 ## Na `develop` em 23/12/2026: dois avisos novos no sino (ADR-0025, contratos 0.92.0)
 
 Construídos em 29/11 e parados numa branch, porque a tela era de outra frente. Trazidos para a versão atual na revisão pedida pelo proprietário.

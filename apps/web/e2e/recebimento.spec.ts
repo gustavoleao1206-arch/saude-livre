@@ -103,7 +103,7 @@ test("notebook: identifica pelo código, resolve a pendência no painel, revisa 
   await check(page);
   await shot(page, "2-pendencia");
   await second.getByRole("button", { name: "Conferir e revisar" }).click();
-  await expect(second.getByText(/^Falta resolver: /)).toBeVisible();
+  await expect(second.getByText(/^Antes de avançar: /)).toBeVisible();
 
   // Cadastra ali mesmo, sem janela, e a apresentação já entra na linha certa.
   await second.getByRole("button", { name: "Cadastrar apresentação" }).click();
@@ -250,7 +250,7 @@ test("a caixa de outra vacina mostra os dois lados e não deixa avançar", async
   await check(page);
   await shot(page, "8-caixa-difere");
   await item.getByRole("button", { name: "Conferir e revisar" }).click();
-  await expect(item.getByText(/^Falta resolver: A caixa lida difere/)).toBeVisible();
+  await expect(item.getByText(/^Antes de avançar: A caixa lida difere/)).toBeVisible();
   await expect(page.getByText("0 de 1 item conferido")).toBeVisible();
 });
 

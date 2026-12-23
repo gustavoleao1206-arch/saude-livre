@@ -110,7 +110,7 @@ export function ItemPanel({
       <footer className="sticky bottom-0 z-10 rounded-b-xl border-t bg-card px-4 py-3 sm:px-5">
         {stopped && first && (
           <p role="alert" className="mb-2 text-sm font-medium text-danger">
-            Falta resolver: {first.message}
+            Antes de avançar: {first.message}
           </p>
         )}
         <div className="flex flex-wrap items-center gap-2">
