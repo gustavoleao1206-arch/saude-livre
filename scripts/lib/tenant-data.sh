@@ -63,6 +63,7 @@ sl_wipe_tenant_data() {
       "client_companies", "company_contracts", "company_contract_prices", "finance_settlement_batches",
       "finance_settlements",
       "professional_registries", "screening_questionnaires", "screening_questions", "vaccine_applications",
+      "dose_forecasts", "vaccination_schedule_approvals", "adverse_events", "adverse_event_entries",
       "application_screening_answers", "external_doses", "fiscal_settings", "fiscal_documents", "fiscal_certificates",
       "fiscal_description_settings", "fiscal_dps_sequences", "fiscal_tax_rates", "fiscal_tax_classifications",
       "fiscal_document_snapshots", "fiscal_document_snapshot_items", "fiscal_distribution_syncs",

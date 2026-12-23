@@ -158,6 +158,19 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'application.history_viewed': ['results', 'externalDoses'],
   'external_dose.recorded': ['dose', 'place', 'source'],
   'external_dose.voided': [],
+  // (ADR-0068) Só códigos e datas; motivos, relatos e observações são texto livre e ficam de fora.
+  'application.rectified': ['rectifiesId', 'changed', 'sameLot', 'movementId'],
+  'application.document_printed': ['kind'],
+  'vaccination_center.dose_viewed': ['blocks'],
+  'vaccination_center.history_viewed': ['results', 'byPerson', 'byLot'],
+  'vaccination_center.record_viewed': [],
+  'vaccination_center.person_viewed': [],
+  'dose_forecast.created': ['basis', 'dueOn', 'confirmed', 'ruleVersion', 'replacesId'],
+  'dose_forecast.cancelled': [],
+  'vaccination_schedule.decided': ['version', 'decision'],
+  'adverse_event.created': ['severity', 'notification'],
+  'adverse_event.entry_added': ['kind', 'seq', 'severity', 'status', 'notification'],
+  'adverse_event.viewed': [],
   // M13 (ADR-0015): configuração do CNPJ e a vida da nota (sem o tomador nem o motivo do cancelamento).
   // M14c (ADR-0025): só as rotinas, os ligados e os prazos.
   'notifications.settings_updated': ['items'],

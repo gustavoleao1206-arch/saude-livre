@@ -184,6 +184,49 @@ export const DECRYPTED_COLUMNS: Readonly<Record<string, DecryptedColumn>> = {
     open: (o, tenantId, row, sealed) =>
       o.pii.openNote({ tenantId, patientId: patientId(row) }, 'application_note', sealed),
   },
+  // ADR-0068: os textos da Central de Vacinação, na mesma chave da pessoa.
+  'vaccine_applications.backdate_reason': {
+    as: 'backdate_reason',
+    needs: ['patient_person_id'],
+    open: (o, tenantId, row, sealed) =>
+      o.pii.openNote({ tenantId, patientId: patientId(row) }, 'application_note', sealed),
+  },
+  'vaccine_applications.notes': {
+    as: 'notes',
+    needs: ['patient_person_id'],
+    open: (o, tenantId, row, sealed) =>
+      o.pii.openNote({ tenantId, patientId: patientId(row) }, 'application_note', sealed),
+  },
+  'vaccine_applications.guidance': {
+    as: 'guidance',
+    needs: ['patient_person_id'],
+    open: (o, tenantId, row, sealed) =>
+      o.pii.openNote({ tenantId, patientId: patientId(row) }, 'application_note', sealed),
+  },
+  'dose_forecasts.note': {
+    as: 'note',
+    needs: ['patient_person_id'],
+    open: (o, tenantId, row, sealed) =>
+      o.pii.openNote({ tenantId, patientId: patientId(row) }, 'dose_forecast_note', sealed),
+  },
+  'dose_forecasts.end_note': {
+    as: 'end_note',
+    needs: ['patient_person_id'],
+    open: (o, tenantId, row, sealed) =>
+      o.pii.openNote({ tenantId, patientId: patientId(row) }, 'dose_forecast_note', sealed),
+  },
+  'adverse_event_entries.description': {
+    as: 'description',
+    needs: ['patient_person_id'],
+    open: (o, tenantId, row, sealed) =>
+      o.pii.openNote({ tenantId, patientId: patientId(row) }, 'adverse_event_note', sealed),
+  },
+  'adverse_event_entries.conduct': {
+    as: 'conduct',
+    needs: ['patient_person_id'],
+    open: (o, tenantId, row, sealed) =>
+      o.pii.openNote({ tenantId, patientId: patientId(row) }, 'adverse_event_note', sealed),
+  },
   'external_doses.void_reason': {
     as: 'void_reason',
     needs: ['patient_person_id'],

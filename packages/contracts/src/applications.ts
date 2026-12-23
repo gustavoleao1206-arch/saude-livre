@@ -3,6 +3,7 @@ import { VaccineCardGroupSchema, VaccineRouteSchema } from './catalog.js';
 import { StockLossReasonSchema } from './stock.js';
 import { CNS_HINT_PATTERN, CnsSchema } from './br.js';
 import {
+  cleanMultilineText,
   cleanText,
   IsoDateTimeSchema,
   listOf,
@@ -355,6 +356,15 @@ export const ApplicationCreateRequestSchema = z
     verifiedLot: z.object({ lotNumber: z.string().min(1).max(200), expiresOn: z.iso.date() }).optional(),
     guardianId: UuidSchema.nullable().default(null),
     ria: RiaClinicalContextSchema.optional(),
+    /**
+     * (0.90.0, ADR-0068) A hora em que a dose foi aplicada. Ausente, vale a do servidor. Mais de 15 minutos atrás: motivo,
+     * `applications.reverse` e até 7 dias.
+     */
+    appliedAt: IsoDateTimeSchema.optional(),
+    backdateReason: nullableFormField(reasonText).default(null),
+    /** (0.90.0) Observações do atendimento e orientações dadas à pessoa (guardadas cifradas). */
+    notes: nullableFormField(cleanMultilineText(3, 2000)).default(null),
+    guidance: nullableFormField(cleanMultilineText(3, 2000)).default(null),
   })
   .meta({ id: 'ApplicationCreateRequest' });
 export type ApplicationCreateRequest = z.input<typeof ApplicationCreateRequestSchema>;
@@ -368,6 +378,16 @@ export const ApplicationReversalRequestSchema = z
      * contratada e o lote registra a perda física com este motivo, no lugar de a dose voltar ao estoque.
      */
     lossReason: StockLossReasonSchema.optional(),
+    /**
+     * (0.90.0, ADR-0068) O que houve com a dose física: `returned` (não usada, volta ao disponível), `discarded` (perda, com
+     * `lossReason`) ou `quarantine` (usada em outra pessoa ou em dúvida: fica bloqueada para avaliação no Estoque).
+     * Ausente: com `lossReason`, descarte; sem, a dose volta ao disponível, como antes.
+     */
+    doseOutcome: z.enum(['returned', 'discarded', 'quarantine'], { error: 'Diga o que houve com a dose' }).optional(),
+  })
+  .refine((v) => v.doseOutcome === undefined || (v.doseOutcome === 'discarded') === (v.lossReason !== undefined), {
+    path: ['lossReason'],
+    message: 'Informe o motivo do descarte',
   })
   .meta({ id: 'ApplicationReversalRequest' });
 export type ApplicationReversalRequest = z.input<typeof ApplicationReversalRequestSchema>;
