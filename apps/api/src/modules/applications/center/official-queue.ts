@@ -21,29 +21,33 @@ export async function requeueRectified(
       kind: string;
       status: string;
       last_error_code: string | null;
+      decision: string | null;
       context_sealed: Uint8Array | null;
       deadline_hours: number;
     }[]
   >`
-    SELECT id, kind, status, last_error_code, context_sealed, deadline_hours FROM rnds_outbox
+    SELECT id, kind, status, last_error_code, decision, context_sealed, deadline_hours FROM rnds_outbox
      WHERE application_id = ${input.fromId}::uuid ORDER BY id FOR UPDATE`;
   const register = sends.find((o) => o.kind === 'register');
-  // Sem envio, ou resolvido por outro meio: a correção não cria um envio que a pessoa já dispensou.
-  if (!register || register.status === 'skipped') return;
+  // A registrada por outra via não tem o que excluir por aqui, mas o registro certo nasce parado (`previous_record`), como
+  // no estorno: o outro sistema ficou com o dado errado, e uma pessoa decide.
+  if (!register) return;
   const unsent = (o: (typeof sends)[number]) =>
     ['pending', 'error'].includes(o.status) && !OFFICIAL_RECORD_REVIEW_CODES.includes(o.last_error_code ?? '');
   for (const o of sends.filter((s) => s.kind !== 'cancel' && unsent(s))) {
     await tx.rndsOutbox.update({ where: { id: o.id }, data: { status: 'skipped', updatedAt: input.now } });
   }
-  if (!unsent(register)) {
+  if (!unsent(register) && register.status !== 'skipped') {
     await tx.rndsOutbox.create({
       data: { tenantId: input.tenantId, applicationId: input.fromId, unitId: input.unitId, kind: 'cancel' },
     });
   }
   // O contexto (condição e grupo) é da dose: vai com o número do registro novo, porque a abertura confere os dois. Vale o
   // da retificação oficial, quando houve uma: é a resposta que uma pessoa já corrigiu (a mesma ordem do `ria-assembler`).
+  // Recusada e abandonada (`keep`), vale a que a RNDS aceitou: a recusada pararia o registro novo sem conserto na tela.
   const owner = { tenantId: input.tenantId, patientId: input.patientId };
-  const sealed = sends.find((o) => o.kind === 'replace')?.context_sealed ?? register.context_sealed;
+  const sealed =
+    sends.find((o) => o.kind === 'replace' && o.decision !== 'keep')?.context_sealed ?? register.context_sealed;
   const context = sealed
     ? {
         ...(JSON.parse(pii.openNote(owner, 'application_note', sealed)) as Record<string, unknown>),
