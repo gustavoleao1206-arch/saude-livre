@@ -74,8 +74,11 @@ está. Reiniciar o site. Sugestão: uma unidade primeiro, a outra depois da homo
 4. **Não apagar a tabela.** Ela só tem o histórico de transferências e não atrapalha nada. Restaurar uma cópia antiga apagaria os atendimentos feitos depois dela: só em desastre, e nunca
    como forma de voltar a tela.
 
+## O que já foi decidido
+
+- **Quem pode assumir o atendimento de outra pessoa:** quem já atende e aplica na unidade, com motivo e auditoria (proprietário, 24/12/2026).
+
 ## O que continua desligado ou pendente
 
 - **Envio ao DATASUS:** esta entrega não liga nem simula. Desligado, a sala escreve "Envio desligado", e as doses ficam guardadas na fila de `/aplicacoes/envios`.
 - **Regras do calendário:** sem responsável técnico, todo retorno calculado continua "para revisão", e a data é definida por quem aplica.
-- **Quem pode assumir o atendimento de outra pessoa:** construído para qualquer pessoa que já atende e aplica na unidade, com motivo e auditoria. Falta o proprietário confirmar.
