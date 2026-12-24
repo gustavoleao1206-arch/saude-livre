@@ -139,11 +139,16 @@ Dois agentes só de leitura, um para o servidor e outro para as telas, leram o d
 - O leitor de tela com uma pessoa usando: foi conferido por ferramenta e pelo teclado.
 - A varredura com o HawkScan: falta a chave nesta máquina.
 
-## 8. Decisões do proprietário em aberto
+## 8. Decisões do proprietário
 
-1. **Quem pode assumir o atendimento de outra pessoa.** Construído: quem já atende e aplica na unidade, com motivo e auditoria. Alternativa: só a Gerência.
-2. **Responsável técnico do calendário:** sem ele, todo retorno calculado continua "para revisão". Já estava pendente.
-3. **Retirar "Usar a tela anterior de Aplicações":** a paridade está provada nos testes; recomendo retirar só depois da homologação nas duas unidades.
+Decidida em 24/12/2026:
+
+- **Quem pode assumir o atendimento de outra pessoa:** quem já atende e aplica na unidade, com motivo e auditoria. É o que está construído; o código não mudou.
+
+Em aberto:
+
+1. **Responsável técnico do calendário:** sem ele, todo retorno calculado continua "para revisão". Já estava pendente.
+2. **Retirar "Usar a tela anterior de Aplicações":** a paridade está provada nos testes; recomendo retirar só depois da homologação nas duas unidades.
 
 ## 9. Integração
 

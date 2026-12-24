@@ -82,7 +82,8 @@ nome, CPF ou lote), mostra "Conferir a gravação" e só deixa repetir depois da
 Não liga nem simula o envio ao DATASUS (desligado, mostra "Envio desligado"), não cria mensagem de WhatsApp, não calcula retorno sem regra aprovada, não registra
 várias doses de uma vez e não muda permissão pelo modo de visualização.
 
-## 7. Decisões para o proprietário confirmar
+## 7. Decisões do proprietário
 
-1. **Quem pode assumir o atendimento de outra pessoa.** Construído: qualquer pessoa que já atende e aplica na unidade, com motivo e auditoria. Alternativa: só a Gerência.
-2. **Responsável técnico** do calendário: sem ele, todo retorno calculado continua "para revisão" (já pendente do ADR-0068).
+1. **Quem pode assumir o atendimento de outra pessoa.** Decidido em 24/12/2026: quem já atende e aplica na unidade, com motivo e auditoria, como foi construído. A
+   alternativa, só a Gerência, foi descartada.
+2. **Responsável técnico** do calendário, em aberto: sem ele, todo retorno calculado continua "para revisão" (já pendente do ADR-0068).
