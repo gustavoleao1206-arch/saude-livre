@@ -43,3 +43,4 @@ Contratos, API com o PostgreSQL de teste (concorrência inclusive), componentes,
 - 2026-12-23 — duas revisões independentes (7 achados no servidor e 13 nas telas), todos corrigidos com prova
 - 2026-12-23 — a medição com 20 mil pessoas achou a busca por nome lenta demais; corrigida
 - 2026-12-23 — junta com a T-0110 e a T-0112, que já estão na `develop`; em revisão, esperando o OK do proprietário para juntar, publicar e ligar
+- 2026-12-24 — publicada às 11h10 (publicação 162, `51627f74`) e ligada só na Serraria às 11h36 (reinício 163), com o OK do proprietário

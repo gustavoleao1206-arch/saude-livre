@@ -2,9 +2,20 @@
 
 _Atualizado em 24/12/2026 pelo Claude._
 
-## Na `develop` em 24/12/2026: sala de vacinação por atendimento e Visão geral da gestão (ADR-0074, contratos 0.97.0, T-0111)
+## No ar desde 24/12/2026 às 18h48: aba Doses pendentes com o desenho da Central nova (T-0113)
 
-Juntada com o OK do proprietário ("Pode juntar", 24/12), **desligada**. Publicar, com backup, e ligar são outros OKs dele.
+Publicação 164 (`4788c67f`), com o OK do proprietário ("Pode publicar"). **Só telas:** sem migração, sem mudança de contrato e sem variável nova. Aparece na Serraria,
+onde `VACCINATION_ROOM_REDESIGN_UNITS` já está ligada; na Ponta Verde, a aba anterior continua igual.
+
+- **Cinco números por data** no alto, que filtram a lista; a situação num seletor; a lista em grupos, com quem espera e as doses de dias anteriores primeiro.
+- **O botão de cada dose é o próximo passo:** "Agendar", "Definir data", "Conferir dose" ou "Continuar". O resto fica no menu da linha.
+- **As regras da fila são uma só** (`center/dose-queue.tsx`), para as duas telas.
+- **Falta** conferir no login do proprietário e com doses de verdade: ainda não há dose vendida.
+- Roteiro: `docs/central-vacinacao/sala/README.md`. Parecer: `.ai/reports/T-0113-review.md`.
+
+## No ar desde 24/12/2026 às 11h10: sala de vacinação por atendimento e Visão geral da gestão (ADR-0074, contratos 0.97.0, T-0111)
+
+Publicação 162 (`51627f74`), com backup e o OK do proprietário. **Ligada só na Serraria desde as 11h36** (reinício 163); Ponta Verde só com novo OK.
 
 - **A sala mostra pessoas:** uma linha por atendimento da agenda, com chegada, espera, vacinas e próximo passo. Quatro números que abrem a lista que contam, "Ver
   próximo", busca no servidor e atualização sozinha a cada 20 segundos.
@@ -13,7 +24,7 @@ Juntada com o OK do proprietário ("Pode juntar", 24/12), **desligada**. Publica
 - **Visão geral da gestão:** período, unidade, vacina e profissional; espera média, produtividade e o faturamento das doses aplicadas, com as unidades lado a lado.
 - **Nada foi duplicado:** a fila é a da agenda, a aplicação é a transação de sempre, e o faturamento sai da receita já reconhecida por dose.
 - **Chave por unidade:** `VACCINATION_ROOM_REDESIGN_UNITS`, vazia por padrão, por cima de `VACCINATION_CENTER_UNITS`. A Central anterior e a tela Aplicações continuam.
-- **Migração** `20261228090000_m08_transferencia_do_atendimento`: uma tabela nova, vazia. Nenhuma linha existente muda. Pede backup antes.
+- **Migração** `20261228090000_m08_transferencia_do_atendimento`: uma tabela nova, vazia. Nenhuma linha existente mudou. Aplicada na publicação 162: não repetir.
 - **O envio ao DATASUS continua desligado**, e a sala escreve isso. Sem responsável técnico, os retornos calculados continuam para revisão.
 - Ligar, homologar e voltar: `docs/central-vacinacao/sala/README.md`. Os 12 critérios: `docs/central-vacinacao/sala/CENARIOS.md`. Parecer: `.ai/reports/T-0111-review.md`.
 

@@ -35,3 +35,4 @@ Estados: cheia, sem nenhuma dose, tudo com horário, recorte ou busca sem result
 
 ## Histórico
 - 2026-12-24 — criada e construída; em revisão, esperando o OK do proprietário para juntar e publicar
+- 2026-12-24 — CI verde nos 9 grupos (um na segunda tentativa); juntada e publicada com o OK do proprietário (publicação 164, `4788c67f`)

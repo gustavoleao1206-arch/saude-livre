@@ -1,6 +1,6 @@
 # Sala de vacinação: ligar, homologar e voltar
 
-A sala por atendimento e a Visão geral da gestão (T-0111, [ADR-0074](../../../.ai/decisions/ADR-0074-sala-de-vacinacao-por-atendimento.md), contratos 0.97.0). Entra **desligada**.
+A sala por atendimento e a Visão geral da gestão (T-0111, [ADR-0074](../../../.ai/decisions/ADR-0074-sala-de-vacinacao-por-atendimento.md), contratos 0.97.0). No ar desde 24/12/2026, **ligada só na Serraria**.
 A Central de antes e a tela Aplicações continuam no ar com os mesmos dados. A comparação função a função está em [`PARIDADE.md`](./PARIDADE.md), e os doze cenários do
 pedido, em [`CENARIOS.md`](./CENARIOS.md).
 
