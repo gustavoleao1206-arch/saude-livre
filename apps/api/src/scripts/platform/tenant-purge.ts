@@ -71,6 +71,8 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['application_screening_answers'],
   ['appointment_contacts'],
   ['appointment_reservations'],
+  // ADR-0074: a transferência aponta o atendimento e as duas pessoas.
+  ['appointment_service_transfers'],
   ['audit_events'],
   ['calendar_feeds'],
   ['card_fee_rules'],

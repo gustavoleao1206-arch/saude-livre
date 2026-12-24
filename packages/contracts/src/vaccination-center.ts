@@ -91,6 +91,16 @@ export const VACCINATION_PAYMENT_FILTER_LABELS: Record<VaccinationPaymentFilter,
   unpaid: 'Em aberto',
 };
 
+/** (0.97.0, ADR-0074) A origem da dose na sala: compra da pessoa, venda para empresa ou pacote. */
+export const VACCINATION_ORIGINS = ['private', 'company', 'package'] as const;
+export const VaccinationOriginSchema = z.enum(VACCINATION_ORIGINS);
+export type VaccinationOrigin = z.infer<typeof VaccinationOriginSchema>;
+export const VACCINATION_ORIGIN_LABELS: Record<VaccinationOrigin, string> = {
+  private: 'Avulsa',
+  company: 'Convênio',
+  package: 'Pacote',
+};
+
 const search = searchText(100).default('');
 /** `null`: todas as unidades em que quem consulta pode ver a Central. */
 const unitScope = UuidSchema.nullable();
@@ -113,7 +123,11 @@ export const VaccinationQueueRequestSchema = z
     vaccineId: UuidSchema.nullable().default(null),
     /** O lote já reservado para a dose. */
     lot: searchText(60).default(''),
-    origin: z.enum(APPLICATION_ORIGIN_KINDS).nullable().default(null),
+    /** `single` é tudo o que não é pacote; (0.97.0) `private` e `company` separam a compra da pessoa e a da empresa. */
+    origin: z
+      .enum([...APPLICATION_ORIGIN_KINDS, 'private', 'company'])
+      .nullable()
+      .default(null),
     /** Só com `sales.read`. "Paga" inclui a venda quitada que teve devolução de outra dose. */
     payment: VaccinationPaymentFilterSchema.nullable().default(null),
     cursor: CursorSchema.nullable().default(null),
@@ -269,6 +283,8 @@ export const VaccinationDoseSchema = z
     number: z.number().int().min(1),
     count: z.number().int().min(1),
     origin: ApplicationOriginSchema,
+    /** (0.97.0) */
+    originKind: VaccinationOriginSchema.optional(),
     packageBalance: VaccinationPackageBalanceSchema.nullable(),
     /** A unidade em que a dose entra na fila: a do horário marcado ou, sem ele, a que vendeu. */
     unit: UnitRefSchema,
@@ -504,6 +520,11 @@ export const VaccinationHistoryRequestSchema = z
     personId: UuidSchema.nullable().default(null),
     vaccineId: UuidSchema.nullable().default(null),
     lot: searchText(60).default(''),
+    /** (0.97.0) Quem aplicou. */
+    professionalId: UuidSchema.nullable().default(null),
+    /** (0.97.0) `payment` só com `sales.read`. */
+    origin: VaccinationOriginSchema.nullable().default(null),
+    payment: VaccinationPaymentFilterSchema.nullable().default(null),
     cursor: CursorSchema.nullable().default(null),
     limit: limitSchema(25, 100),
   })

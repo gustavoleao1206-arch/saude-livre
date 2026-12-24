@@ -1,10 +1,25 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 23/12/2026 pelo Claude._
+_Atualizado em 24/12/2026 pelo Claude._
 
-## Na `develop` em 23/12/2026: Envio ao DATASUS, a tela da matriz (ADR-0075, T-0112)
+## Na `develop` em 24/12/2026: sala de vacinação por atendimento e Visão geral da gestão (ADR-0074, contratos 0.97.0, T-0111)
 
-Juntada com o OK do proprietário ("Pode publicar", 23/12), desligada; a publicação vai junto com a lista de Pacientes. **Só interface:** sem migração, sem mudança de contrato, e nada foi transmitido à RNDS.
+Juntada com o OK do proprietário ("Pode juntar", 24/12), **desligada**. Publicar, com backup, e ligar são outros OKs dele.
+
+- **A sala mostra pessoas:** uma linha por atendimento da agenda, com chegada, espera, vacinas e próximo passo. Quatro números que abrem a lista que contam, "Ver
+  próximo", busca no servidor e atualização sozinha a cada 20 segundos.
+- **O atendimento abre ao lado da fila**, em quatro etapas, com uma confirmação por dose. Se a resposta se perder, a tela confere o que houve antes de deixar repetir.
+  Outra pessoa pode assumir, com motivo e auditoria.
+- **Visão geral da gestão:** período, unidade, vacina e profissional; espera média, produtividade e o faturamento das doses aplicadas, com as unidades lado a lado.
+- **Nada foi duplicado:** a fila é a da agenda, a aplicação é a transação de sempre, e o faturamento sai da receita já reconhecida por dose.
+- **Chave por unidade:** `VACCINATION_ROOM_REDESIGN_UNITS`, vazia por padrão, por cima de `VACCINATION_CENTER_UNITS`. A Central anterior e a tela Aplicações continuam.
+- **Migração** `20261228090000_m08_transferencia_do_atendimento`: uma tabela nova, vazia. Nenhuma linha existente muda. Pede backup antes.
+- **O envio ao DATASUS continua desligado**, e a sala escreve isso. Sem responsável técnico, os retornos calculados continuam para revisão.
+- Ligar, homologar e voltar: `docs/central-vacinacao/sala/README.md`. Os 12 critérios: `docs/central-vacinacao/sala/CENARIOS.md`. Parecer: `.ai/reports/T-0111-review.md`.
+
+## No ar desde 23/12/2026 às 21h03: Envio ao DATASUS, a tela da matriz (ADR-0075, T-0112)
+
+Publicação 159 (`f86872ee`), com o OK do proprietário. **Ligada na Serraria desde as 21h30** (reinício 160); o envio à RNDS continua desligado. **Só interface:** sem migração, sem mudança de contrato, e nada foi transmitido à RNDS.
 
 - **Na unidade matriz**, uma tela nova: se dá para enviar agora e por quê, quatro totais que filtram a fila, painel com o próximo passo, e a configuração só da matriz, com
   o que a equipe resolve separado do que depende de liberação.
@@ -12,9 +27,9 @@ Juntada com o OK do proprietário ("Pode publicar", 23/12), desligada; a publica
 - **O envio continua por unidade:** cada dose sai com o CNES, a credencial e o certificado de quem aplicou. Uma credencial única para as duas é outra decisão.
 - **Roteiro:** `docs/envio-datasus/MATRIZ.md`. **Parecer:** `.ai/reports/T-0112-review.md`.
 
-## Na `develop` em 23/12/2026: lista de Pacientes nova (ADR-0073, contratos 0.96.0, T-0110)
+## No ar desde 23/12/2026 às 21h03: lista de Pacientes nova (ADR-0073, contratos 0.96.0, T-0110)
 
-Juntada com o OK do proprietário ("Pode juntar"), desligada; ele autorizou publicar em 23/12 ("Pode publicar"). Ligar é outro OK. **Sem migração.**
+Publicação 159 (`f86872ee`), com o OK do proprietário. **Ligada só na Serraria desde as 21h30** (reinício 160); Ponta Verde só com novo OK. **Sem migração.**
 
 - **A lista começa logo:** 7 pacientes inteiros em 1073 × 818 com o menu aberto (antes, 2). Busca, unidade, situação e inicial ficam na mesma tela, sem abas.
 - **Uma busca só,** por nome, CPF, telefone ou responsável, em todos os cadastros que a pessoa pode ver. Quem veio pela mãe diz isso na linha.

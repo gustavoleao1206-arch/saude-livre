@@ -39,6 +39,24 @@ export interface MockDose {
   intervalDay: string | null;
   usableUntil: string | null;
   status: "open" | "applied";
+  /** Vendida para uma empresa (convênio). */
+  company?: boolean;
+}
+/** O atendimento é o horário da agenda: as horas ficam aqui, e a dose aponta para ele. */
+export interface MockAttendance {
+  id: string;
+  personId: string;
+  unitId: string;
+  kind: "scheduled" | "fit_in" | "walk_in";
+  slotted: boolean;
+  status: NonNullable<C.VaccinationAttendance["status"]>;
+  version: number;
+  startsAt: string;
+  arrived: C.PersonStamp | null;
+  started: C.PersonStamp | null;
+  finishedAt: string | null;
+  transfers: C.VaccinationAttendanceDetail["transfers"];
+  items: { entitlementId: string; status: "open" | "applied" | "released"; applicationId: string | null }[];
 }
 export interface MockLot extends C.ApplicationLotOption {
   vaccineId: string;
@@ -85,6 +103,28 @@ export const CENTER = {
   sister: centerId(40),
   /** Ana, vendida por outro CNPJ. */
   otherCompany: centerId(41),
+
+  // A sala cheia (`room: true`, ADR-0074).
+  davi: centerId(7),
+  heitor: centerId(8),
+  rita: centerId(9),
+  /** Ana: a segunda vacina da mesma visita. */
+  anaFlu: centerId(141),
+  longThird: centerId(147),
+  heitorFlu: centerId(149),
+  heitorHexa: centerId(150),
+  anaVisit: centerId(61),
+  joseVisit: centerId(62),
+  biaVisit: centerId(164),
+  daviVisit: centerId(165),
+  longVisit: centerId(166),
+  /** Com outra pessoa da equipe. */
+  claraVisit: centerId(167),
+  /** Com quem está na sessão. */
+  heitorVisit: centerId(168),
+  ritaVisit: centerId(169),
+  /** A outra enfermeira. */
+  colleague: centerId(91),
 } as const;
 
 const VACCINES = [
@@ -96,8 +136,16 @@ const VACCINES = [
 export const plusDays = (day: string, n: number) =>
   new Date(Date.parse(`${day}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-/** `many`: mais doses em aberto, para a fila com páginas. `empty`: nenhuma dose, nenhum registro. */
-export function createCenterStore({ many = 0, empty = false }: { many?: number; empty?: boolean } = {}) {
+/**
+ * `many`: mais doses em aberto, para a fila com páginas. `empty`: nenhuma dose, nenhum registro. `room`: a sala com gente em
+ * cada etapa. `queue`: mais pessoas esperando, depois das outras.
+ */
+export function createCenterStore({
+  many = 0,
+  empty = false,
+  room = false,
+  queue = 0,
+}: { many?: number; empty?: boolean; room?: boolean; queue?: number } = {}) {
   const now = () => new Date();
   const today = C.localDateTimeOf(now(), HERE.timezone).date;
   /** Um horário de hoje que não muda de dia perto da meia-noite. */
@@ -212,6 +260,99 @@ export function createCenterStore({ many = 0, empty = false }: { many?: number; 
     );
   }
   const stamp = (userId: string, name: string, when: string) => ({ at: when, userId, name });
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const attendances: MockAttendance[] = [];
+  /** Quem chegou há `waited` minutos e, se já começou, há `inRoom` minutos na sala. */
+  const visit = (
+    id: string,
+    personId: string,
+    entitlementIds: string[],
+    { waited, inRoom, by, ...more }: { waited?: number; inRoom?: number; by?: C.PersonStamp } & Partial<MockAttendance>,
+  ) => {
+    const status =
+      inRoom !== undefined ? "in_service" : waited !== undefined ? "arrived" : (more.status ?? "scheduled");
+    const startsAt = more.startsAt ?? ago((waited ?? 0) + 1);
+    for (const d of doses)
+      if (entitlementIds.includes(d.entitlementId))
+        Object.assign(d, {
+          immediate: false,
+          appointment: { id, startsAt, status: status as "arrived" },
+          appointmentUnitId: more.unitId ?? HERE.id,
+        });
+    attendances.push({
+      id,
+      personId,
+      unitId: HERE.id,
+      kind: "scheduled",
+      slotted: true,
+      version: inRoom !== undefined ? 3 : waited !== undefined ? 2 : 1,
+      startsAt,
+      arrived: waited === undefined ? null : stamp(centerId(92), "Recepção Exemplo", ago(waited)),
+      started: inRoom === undefined ? null : { ...by!, at: ago(inRoom) },
+      finishedAt: null,
+      transfers: [],
+      items: entitlementIds.map((entitlementId) => ({ entitlementId, status: "open", applicationId: null })),
+      ...more,
+      status,
+    });
+  };
+  if (room && !empty) {
+    people.push(
+      { ...person(7, "Davi Menor Exemplo", plusDays(today, -365 * 4)), isMinor: true, guardians: people[1]!.guardians },
+      person(8, "Heitor Exemplo", "1995-07-14"),
+      person(9, "Rita Convênio Exemplo", "1979-09-02"),
+    );
+    doses.push(
+      dose(CENTER.anaFlu, CENTER.ana, CENTER.flu),
+      dose(centerId(143), CENTER.bia, CENTER.hexa),
+      dose(centerId(144), CENTER.davi, CENTER.hexa),
+      dose(centerId(145), CENTER.longName, CENTER.hexa),
+      dose(centerId(146), CENTER.longName, CENTER.flu),
+      dose(centerId(148), CENTER.clara, CENTER.flu),
+      dose(CENTER.heitorFlu, CENTER.heitor, CENTER.flu),
+      dose(CENTER.heitorHexa, CENTER.heitor, CENTER.hexa),
+      dose(centerId(151), CENTER.rita, CENTER.flu, { company: true, payment: "partial" }),
+    );
+    visit(CENTER.anaVisit, CENTER.ana, [CENTER.anaFirst, CENTER.anaFlu], { waited: 19 });
+    visit(CENTER.biaVisit, CENTER.bia, [centerId(143)], { waited: 14 });
+    visit(CENTER.daviVisit, CENTER.davi, [centerId(144)], { waited: 13 });
+    visit(CENTER.longVisit, CENTER.longName, [CENTER.late, centerId(145), centerId(146)], {
+      waited: 9,
+      kind: "walk_in",
+      slotted: false,
+    });
+    visit(CENTER.claraVisit, CENTER.clara, [centerId(148)], {
+      waited: 25,
+      inRoom: 6,
+      by: stamp(CENTER.colleague, "Enfermagem Exemplo", ""),
+    });
+    visit(CENTER.heitorVisit, CENTER.heitor, [CENTER.heitorFlu, CENTER.heitorHexa], {
+      waited: 30,
+      inRoom: 3,
+      by: stamp(session.user.id, session.user.name, ""),
+    });
+    visit(CENTER.ritaVisit, CENTER.rita, [centerId(151)], { startsAt: at(today, "16:00") });
+    // A mesma pessoa com dois horários no dia: só o código do atendimento os separa.
+    visit(centerId(170), CENTER.ana, [CENTER.anaSecond], { startsAt: at(today, "17:00") });
+    visit(centerId(171), CENTER.ana, [CENTER.anaThird], { startsAt: at(today, "17:30") });
+  }
+  for (let i = 0; i < queue; i++) {
+    const p = person(4000 + i, `Pessoa na Fila ${String(i + 1).padStart(2, "0")} Exemplo`, "1992-02-02");
+    people.push(p);
+    doses.push(dose(centerId(5000 + i), p.personId, CENTER.flu, { saleNumber: 7000 + i }));
+    visit(centerId(6000 + i), p.personId, [centerId(5000 + i)], {
+      waited: 5 - i / 60,
+      kind: "walk_in",
+      slotted: false,
+    });
+  }
+  // Os horários que a massa já tinha viram atendimentos com as mesmas doses.
+  for (const d of doses)
+    if (d.appointment && !attendances.some((a) => a.id === d.appointment!.id))
+      visit(d.appointment.id, d.personId, [d.entitlementId], {
+        startsAt: d.appointment.startsAt,
+        ...(d.appointment.status === "arrived" ? { waited: 19 } : { status: d.appointment.status }),
+      });
   const registry = { council: "COREN", number: "123456", uf: "AL" } as const;
   const forecasts: Forecast[] = empty
     ? []
@@ -289,6 +430,7 @@ export function createCenterStore({ many = 0, empty = false }: { many?: number; 
     vaccines: VACCINES,
     lots,
     doses,
+    attendances,
     forecasts,
     records: past,
     reactions: [] as Reaction[],
@@ -298,6 +440,8 @@ export function createCenterStore({ many = 0, empty = false }: { many?: number; 
     done: new Map<string, unknown>(),
     registries: { [session.user.id]: registry } as { [userId: string]: C.ProfessionalRegistry | null },
     rules: { version: "Calendário de demonstração 2026", approved: false },
+    /** O que cada dose vale na receita reconhecida, por vacina. */
+    price: "150.00",
     screening: C.ScreeningQuestionnaireSchema.parse({
       version: 1,
       questions: [

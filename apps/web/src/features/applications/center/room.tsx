@@ -37,6 +37,9 @@ import {
   useCenter,
   useVaccineOptions,
 } from "./shared";
+import { useLive } from "../room/live";
+import { RoomPanels } from "../room/panels";
+import { useRoomView } from "../room/rollout";
 import { scheduleHref } from "./links";
 import { useCountedList } from "./lists";
 import { SwitchUnit } from "./switch-unit";
@@ -48,13 +51,15 @@ type QueueItem = C.VaccinationDose & { id: string };
 
 /**
  * A fila de doses contratadas ainda não aplicadas. A mesma lista serve a Sala (hoje) e as Doses pendentes (sem horário, em
- * todas as datas): muda só o recorte inicial.
+ * todas as datas): muda só o recorte inicial. Com a sala por atendimento ligada (ADR-0074), a mesma lista é a consulta de
+ * doses por data e situação (`consult`), e a conferência abre no painel de lá.
  */
-export function RoomView({ pending = false }: { pending?: boolean }) {
+export function RoomView({ pending = false, consult = false }: { pending?: boolean; consult?: boolean }) {
   const { api, session, can } = useCenter();
   const scope = useCenterScope();
   const { params, update } = useCenterUrl();
-  const summary = useSummary();
+  const modern = useRoomView().enabled;
+  const summary = useSummary(!modern);
   const { typed, setTyped, search } = useSearch(pending ? "pendentes" : "sala");
   const canApply = can("applications.write");
   const canSell = can("sales.read");
@@ -74,7 +79,7 @@ export function RoomView({ pending = false }: { pending?: boolean }) {
   const payment = canSell ? oneOf(C.VACCINATION_PAYMENT_FILTERS, params.get("pagamento")) : null;
   const lot = params.get("lote") ?? "";
   // Quem não aplica chega pelo atalho à linha da dose, e não à conferência.
-  const only = linked && !canApply ? linked : null;
+  const only = linked && !canApply && !params.get("atendimento") ? linked : null;
 
   const { list, meta, fresh } = useCountedList(
     useCallback(
@@ -102,7 +107,12 @@ export function RoomView({ pending = false }: { pending?: boolean }) {
       },
       [api, scope.unitId, status, period, range, from, to, focus, search, only, vaccineId, lot, origin, payment],
     ),
+    scope.unitId,
   );
+  // Com a sala por atendimento, as doses também se atualizam sozinhas, menos na busca por CPF, que conta no limite da hora.
+  useLive(() => {
+    if (modern && search.replace(/\D/g, "").length !== 11) list.refresh();
+  });
   const seen = useMemo(() => list.items.map((i) => i.vaccine), [list.items]);
   const vaccines = useVaccineOptions(seen);
   const today = meta?.today ?? C.localDateTimeOf(new Date(), scope.timezone).date;
@@ -192,7 +202,15 @@ export function RoomView({ pending = false }: { pending?: boolean }) {
       view={pending ? "pendentes" : "sala"}
       subtitle={longDay(today)}
       action={
-        canApply && !scope.all ? (
+        consult ? (
+          <Button
+            variant="outline"
+            className="bg-card"
+            onClick={() => update({ situacao: null, periodo: null, de: null, ate: null, foco: null, origem: null })}
+          >
+            Voltar à fila de hoje
+          </Button>
+        ) : canApply && !scope.all && !modern ? (
           <NextPatient key={session.activeUnitId} waiting={summary.data?.indicators.waiting} />
         ) : can("appointments.manage") ? (
           <Button asChild>
@@ -204,13 +222,13 @@ export function RoomView({ pending = false }: { pending?: boolean }) {
         ) : undefined
       }
     >
-      {!pending && (
+      {!pending && !consult && (
         <Indicators
           state={summary}
           active={focus === "waiting" ? "waiting" : payment === "paid" && period === "all" ? "paid" : undefined}
         />
       )}
-      {scope.all && canApply && (
+      {scope.all && canApply && !modern && (
         <Note>
           Você está vendo todas as unidades. Para conferir uma dose, o sistema pede a unidade em que ela vai ser
           aplicada.
@@ -360,7 +378,15 @@ export function RoomView({ pending = false }: { pending?: boolean }) {
           onThere={canApply ? (entitlementId, unit) => setMoving({ entitlementId, unit }) : undefined}
         />
       )}
-      {linked && canApply && (
+      {modern && (
+        <RoomPanels
+          rows={[]}
+          onChanged={() => {
+            list.refresh();
+          }}
+        />
+      )}
+      {!modern && linked && canApply && (
         <DosePanel
           key={linked}
           entitlementId={linked}

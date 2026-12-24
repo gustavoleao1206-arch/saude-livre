@@ -4858,6 +4858,23 @@ model AppointmentItem {
   @@map("appointment_items")
 }
 
+/// (ADR-0074) Quem assumiu o atendimento de outra pessoa (só inclusão). O responsável de agora é o da última linha.
+model AppointmentServiceTransfer {
+  tenantId      String   @map("tenant_id") @db.Uuid
+  id            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  appointmentId String   @map("appointment_id") @db.Uuid
+  seq           Int
+  fromUserId    String   @map("from_user_id") @db.Uuid
+  toUserId      String   @map("to_user_id") @db.Uuid
+  /// shift_change | absence | support | wrong_start
+  reason        String
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, appointmentId, seq], map: "appointment_service_transfers_seq_key")
+  @@map("appointment_service_transfers")
+}
+
 /// Reserva de uma dose no estoque (AG3), pelos movimentos do razão; fecha uma vez.
 model AppointmentReservation {
   tenantId          String    @map("tenant_id") @db.Uuid

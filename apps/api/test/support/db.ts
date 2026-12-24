@@ -226,6 +226,8 @@ export const TENANT_TABLES = [
   'appointment_items',
   'appointment_reservations',
   'appointment_contacts',
+  // ADR-0074: quem assumiu o atendimento de outra pessoa.
+  'appointment_service_transfers',
   'outbound_messages',
   'outbound_message_events',
   // ADR-0034: o que o webhook guarda para a rede em encerramento.

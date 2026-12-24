@@ -144,7 +144,7 @@ export class DoseContextService {
   }
 
   /** As doses que a pessoa já recebeu, na rede toda e fora dela: a segurança da próxima depende de ver todas. */
-  private async history(
+  async history(
     tx: TenantTransactionClient,
     aliases: readonly string[],
     vaccineId: string,
@@ -195,7 +195,7 @@ export class DoseContextService {
   }
 
   /** Só o que está registrado: reações, triagem de risco e a mesma vacina há poucos dias. */
-  private async alerts(
+  async alerts(
     tx: TenantTransactionClient,
     aliases: readonly string[],
     vaccineId: string,
@@ -242,7 +242,7 @@ export class DoseContextService {
   }
 
   /** Quem comprou e quem responde pelo pagamento: os nomes só para quem lê as vendas da unidade que vendeu. */
-  private async sale(
+  async sale(
     tx: TenantTransactionClient,
     entitlementId: string,
     showsPeople: boolean,
@@ -269,7 +269,7 @@ export class DoseContextService {
     };
   }
 
-  private async term(tx: TenantTransactionClient, entitlementId: string): Promise<VaccinationTermStatus> {
+  async term(tx: TenantTransactionClient, entitlementId: string): Promise<VaccinationTermStatus> {
     const [r] = await tx.$queryRaw<{ status: string }[]>`
       SELECT t.status FROM package_term_documents t
         JOIN dose_entitlements e ON e.tenant_id = t.tenant_id AND e.sale_item_id = t.sale_item_id

@@ -1,52 +1,18 @@
 "use client";
 import Link from "next/link";
 import { useEffect, type MouseEvent, type ReactNode } from "react";
-import {
-  AlarmClock,
-  Building2,
-  CalendarDays,
-  ClipboardList,
-  HeartPulse,
-  History,
-  IdCard,
-  LayoutDashboard,
-  Network,
-  Syringe,
-} from "lucide-react";
-import type { PermissionCode } from "@sl/contracts";
+import { Building2, CalendarDays, Network } from "lucide-react";
 import { cn } from "cn";
 import { EmptyState } from "@/components/ds/empty-state";
 import { Button } from "@/components/ui/button";
 import { Loading } from "@/features/finance/workspace/ui";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useSession } from "@/lib/session/session-provider";
+import { RoomFrame } from "../room/frame";
+import { useRoomView } from "../room/rollout";
+import { allowedViews, seesCenter } from "./areas";
 import { useCenterView } from "./rollout";
 import { type CenterView, useCenterScope, useCenterUrl, viewHref } from "./url";
-
-interface ViewInfo {
-  id: CenterView;
-  label: string;
-  icon: typeof Syringe;
-  /** Dados clínicos: quem só vende e agenda vê a fila e os retornos. */
-  needs?: readonly PermissionCode[];
-}
-const CLINICAL = ["applications.read", "applications.write"] as const;
-const VIEWS: readonly ViewInfo[] = [
-  { id: "visao", label: "Visão geral", icon: LayoutDashboard },
-  { id: "sala", label: "Sala de vacinação", icon: Syringe },
-  { id: "retornos", label: "Aprazamentos", icon: AlarmClock },
-  { id: "carteira", label: "Carteira digital", icon: IdCard, needs: ["applications.read"] },
-  { id: "pendentes", label: "Doses pendentes", icon: ClipboardList },
-  { id: "reacoes", label: "Reações e intercorrências", icon: HeartPulse, needs: ["applications.read"] },
-  { id: "historico", label: "Histórico", icon: History, needs: ["applications.read"] },
-];
-const holds = (permissions: readonly PermissionCode[], codes: readonly PermissionCode[]) =>
-  codes.some((c) => permissions.includes(c));
-/** Quem aplica ou lê aplicações, e a recepção, que vende e agenda. A API confere de novo. */
-export const seesCenter = (permissions: readonly PermissionCode[]) =>
-  holds(permissions, CLINICAL) || (permissions.includes("sales.read") && permissions.includes("appointments.manage"));
-export const allowedViews = (permissions: readonly PermissionCode[]) =>
-  VIEWS.filter((v) => !v.needs || holds(permissions, v.needs));
 
 /** Sem acesso, ou antes de o navegador conhecer o endereço, a moldura responde no lugar da tela. */
 export function CenterGate({ children }: { children: ReactNode }) {
@@ -80,25 +46,28 @@ export function CenterGate({ children }: { children: ReactNode }) {
 function UnitReset() {
   const { update } = useCenterUrl();
   useEffect(() => {
-    const reset = () => update({ entitlementId: null, registro: null, reacao: null, escopo: null });
+    const reset = () => update({ entitlementId: null, atendimento: null, registro: null, reacao: null, escopo: null });
     window.addEventListener("unit-did-change", reset);
     return () => window.removeEventListener("unit-did-change", reset);
   }, [update]);
   return null;
 }
 
-export function CenterFrame({
-  view,
-  subtitle,
-  action,
-  children,
-}: {
+export interface CenterFrameProps {
   view: CenterView;
   /** O que a tela mostra agora, depois da unidade. */
   subtitle?: ReactNode;
   action?: ReactNode;
+  /** Falso quando a ação principal da tela já é "Ver agenda". */
+  agenda?: boolean;
   children: ReactNode;
-}) {
+}
+/** A moldura das sete áreas: a da sala nova (ADR-0074) nas unidades ligadas, e a anterior nas outras. */
+export function CenterFrame(props: CenterFrameProps) {
+  return useRoomView().enabled ? <RoomFrame {...props} /> : <PreviousFrame {...props} />;
+}
+function PreviousFrame({ view, subtitle, action, children }: CenterFrameProps) {
+  const room = useRoomView();
   const scope = useCenterScope();
   const center = useCenterView();
   const s = useSession();
@@ -134,7 +103,19 @@ export function CenterFrame({
           className="min-h-6 underline underline-offset-2 hover:text-foreground"
         >
           Usar a tela anterior de Aplicações
-        </button>{" "}
+        </button>
+        {room.available && (
+          <>
+            {" · "}
+            <button
+              type="button"
+              onClick={room.toggle}
+              className="min-h-6 underline underline-offset-2 hover:text-foreground"
+            >
+              Usar a Central nova
+            </button>
+          </>
+        )}{" "}
         · os dados são os mesmos
       </p>
     </div>

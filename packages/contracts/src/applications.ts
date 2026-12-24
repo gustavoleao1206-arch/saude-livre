@@ -375,6 +375,11 @@ export const ApplicationCreateRequestSchema = z
     /** (0.90.0) Observações do atendimento e orientações dadas à pessoa (guardadas cifradas). */
     notes: nullableFormField(cleanMultilineText(3, 2000)).default(null),
     guidance: nullableFormField(cleanMultilineText(3, 2000)).default(null),
+    /**
+     * (0.97.0, ADR-0074) O atendimento em que a dose foi aplicada. A API confere que ele está em andamento, é da mesma pessoa e
+     * unidade, e está com quem registra. Ausente, como antes.
+     */
+    appointmentId: UuidSchema.nullable().default(null),
   })
   .meta({ id: 'ApplicationCreateRequest' });
 export type ApplicationCreateRequest = z.input<typeof ApplicationCreateRequestSchema>;

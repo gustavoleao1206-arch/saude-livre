@@ -3,13 +3,17 @@ import { useEffect } from "react";
 import { useSession } from "@/lib/session/session-provider";
 import { ApplicationsPage } from "../queue";
 import { CardView } from "./card-view";
-import { allowedViews, CenterGate } from "./frame";
+import { allowedViews } from "./areas";
+import { CenterGate } from "./frame";
 import { HistoryView } from "./history-view";
 import { OverviewView } from "./overview-view";
 import { ReactionsView } from "./reactions-view";
 import { ReturnsView } from "./returns-view";
 import { useCenterView } from "./rollout";
 import { RoomView } from "./room";
+import { useRoomView } from "../room/rollout";
+import { ManagementView } from "../room/overview-view";
+import { AttendanceRoom } from "../room/room-view";
 import { CENTER_VIEWS, type CenterView, oneOf, useCenterUrl, validId } from "./url";
 
 /**
@@ -40,7 +44,7 @@ export function VaccinationCenterEntry({ entitlementId }: { entitlementId?: stri
     </CenterGate>
   );
 }
-const VIEWS: Record<CenterView, () => React.JSX.Element> = {
+const PREVIOUS: Record<CenterView, () => React.JSX.Element> = {
   visao: OverviewView,
   sala: () => <RoomView key="sala" />,
   pendentes: () => <RoomView key="pendentes" pending />,
@@ -49,7 +53,14 @@ const VIEWS: Record<CenterView, () => React.JSX.Element> = {
   reacoes: ReactionsView,
   historico: HistoryView,
 };
+/** (ADR-0074) A sala por atendimento e a Visão geral da gestão; as outras áreas são as mesmas, na moldura nova. */
+const NEW: Record<CenterView, () => React.JSX.Element> = {
+  ...PREVIOUS,
+  visao: ManagementView,
+  sala: () => <AttendanceRoom key="sala" />,
+};
 function Views() {
+  const room = useRoomView();
   const s = useSession();
   const { params, update } = useCenterUrl();
   const allowed = allowedViews(s.permissions).map((v) => v.id);
@@ -67,6 +78,6 @@ function Views() {
   useEffect(() => {
     if (denied) update({ aba: view });
   }, [denied, update, view]);
-  const View = VIEWS[view];
-  return <View key={view} />;
+  const View = (room.enabled ? NEW : PREVIOUS)[view];
+  return <View key={`${view}:${room.enabled}`} />;
 }

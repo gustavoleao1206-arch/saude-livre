@@ -21,55 +21,6 @@ export function OverviewView() {
   const d = summary.data;
   const today = d?.today ?? C.localDateTimeOf(new Date(), scope.timezone).date;
   const clinical = can("applications.read") || can("applications.write");
-  const attention: {
-    key: string;
-    /** Nulo: quem está vendo não tem acesso a este número, e a linha não aparece. */
-    n: number | null;
-    text: string;
-    tone: Tone;
-    view: CenterView;
-    values: Record<string, string>;
-  }[] = d
-    ? [
-        {
-          key: "previous",
-          n: d.period.previous,
-          text: d.period.previous === 1 ? "dose com data em dia anterior" : "doses com data em dias anteriores",
-          tone: "danger",
-          view: "sala",
-          values: { periodo: "previous" },
-        },
-        {
-          key: "undated",
-          n: d.period.undated,
-          text: d.period.undated === 1 ? "dose contratada sem data" : "doses contratadas sem data",
-          tone: "warning",
-          view: "sala",
-          values: { periodo: "undated" },
-        },
-        {
-          key: "review",
-          n: d.forecastsToReview,
-          text:
-            d.forecastsToReview === 1 ? "data de retorno esperando validação" : "datas de retorno esperando validação",
-          tone: "warning",
-          view: "retornos",
-          values: { ver: "review" },
-        },
-        {
-          key: "followup",
-          n: d.reactionsToFollowUp,
-          text:
-            d.reactionsToFollowUp === 1
-              ? "reação com contato para hoje ou atrasado"
-              : "reações com contato para hoje ou atrasado",
-          tone: "danger",
-          view: "reacoes",
-          values: { situacao: "contato" },
-        },
-      ]
-    : [];
-  const shown = attention.flatMap(({ n, ...a }) => (n === null ? [] : [{ ...a, n }]));
   return (
     <CenterFrame
       view="visao"
@@ -95,55 +46,7 @@ export function OverviewView() {
             Atualizado em {dayAndHour(d.asOf, scope.timezone)}. Uma dose pode estar em mais de um número (paga, com
             horário e atrasada): os números não se somam.
           </p>
-          <div className="grid items-start gap-4 @4xl:grid-cols-2">
-            <Panel title="Pede atenção">
-              <ul className="divide-y">
-                {shown.map((a) => (
-                  <li key={a.key} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-sm">
-                    <span className="flex min-w-0 items-center gap-3">
-                      <Chip tone={a.n ? a.tone : "neutral"}>{a.n.toLocaleString("pt-BR")}</Chip>
-                      <span>{a.text}</span>
-                    </span>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-9"
-                      disabled={!a.n || (a.view === "reacoes" && !can("applications.read"))}
-                      aria-label={`Ver ${a.text}`}
-                      onClick={() => go(a.view, a.values)}
-                    >
-                      Ver
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            </Panel>
-            <Panel title="Doses contratadas em aberto">
-              <ul className="divide-y">
-                {C.VACCINATION_QUEUE_STATUSES.map((s) => (
-                  <li key={s} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-sm">
-                    <span>
-                      <span className="font-medium">{C.VACCINATION_QUEUE_STATUS_LABELS[s]}</span>
-                      <span className="block text-xs text-muted-foreground">{STATUS_HINTS[s]}</span>
-                    </span>
-                    <span className="flex items-center gap-3">
-                      <strong className="tabular-nums">{d.status[s].toLocaleString("pt-BR")}</strong>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-9"
-                        disabled={!d.status[s]}
-                        aria-label={`Ver ${C.VACCINATION_QUEUE_STATUS_LABELS[s].toLowerCase()}`}
-                        onClick={() => go("sala", { situacao: s, periodo: "all" })}
-                      >
-                        Ver
-                      </Button>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </Panel>
-          </div>
+          <Pending summary={d} />
           {scope.all && (
             <Panel title="Por unidade">
               <CenterTable
@@ -203,19 +106,127 @@ export function OverviewView() {
           )}
         </>
       )}
-      <nav aria-label="Outras áreas ligadas à vacinação" className="flex flex-wrap gap-2 text-sm">
-        {RELATED.filter((l) => can(l.needs)).map((l) => (
-          <Button key={l.href} asChild variant="outline" size="sm" className="h-9 bg-card">
-            <Link href={l.href}>{l.label}</Link>
-          </Button>
-        ))}
-      </nav>
+      <Related />
       {!clinical && (
         <p className="text-xs text-muted-foreground">
           Carteira, reações e histórico têm dados de saúde e aparecem só para quem aplica ou lê aplicações.
         </p>
       )}
     </CenterFrame>
+  );
+}
+/** O que pede atenção e as doses em aberto por situação: cada linha abre a lista que ela conta. */
+export function Pending({ summary: d }: { summary: C.VaccinationSummary }) {
+  const { can } = useCenter();
+  const { go } = useCenterUrl();
+  const attention: {
+    key: string;
+    /** Nulo: quem está vendo não tem acesso a este número, e a linha não aparece. */
+    n: number | null;
+    text: string;
+    tone: Tone;
+    view: CenterView;
+    values: Record<string, string>;
+  }[] = [
+    {
+      key: "previous",
+      n: d.period.previous,
+      text: d.period.previous === 1 ? "dose com data em dia anterior" : "doses com data em dias anteriores",
+      tone: "danger",
+      view: "sala",
+      values: { periodo: "previous" },
+    },
+    {
+      key: "undated",
+      n: d.period.undated,
+      text: d.period.undated === 1 ? "dose contratada sem data" : "doses contratadas sem data",
+      tone: "warning",
+      view: "sala",
+      values: { periodo: "undated" },
+    },
+    {
+      key: "review",
+      n: d.forecastsToReview,
+      text: d.forecastsToReview === 1 ? "data de retorno esperando validação" : "datas de retorno esperando validação",
+      tone: "warning",
+      view: "retornos",
+      values: { ver: "review" },
+    },
+    {
+      key: "followup",
+      n: d.reactionsToFollowUp,
+      text:
+        d.reactionsToFollowUp === 1
+          ? "reação com contato para hoje ou atrasado"
+          : "reações com contato para hoje ou atrasado",
+      tone: "danger",
+      view: "reacoes",
+      values: { situacao: "contato" },
+    },
+  ];
+  const shown = attention.flatMap(({ n, ...a }) => (n === null ? [] : [{ ...a, n }]));
+  return (
+    <div className="grid items-start gap-4 @4xl:grid-cols-2">
+      <Panel title="Pede atenção">
+        <ul className="divide-y">
+          {shown.map((a) => (
+            <li key={a.key} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-sm">
+              <span className="flex min-w-0 items-center gap-3">
+                <Chip tone={a.n ? a.tone : "neutral"}>{a.n.toLocaleString("pt-BR")}</Chip>
+                <span>{a.text}</span>
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-9"
+                disabled={!a.n || (a.view === "reacoes" && !can("applications.read"))}
+                aria-label={`Ver ${a.text}`}
+                onClick={() => go(a.view, a.values)}
+              >
+                Ver
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </Panel>
+      <Panel title="Doses contratadas em aberto">
+        <ul className="divide-y">
+          {C.VACCINATION_QUEUE_STATUSES.map((s) => (
+            <li key={s} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-sm">
+              <span>
+                <span className="font-medium">{C.VACCINATION_QUEUE_STATUS_LABELS[s]}</span>
+                <span className="block text-xs text-muted-foreground">{STATUS_HINTS[s]}</span>
+              </span>
+              <span className="flex items-center gap-3">
+                <strong className="tabular-nums">{d.status[s].toLocaleString("pt-BR")}</strong>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-9"
+                  disabled={!d.status[s]}
+                  aria-label={`Ver ${C.VACCINATION_QUEUE_STATUS_LABELS[s].toLowerCase()}`}
+                  onClick={() => go("sala", { situacao: s, periodo: "all" })}
+                >
+                  Ver
+                </Button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </Panel>
+    </div>
+  );
+}
+export function Related() {
+  const { can } = useCenter();
+  return (
+    <nav aria-label="Outras áreas ligadas à vacinação" className="flex flex-wrap gap-2 text-sm">
+      {RELATED.filter((l) => can(l.needs)).map((l) => (
+        <Button key={l.href} asChild variant="outline" size="sm" className="h-9 bg-card">
+          <Link href={l.href}>{l.label}</Link>
+        </Button>
+      ))}
+    </nav>
   );
 }
 const STATUS_HINTS: Record<C.VaccinationQueueStatus, string> = {

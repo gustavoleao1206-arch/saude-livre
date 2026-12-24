@@ -411,6 +411,24 @@ export const PROBLEM_CODES = [
     status: 409,
     message: 'Outra pessoa já anotou neste caso. Leia a anotação nova antes de gravar.',
   },
+  /** (0.97.0, ADR-0074) O registro da dose dentro de um atendimento. */
+  {
+    code: 'attendance.not_in_service',
+    status: 409,
+    message: 'Este atendimento não está em andamento. Volte à fila e confira a situação dele.',
+  },
+  {
+    code: 'attendance.taken',
+    status: 409,
+    message: 'Outra pessoa está com este atendimento. Assuma o atendimento antes de registrar a dose.',
+  },
+  {
+    code: 'attendance.mismatch',
+    status: 422,
+    message:
+      'Esta dose não é da pessoa deste atendimento, ou é de outra unidade. Confira o paciente antes de continuar.',
+    field: 'appointmentId',
+  },
   /** (0.10.0, ADR-0014) Dose de outro local já anulada. */
   {
     code: 'external_dose.already_voided',

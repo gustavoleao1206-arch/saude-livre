@@ -954,6 +954,9 @@ const cursorDe = (m: Mundo, dono: Lado, lista: NameCursorList, id: string): stri
 /** O mês corrente do relógio do teste (`AAAA-MM`). */
 const mesDe = (m: Mundo): string => m.t.clock.now().toISOString().slice(0, 7);
 
+/** (ADR-0074) A Visão geral pede o período. */
+const PERIODO_DA_CENTRAL = { from: '2026-01-01', to: '2026-12-31' };
+
 /** Cursor da outra rede: recusado como inválido, igual para um registro dela ou um id qualquer. */
 async function cursorAlheio(
   m: Mundo,
@@ -1054,14 +1057,21 @@ async function cursorAlheio(
     vaccination_applications: '/vaccination-center/applications/query',
     vaccination_returns: '/vaccination-center/returns/query',
     adverse_events: '/vaccination-center/reactions/query',
+    // ADR-0074: a sala por atendimento e o faturamento das doses.
+    vaccination_attendances: '/vaccination-center/room/query',
+    vaccination_revenue: '/vaccination-center/overview/revenue',
   }[lista];
   const alvo = await comoInexistente(
     v,
     contexto,
     (id) => {
       const cursor = cursorDe(m, vic, lista, id);
-      return /\/(search|query)$/.test(rota)
-        ? atk.admin.post(rota, { cursor, ...(rota.startsWith('/vaccination-center') ? { unitId: null } : {}) })
+      return /\/(search|query|revenue)$/.test(rota)
+        ? atk.admin.post(rota, {
+            cursor,
+            ...(rota.startsWith('/vaccination-center') ? { unitId: null } : {}),
+            ...(lista === 'vaccination_revenue' ? PERIODO_DA_CENTRAL : {}),
+          })
         : atk.admin.get(`${rota}${rota.includes('?') ? '&' : '?'}cursor=${cursor}`);
     },
     idDaVitima,
@@ -7111,6 +7121,122 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         'conferência da dose de outro tenant',
         (id) => atk.admin.get(`/vaccination-center/doses/${id}?unitId=${atk.unitId}`, { csrf: true }),
         vic.comercial.direitoId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  // A sala por atendimento e a Visão geral (ADR-0074).
+  'POST /vaccination-center/room/query': {
+    acesso: CENTRAL_FILA,
+    inocua: () => ({ caminho: '/vaccination-center/room/query', corpo: { unitId: rnd() }, status: [400] }),
+    tenant: async (m, v, atk, vic) => {
+      const caminho = '/vaccination-center/room/query';
+      for (const stage of ['waiting', 'in_service', 'expected', 'purchase']) {
+        semIdsDe(v, `${caminho} ${stage}`, await atk.admin.post(caminho, { unitId: null, stage }), vic);
+      }
+      const started = { unitId: null, stage: 'started', ...PERIODO_DA_CENTRAL };
+      semIdsDe(v, `${caminho} started`, await atk.admin.post(caminho, started), vic);
+      await unidadeAlheia(v, 'sala da unidade de outro tenant', (unitId) => atk.admin.post(caminho, { unitId }), vic);
+      await cursorAlheio(
+        m,
+        v,
+        'cursor da sala de outro tenant',
+        atk,
+        vic,
+        'vaccination_attendances',
+        vic.agenda.agendamentoId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /vaccination-center/attendances/{id}': {
+    acesso: CENTRAL_FILA,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/vaccination-center/attendances/${rnd()}`, status: [404] }),
+    tenant: async (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'atendimento de outro tenant',
+        atk.admin,
+        'get',
+        (id) => `/vaccination-center/attendances/${id}`,
+        vic.agenda.agendamentoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /vaccination-center/attendances/{id}/transfer': {
+    acesso: APLIC_ESCREVER,
+    inocua: () => ({
+      caminho: `/vaccination-center/attendances/${rnd()}/transfer`,
+      corpo: {},
+      status: [400],
+      idempotente: true,
+    }),
+    tenant: async (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'assumir o atendimento de outro tenant',
+        atk.admin,
+        'post',
+        (id) => `/vaccination-center/attendances/${id}/transfer`,
+        vic.agenda.agendamentoId,
+        { version: 1, reason: 'support' },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /vaccination-center/doses/{id}/outcome': {
+    acesso: APLIC_ESCREVER,
+    inocua: () => ({ caminho: `/vaccination-center/doses/${rnd()}/outcome?unitId=${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'situação da dose de outro tenant',
+        (id) => atk.admin.get(`/vaccination-center/doses/${id}/outcome?unitId=${atk.unitId}`),
+        vic.comercial.direitoId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /vaccination-center/professionals': {
+    acesso: CENTRAL_FILA,
+    inocua: () => ({ caminho: '/vaccination-center/professionals', status: [200] }),
+    tenant: async (_m, v, atk, vic) =>
+      semIdsDe(
+        v,
+        'GET /vaccination-center/professionals',
+        await atk.admin.get('/vaccination-center/professionals'),
+        vic,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /vaccination-center/overview': {
+    acesso: PAINEL,
+    inocua: () => ({ caminho: '/vaccination-center/overview', corpo: { unitId: rnd() }, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const pedir = (unitId: string | null, mais = {}) =>
+        atk.admin.post('/vaccination-center/overview', { unitId, ...PERIODO_DA_CENTRAL, ...mais });
+      semIdsDe(v, 'POST /vaccination-center/overview', await pedir(null), vic);
+      await unidadeAlheia(v, 'Visão geral da unidade de outro tenant', (unitId) => pedir(unitId), vic);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /vaccination-center/overview/revenue': {
+    acesso: PAINEL,
+    inocua: () => ({ caminho: '/vaccination-center/overview/revenue', corpo: { unitId: rnd() }, status: [400] }),
+    tenant: async (m, v, atk, vic) => {
+      const pedir = (unitId: string | null) =>
+        atk.admin.post('/vaccination-center/overview/revenue', { unitId, ...PERIODO_DA_CENTRAL });
+      semIdsDe(v, 'POST /vaccination-center/overview/revenue', await pedir(null), vic);
+      await unidadeAlheia(v, 'faturamento das doses da unidade de outro tenant', pedir, vic);
+      await cursorAlheio(
+        m,
+        v,
+        'cursor do faturamento de outro tenant',
+        atk,
+        vic,
+        'vaccination_revenue',
+        (await centralDe(m, vic)).aplicacaoId,
       );
     },
     contencao: na(SEM_ALVO),

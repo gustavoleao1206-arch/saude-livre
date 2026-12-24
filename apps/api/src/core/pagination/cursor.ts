@@ -60,6 +60,9 @@ export type NameCursorList =
   | 'vaccination_applications'
   | 'vaccination_returns'
   | 'adverse_events'
+  // (ADR-0074) A fila por atendimento e os lançamentos do faturamento das doses.
+  | 'vaccination_attendances'
+  | 'vaccination_revenue'
   | 'client_companies'
   | 'company_contracts'
   // (ADR-0067)

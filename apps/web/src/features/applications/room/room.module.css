@@ -1,0 +1,358 @@
+/* A sala por atendimento (ADR-0074). O roxo existe só aqui: pacotes e previsões, sempre com o texto ao lado. A largura que vale
+   é a da área útil (`@container`), e não a da janela, porque o menu lateral pode estar aberto. */
+.room,
+.plan {
+  --plan: #5a3f94;
+  --plan-soft: #f2eefb;
+  --plan-line: #cfc2ec;
+}
+:global(.dark) .room,
+:global(.dark) .plan {
+  --plan: #cdbdf3;
+  --plan-soft: #2c2347;
+  --plan-line: #56468a;
+}
+.plan {
+  background: var(--plan-soft);
+  color: var(--plan);
+}
+.ruler {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  display: flex;
+  gap: 0.5rem;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+/* Os quatro indicadores: uma linha no computador, 2 × 2 quando aperta. */
+.indicators {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.indicator {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 4rem;
+  align-items: center;
+  gap: 0.625rem;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 0.625rem;
+  background: var(--card);
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+  outline: none;
+  box-shadow: 0 1px 2px rgb(14 33 61 / 5%);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.indicator::before {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 0.25rem;
+  background: var(--tone, var(--border));
+  content: "";
+}
+.indicator:hover {
+  border-color: color-mix(in srgb, var(--primary) 55%, transparent);
+}
+.indicator:focus-visible {
+  box-shadow: 0 0 0 2px var(--ring);
+}
+.indicator[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: var(--secondary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+.number {
+  min-width: 1.75rem;
+  font-size: 1.625rem;
+  font-weight: 700;
+  line-height: 2rem;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+@container (min-width: 42rem) {
+  .indicators {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+}
+
+/* A fila: uma linha por atendimento. As colunas são as mesmas em todas as linhas, para o olho descer reto. As da hora, do
+   tempo e da ação têm a largura do que cada lista mostra: o que sobra fica para o nome e a vacina. O Chrome do Linux desenha
+   a letra uns 6% mais larga que o do Mac: sem folga o texto quebra, e a linha passa de 72 px. */
+.queue {
+  --when: 5.25rem;
+  --main: 1.29fr;
+  --time: 5rem;
+  --action: 11.5rem;
+}
+.queue[data-stage="waiting"],
+.queue[data-stage="in_service"],
+.queue[data-stage="started"] {
+  --action: 7.25rem;
+}
+.queue[data-stage="in_service"] {
+  --when: 5rem;
+  --time: 5.75rem;
+  --action: 7.75rem;
+}
+.queue[data-stage="expected"] {
+  --when: 4.125rem;
+  --main: 1.5fr;
+  --time: 4.75rem;
+  --action: 10.25rem;
+}
+.queue,
+.queue thead,
+.queue tbody {
+  display: block;
+  width: 100%;
+}
+.queue tr {
+  display: grid;
+  grid-template-columns: var(--when) minmax(0, var(--main)) minmax(0, 1fr) var(--time) var(--action);
+  grid-template-areas:
+    "when main doses time action"
+    "more more more more more";
+  column-gap: 0.5rem;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  padding-inline: 1rem 0.75rem;
+}
+.queue thead tr {
+  position: sticky;
+  top: 5rem;
+  z-index: 1;
+  min-height: 2rem;
+  border-top-left-radius: 0.75rem;
+  border-top-right-radius: 0.75rem;
+  background: var(--card);
+}
+.queue th {
+  padding: 0.375rem 0;
+  text-align: left;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.queue tbody tr {
+  min-height: 4rem;
+  padding-block: 0.3125rem;
+}
+.queue tbody tr:last-child {
+  border-bottom: 0;
+}
+.queue tbody tr:hover {
+  background: color-mix(in srgb, var(--muted) 50%, transparent);
+}
+.queue tbody tr[data-open="true"] {
+  background: var(--secondary);
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+.queue td {
+  min-width: 0;
+  padding: 0;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+.queue [data-cell="when"] {
+  grid-area: when;
+  font-variant-numeric: tabular-nums;
+}
+.queue [data-cell="main"] {
+  grid-area: main;
+}
+.queue [data-cell="doses"] {
+  grid-area: doses;
+}
+.queue [data-cell="time"] {
+  grid-area: time;
+  font-variant-numeric: tabular-nums;
+}
+.queue [data-cell="action"] {
+  grid-area: action;
+}
+.queue [data-cell="more"] {
+  grid-area: more;
+  padding-top: 0.5rem;
+}
+.name {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 0.9375rem;
+  font-weight: 650;
+  line-height: 1.25rem;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+/* Numa linha só: a altura do atendimento não depende da largura da letra. */
+.dose {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  white-space: nowrap;
+}
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem;
+}
+@container (min-width: 60rem) {
+  .queue tr {
+    grid-template-columns: 6rem minmax(0, 1.3fr) minmax(0, 1.1fr) 8rem var(--action);
+    column-gap: 1rem;
+  }
+}
+/* Com o menu aberto em 1073 px falta largura: a dose, a origem e o "+1 dose" ficam só com o texto. */
+@container (min-width: 42rem) and (max-width: 59.99rem) {
+  .dose {
+    gap: 0.25rem;
+  }
+  .dose svg {
+    display: none;
+  }
+  .dose [data-origin] {
+    padding-inline: 0.25rem;
+  }
+  .dose button {
+    text-decoration-line: underline;
+  }
+  .queue[data-stage="expected"] .actions > :first-child {
+    padding-inline: 0.5rem;
+  }
+}
+/* Celular e tablet com o menu aberto: um bloco por atendimento. */
+@container (max-width: 41.99rem) {
+  .queue thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .queue tr {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "main time"
+      "doses doses"
+      "when action"
+      "more more";
+    row-gap: 0.375rem;
+    padding: 0.75rem 1rem;
+  }
+  .queue tbody tr {
+    padding-block: 0.625rem;
+  }
+  .queue [data-cell="time"] {
+    align-self: start;
+    text-align: right;
+  }
+  .queue [data-cell="when"] > * {
+    display: inline;
+  }
+  .queue [data-cell="when"] > * + *::before {
+    content: " · ";
+  }
+}
+
+/* O painel do atendimento. */
+.steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.25rem;
+}
+.steps li {
+  border-top: 3px solid var(--border);
+  padding-top: 0.375rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1rem;
+  color: var(--muted-foreground);
+}
+.steps li[data-state="done"] {
+  border-color: var(--success);
+  color: var(--success);
+}
+.steps li[aria-current="step"] {
+  border-color: var(--primary);
+  color: var(--foreground);
+}
+
+/* Os números da gestão: cada um abre os registros que ele conta. */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.tile {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--tone, var(--border));
+  border-radius: 0.625rem;
+  background: var(--card);
+  padding: 0.625rem 0.75rem;
+  text-align: left;
+  outline: none;
+}
+a.tile:hover,
+button.tile:hover {
+  border-color: color-mix(in srgb, var(--primary) 55%, transparent);
+  border-top-color: var(--tone, var(--primary));
+}
+.tile:focus-visible {
+  box-shadow: 0 0 0 2px var(--ring);
+}
+@container (min-width: 42rem) {
+  .tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+}
+
+/* A comparação entre as unidades: colunas lado a lado, com a primeira presa quando rola. */
+.compare {
+  overflow-x: auto;
+}
+.compare table {
+  width: 100%;
+  min-width: 34rem;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+.compare th,
+.compare td {
+  border-bottom: 1px solid var(--border);
+  padding: 0.5rem 0.75rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.compare tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.compare th:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--card);
+  text-align: left;
+}
+@media (prefers-reduced-motion: reduce) {
+  .indicator {
+    transition: none;
+  }
+}

@@ -1,11 +1,19 @@
 // Rotas da CENTRAL DE VACINAÇÃO da API fictícia dos E2E com mocks (somente testes; ver fake-api.ts). Mesmas rotas, métodos
-// e status da API real (contratos 0.90.0); as regras e a massa são as do mock `src/mocks/vaccination-center`, com uma massa
+// e status da API real (contratos 0.90.0 e 0.97.0); as regras e a massa são as do mock `src/mocks/vaccination-center`, com uma massa
 // por MUNDO (contexto do navegador).
 //
 // - As leituras de dado de paciente exigem o cabeçalho anti-CSRF também no GET (`auth.csrf_failed`).
 // - A gravação repetida com a mesma `Idempotency-Key` devolve o resultado que já existe.
-// - Rota só deste servidor: POST /api/v1/e2e/vaccination-center `{ many?, empty? }` recomeça a massa do mundo.
-import { CSRF_HEADER_VALUE, OfficialRecordSummarySchema, type SessionContext } from "@sl/contracts";
+// - A chegada, o início, a conclusão, a saída e o encaixe por chegada são rotas da agenda. Só respondem aqui para um atendimento
+//   ou uma dose desta massa; os outros seguem para a agenda fictícia.
+// - Rota só deste servidor: POST /api/v1/e2e/vaccination-center `{ many?, empty?, room?, queue? }` recomeça a massa do mundo.
+import {
+  AppointmentDetailSchema,
+  CSRF_HEADER_VALUE,
+  localDateTimeOf,
+  OfficialRecordSummarySchema,
+  type SessionContext,
+} from "@sl/contracts";
 import type { VaccinationCenterData } from "../../src/features/applications/center/data";
 import { ProblemError, problemFromCode } from "../../src/lib/api/problem";
 import { createVaccinationCenterMock } from "../../src/mocks/vaccination-center/data";
@@ -21,9 +29,84 @@ interface Call {
   session: SessionContext;
 }
 const ID = "([0-9a-fA-F-]{36})";
-const route = (method: string, path: string, status: number, handler: (call: Call) => unknown, writes = false) =>
-  ({ method, pattern: new RegExp(`^/api/v1/${path.replaceAll(":id", ID)}$`), status, handler, writes }) as const;
+const route = (
+  method: string,
+  path: string,
+  status: number,
+  handler: (call: Call) => unknown,
+  writes = false,
+  /** Rota de outra área: só vale quando o registro é desta massa. */
+  mine?: (store: CenterStore, id: string, body: never) => boolean,
+) =>
+  ({ method, pattern: new RegExp(`^/api/v1/${path.replaceAll(":id", ID)}$`), status, handler, writes, mine }) as const;
 const CENTER = "vaccination-center";
+
+/** O atendimento no formato da agenda, como as rotas dela respondem. */
+function appointmentOf(store: CenterStore, session: SessionContext, id: string) {
+  const a = store.attendances.find((x) => x.id === id)!;
+  const p = store.people.find((x) => x.personId === a.personId)!;
+  const unit = session.units.find((u) => u.id === a.unitId)!;
+  const local = localDateTimeOf(new Date(a.startsAt), unit.timezone);
+  return AppointmentDetailSchema.parse({
+    id: a.id,
+    unitId: a.unitId,
+    unitName: unit.name,
+    patient: { id: p.personId, name: p.name, age: null, isMinor: p.isMinor },
+    location: "unit",
+    startsAt: a.startsAt,
+    date: local.date,
+    time: local.time,
+    status: a.status,
+    kind: a.kind,
+    slotted: a.slotted,
+    authorizedBy: null,
+    overbookReason: null,
+    rescheduledFromId: null,
+    rescheduledToId: null,
+    items: a.items.map((item, i) => {
+      const d = store.doses.find((x) => x.entitlementId === item.entitlementId)!;
+      const vaccine = store.vaccines.find((x) => x.id === d.vaccineId)!;
+      return {
+        id: item.entitlementId,
+        position: i + 1,
+        vaccine: { id: vaccine.id, name: vaccine.name },
+        entitlementId: item.entitlementId,
+        toSell: false,
+        status: item.status,
+        releasedReason: item.status === "released" ? "left" : null,
+        reservationState: null,
+        reservation: null,
+        package: null,
+      };
+    }),
+    confirmation: null,
+    rescheduleRequestedAt: null,
+    arrived: a.arrived,
+    serviceStarted: a.started,
+    completedAt: a.status === "completed" ? a.finishedAt : null,
+    left: a.status === "left" ? { at: a.finishedAt, userId: session.user.id, name: session.user.name } : null,
+    noShow: null,
+    cancelled: null,
+    created: { at: a.startsAt, userId: null, name: "Recepção Exemplo" },
+    version: a.version,
+    messages: [],
+    contacts: [],
+    warnings: [],
+  });
+}
+const ours = (store: CenterStore, id: string) => store.attendances.some((a) => a.id === id);
+const step = (path: string, move: "checkIn" | "start" | "complete" | "leave") =>
+  route(
+    "POST",
+    `appointments/:id/${path}`,
+    200,
+    async ({ api, id, body, store, session }) => {
+      await api[move](id, (body as { version: number }).version);
+      return appointmentOf(store, session, id);
+    },
+    true,
+    ours,
+  );
 
 const ROUTES = [
   route("POST", `e2e/${CENTER}`, 200, ({ store, body }) => Object.assign(store, createCenterStore(body ?? {})) && {}),
@@ -64,6 +147,37 @@ const ROUTES = [
   ),
   route("POST", `${CENTER}/people/query`, 200, ({ api, body }) => api.people(body)),
   route("GET", `${CENTER}/people/:id`, 200, ({ api, id }) => api.person(id)),
+  // A sala por atendimento e a Visão geral da gestão (ADR-0074).
+  route("POST", `${CENTER}/room/query`, 200, ({ api, body }) => api.room(body)),
+  route("GET", `${CENTER}/attendances/:id`, 200, ({ api, id }) => api.attendance(id)),
+  route(
+    "POST",
+    `${CENTER}/attendances/:id/transfer`,
+    200,
+    ({ api, id, body, key }) => api.transfer(id, body, key),
+    true,
+  ),
+  route("GET", `${CENTER}/doses/:id/outcome`, 200, ({ api, id, query }) => api.outcome(id, query.get("unitId") ?? "")),
+  route("GET", `${CENTER}/professionals`, 200, ({ api }) => api.professionals()),
+  route("POST", `${CENTER}/overview`, 200, ({ api, body }) => api.overview(body)),
+  route("POST", `${CENTER}/overview/revenue`, 200, ({ api, body }) => api.revenue(body)),
+  step("check-in", "checkIn"),
+  step("start", "start"),
+  step("complete", "complete"),
+  step("leave", "leave"),
+  route(
+    "POST",
+    "appointments/fit-in",
+    201,
+    async ({ api, body, store, session }) => {
+      const v = body as { unitId: string; patientId: string; items: { entitlementId: string }[] };
+      await api.walkIn({ ...v, entitlementIds: v.items.map((i) => i.entitlementId) });
+      return appointmentOf(store, session, store.attendances.at(-1)!.id);
+    },
+    true,
+    (store, _id, body: { items?: { entitlementId?: string }[] }) =>
+      !!body.items?.some((i) => store.doses.some((d) => d.entitlementId === i.entitlementId)),
+  ),
   route("GET", "patients/:id/vaccination-record", 200, ({ api, id }) => api.card(id)),
   // A fila do DataSUS é de outra área: aqui só a contagem que o painel mostra, com o envio desligado.
   route("GET", "official-records/summary", 200, ({ store, session }) => {
@@ -104,6 +218,9 @@ export function createFakeVaccinationCenterApi() {
       ({ r, match }) => r.method === request.method && match,
     );
     if (!found) return null;
+    let store = stores.get(world);
+    if (!store) stores.set(world, (store = createCenterStore()));
+    if (found.r.mine && !found.r.mine(store, found.match![1] ?? "", request.body as never)) return null;
     if (request.csrfHeader !== CSRF_HEADER_VALUE) throw new ProblemError(problemFromCode("auth.csrf_failed"));
     if (request.unitHeader !== null) {
       const unit = request.unitHeader.toLowerCase();
@@ -116,8 +233,6 @@ export function createFakeVaccinationCenterApi() {
           errors: [{ path: "Idempotency-Key", message: "Envie o cabeçalho Idempotency-Key" }],
         }),
       );
-    let store = stores.get(world);
-    if (!store) stores.set(world, (store = createCenterStore()));
     const result = await found.r.handler({
       api: createVaccinationCenterMock(session, store),
       id: found.match![1] ?? "",

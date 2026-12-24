@@ -1,5 +1,6 @@
 "use client";
 import { useId, useRef } from "react";
+import { EllipsisVertical } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -22,6 +23,7 @@ export function RecordActions({
   variant = "list",
   onOpenChange,
   text = "Ações",
+  compact = false,
 }: {
   label: string;
   items: RecordAction[];
@@ -29,6 +31,8 @@ export function RecordActions({
   onOpenChange?: (open: boolean) => void;
   /** O que o botão do menu diz. */
   text?: string;
+  /** Só o ícone, com o texto no nome acessível: para listas em que o botão se repete a cada linha. */
+  compact?: boolean;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -80,8 +84,14 @@ export function RecordActions({
   return (
     <DropdownMenu modal={false} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>
-        <Button ref={trigger} variant="outline" aria-label={`${text}: ${label}`}>
-          {text}
+        <Button
+          ref={trigger}
+          variant={compact ? "ghost" : "outline"}
+          size={compact ? "icon-lg" : "default"}
+          title={compact ? text : undefined}
+          aria-label={`${text}: ${label}`}
+        >
+          {compact ? <EllipsisVertical aria-hidden="true" /> : text}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent

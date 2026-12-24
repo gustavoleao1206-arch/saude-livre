@@ -450,7 +450,8 @@ test("cenário 8: a Central abre a fila certa, a configuração é a da matriz e
   await expect(page.getByRole("dialog", { name: "Alice Exemplo" })).toBeVisible();
   await page.keyboard.press("Escape");
 
-  await page.goto("/aplicacoes");
+  // O atalho fica na Visão geral, na Central de antes e na sala por atendimento (ADR-0074).
+  await page.goto("/aplicacoes?aba=visao");
   await page.getByRole("main").locator(`a[href^="${PATH}"]`).first().click();
   await expect(situation(page)).toContainText("Envio ativo", { timeout: 20_000 });
   await expect(card(page, "Exigem ação")).toBeVisible();

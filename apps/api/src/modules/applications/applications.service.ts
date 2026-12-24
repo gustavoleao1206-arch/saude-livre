@@ -58,6 +58,7 @@ import { reopenForecasts } from './center/forecasts-sql.js';
 import { withdrawReversed } from './center/official-queue.js';
 import { DEFAULT_SCREENING_QUESTIONS } from './default-screening.js';
 import { externalScheduleDose, ExternalDosesService } from './external-doses.service.js';
+import { lockAttendance, requireOwnAttendance } from './center/attendance-lock.js';
 
 export type ApplicationCreateInput = z.output<typeof ApplicationCreateRequestSchema>;
 export type ApplicationOptionsInput = z.output<typeof ApplicationOptionsQuerySchema>;
@@ -297,6 +298,8 @@ export class ApplicationsService {
     const tenantId = auth.session.tenantId;
     return this.db.run(async (tx) => {
       await lockSaleOfDose(tx, input.entitlementId);
+      // (ADR-0074) O atendimento antes da dose e do estoque: é a ordem de encerrar e de cancelar, e as duas não se travam.
+      const attendance = input.appointmentId ? await lockAttendance(tx, input.appointmentId) : null;
       await lockStockCosts(tx, [unit.id]);
       const registry = await tx.professionalRegistry.findUnique({
         where: { tenantId_userId: { tenantId, userId: auth.user.id } },
@@ -304,6 +307,10 @@ export class ApplicationsService {
       if (!registry) throw new ProblemException('application.registry_required');
       const entitlement = await this.entitlement(tx, input.entitlementId, unit, true);
       const personId = entitlement.beneficiaryPersonId!;
+      // (ADR-0074) A dose registrada por um atendimento da sala: só por quem está com ele. Sem ele, vale o de sempre.
+      if (input.appointmentId) {
+        await requireOwnAttendance(tx, auth, attendance, { entitlementId: entitlement.id, unitId: unit.id, personId });
+      }
 
       // Triagem: a versão em vigor, uma resposta por pergunta.
       const screening = await this.currentScreening(tx, auth, true);
