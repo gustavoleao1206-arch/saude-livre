@@ -1,6 +1,6 @@
 # ADR-0074 — Sala de vacinação por atendimento e Visão geral da gestão
 
-- **Situação:** aceita e construída na branch `feature/claude-central-premium` em 23/12/2026. O proprietário pediu a reformulação completa da Central
+- **Situação:** aceita e construída em 23/12/2026; juntada à `develop` em 24/12/2026, com o OK do proprietário. O proprietário pediu a reformulação completa da Central
   (`Prompt_Claude_Central_de_Vacinacao_Premium_CCA_Saude.txt`). Entra desligada; ligar em produção pede novo OK dele.
 - **Apoia-se em:** ADR-0044 (agenda, chegada e fila do dia), ADR-0068 (Central de Vacinação), ADR-0013 (aplicação transacional), ADR-0053 e 0055 (custo e
   receita por dose), ADR-0066 e 0072 (envio ao DATASUS), ADR-0063 (PDV).
