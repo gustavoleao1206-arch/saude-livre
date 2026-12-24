@@ -13,6 +13,7 @@ import { useCenterView } from "./rollout";
 import { RoomView } from "./room";
 import { useRoomView } from "../room/rollout";
 import { ManagementView } from "../room/overview-view";
+import { PendingView } from "../room/pending-view";
 import { AttendanceRoom } from "../room/room-view";
 import { CENTER_VIEWS, type CenterView, oneOf, useCenterUrl, validId } from "./url";
 
@@ -53,11 +54,12 @@ const PREVIOUS: Record<CenterView, () => React.JSX.Element> = {
   reacoes: ReactionsView,
   historico: HistoryView,
 };
-/** (ADR-0074) A sala por atendimento e a Visão geral da gestão; as outras áreas são as mesmas, na moldura nova. */
+/** (ADR-0074) A sala por atendimento, a Visão geral da gestão e as Doses pendentes; as outras áreas são as mesmas, na moldura nova. */
 const NEW: Record<CenterView, () => React.JSX.Element> = {
   ...PREVIOUS,
   visao: ManagementView,
   sala: () => <AttendanceRoom key="sala" />,
+  pendentes: PendingView,
 };
 function Views() {
   const room = useRoomView();

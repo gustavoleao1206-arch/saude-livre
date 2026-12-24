@@ -35,6 +35,30 @@ As outras imagens:
 - **Os estados:** `sala-vazia`, `falha` (traço, e não zero), `sem-conexao`, `gravacao-sem-resposta` e `gravacao-conferida`.
 - **Quem está com o atendimento e como ele termina:** `atendimento-de-outra-pessoa` e `encerrar-com-doses`.
 
+## Doses pendentes (T-0113)
+
+A aba ganhou o mesmo desenho da sala. Vale com a mesma chave, `VACCINATION_ROOM_REDESIGN_UNITS`; na unidade fora dela, a aba continua como era. Sem migração, sem
+mudança na API e sem variável nova. Os endereços salvos continuam valendo.
+
+| | Antes | Depois |
+|---|---|---|
+| Datas | Cinco botões do mesmo peso, misturados aos de situação | Cinco números no alto: o total e as quatro partes dele. Dias anteriores em vermelho, Hoje em amarelo |
+| Situação | Quatro botões e uma frase explicando a soma | "Sem horário", "Agendadas" e "Todas em aberto" num seletor; "Só com lote reservado" é uma marca ao lado |
+| A lista | Uma tabela sem separação | Agrupada por quando: Aguardando agora, Dias anteriores, Hoje, Próximos dias e Sem data |
+| O botão da linha | Sempre "Conferir dose" | O próximo passo: "Agendar", "Definir data", "Conferir dose" ou "Continuar". O resto, no menu ⋮ |
+| Venda, pacote, validade e pagamento | Escondidos em "Detalhes" | Na própria linha |
+| Abrir o cadastro e a dose | Cadastro no menu, dose no botão | Também tocando no nome da pessoa e no da vacina |
+| Vazia | "Nenhuma dose encontrada para estes filtros", mesmo sem filtro | Três respostas: não há dose em aberto; está tudo com horário; ou nada neste recorte, com o caminho até onde há doses |
+| Com falha | Números antigos ou nenhum | Traço e "indisponível"; se a lista já estava na tela, ela fica, com a hora e o aviso |
+
+"Pendentes" virou "Sem horário": é o que o filtro sempre mostrou.
+
+Imagens, com pessoas e vendas fictícias. De antes e de depois, com os mesmos dados: `pendentes-antes-1366`, `pendentes-antes-vazia`, `pendentes-antes-celular` e
+`pendentes-1366`, `pendentes-vazia`, `pendentes-celular`. As outras: `pendentes-tablet`, `pendentes-escuro`, `pendentes-sem-resultado` e `pendentes-sem-conexao`.
+
+**Homologar (5 minutos):** abrir a aba e comparar o total com a Central anterior, no fim da página; tocar em cada data e ver a lista com o mesmo número; em "Sem data",
+agendar uma dose e ver que ela passa para "Agendadas"; buscar uma pessoa pelo nome e abrir o cadastro dela.
+
 ## Antes de ligar
 
 1. Publicar com cópia de segurança. A entrega tem uma migração, `20261228090000_m08_transferencia_do_atendimento`: cria uma tabela vazia e não toca em nenhuma linha.

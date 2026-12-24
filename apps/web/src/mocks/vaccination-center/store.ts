@@ -138,14 +138,16 @@ export const plusDays = (day: string, n: number) =>
 
 /**
  * `many`: mais doses em aberto, para a fila com páginas. `empty`: nenhuma dose, nenhum registro. `room`: a sala com gente em
- * cada etapa. `queue`: mais pessoas esperando, depois das outras.
+ * cada etapa. `queue`: mais pessoas esperando, depois das outras. `pending`: mais doses de pacote, com e sem data, para a
+ * fila das pendentes.
  */
 export function createCenterStore({
   many = 0,
   empty = false,
   room = false,
   queue = 0,
-}: { many?: number; empty?: boolean; room?: boolean; queue?: number } = {}) {
+  pending = 0,
+}: { many?: number; empty?: boolean; room?: boolean; queue?: number; pending?: number } = {}) {
   const now = () => new Date();
   const today = C.localDateTimeOf(now(), HERE.timezone).date;
   /** Um horário de hoje que não muda de dia perto da meia-noite. */
@@ -345,6 +347,33 @@ export function createCenterStore({
       kind: "walk_in",
       slotted: false,
     });
+  }
+  for (let i = 0; i < pending; i++) {
+    const names = ["Lia", "Caio", "Noemi", "Otto", "Íris", "Tomé", "Zuleica", "Ravi"];
+    const p = person(
+      7000 + i,
+      `${names[i % 8]!} ${i % 3 ? "Exemplo" : "Fictício"} ${i + 1}`,
+      `19${60 + (i % 39)}-04-09`,
+    );
+    people.push(p);
+    // Uma atrasada, uma para hoje, três com data adiante, uma com horário e duas sem data, e recomeça.
+    const day = [-3 - i, 0, 2 + i, 9 + i, 30 + i][i % 8];
+    const vaccineId = i % 2 ? CENTER.hexa : CENTER.zoster;
+    const packed = i % 4 !== 3;
+    const sold: Partial<MockDose> = {
+      saleNumber: 8000 + i,
+      payment: i % 9 === 4 ? "partial" : "paid",
+      usableUntil: plusDays(today, 200 + i),
+      ...(packed ? { packageName: "Pacote Exemplo de 2 doses", number: 2, count: 2 } : {}),
+    };
+    if (packed) doses.push(dose(centerId(9500 + i), p.personId, vaccineId, { ...sold, number: 1, status: "applied" }));
+    doses.push(
+      dose(centerId(8000 + i), p.personId, vaccineId, {
+        ...sold,
+        intervalDay: day === undefined ? null : plusDays(today, day),
+        ...(i % 8 === 5 ? booked(9000 + i, plusDays(today, 1 + (i % 4)), "14:20", "confirmed") : {}),
+      }),
+    );
   }
   // Os horários que a massa já tinha viram atendimentos com as mesmas doses.
   for (const d of doses)

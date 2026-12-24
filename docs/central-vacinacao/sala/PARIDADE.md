@@ -4,6 +4,7 @@ O que a Central de antes faz (T-0105, ADR-0068), onde está no código, para ond
 da tela Aplicações, mais antiga, continua em [`MATRIZ.md`](../MATRIZ.md). Situação em 23/12/2026, na branch `feature/claude-central-premium`.
 
 Siglas dos testes: **comp** = `apps/web/tests/vaccination-center/room.test.tsx`; **comp-ant** = `center.test.tsx` (a Central anterior, que continua valendo);
+**comp-pend** = `pending.test.tsx` (as Doses pendentes, T-0113);
 **nav** = `apps/web/e2e/sala-vacinacao.spec.ts` (Chrome e Firefox, API fictícia); **real** = `apps/web/e2e/sala-vacinacao-real.spec.ts` (API e PostgreSQL);
 **api** = `apps/api/test/vaccination-center/room.e2e.test.ts`. O número entre colchetes é o critério de aceite.
 
@@ -25,7 +26,7 @@ Siglas dos testes: **comp** = `apps/web/tests/vaccination-center/room.test.tsx`;
 | Função atual | Origem no código | Destino na sala nova | Teste de regressão |
 |---|---|---|---|
 | Cinco indicadores (aguardando, aplicadas, pagas sem aplicação, retornos em atraso, envio) | `center/indicators.tsx` | Sala: Na fila, Em atendimento, A chegar e Doses aplicadas. Os outros três ficam na Visão geral, com o mesmo critério | comp "mesmo número", api "a Visão geral soma o mesmo que as listas" |
-| Fila de doses por período e situação, com contagem | `center/room.tsx` | "Doses pendentes" sem mudança, e na sala por "Mais filtros" | comp "consulta de doses por data" |
+| Fila de doses por período e situação, com contagem | `center/room.tsx` | "Doses pendentes", com desenho próprio desde a T-0113 (a mesma consulta, os mesmos endereços e as mesmas permissões), e na sala por "Mais filtros" | comp "consulta de doses por data", comp-pend "os recortes" |
 | Busca por nome, código, CPF completo e número da venda | `center/url.ts`, API | A mesma, sempre visível; acha quem está fora da primeira página e diz em que etapa a pessoa está | nav [03], comp, api "a busca diz em que etapa" |
 | Filtros: vacina, lote, origem, pagamento, profissional | `center/filters.tsx` | "Mais filtros", com cada filtro removível | nav [02], comp |
 | Uma linha por dose | `center/room.tsx` | Uma linha por atendimento, com "+N doses" que abre a lista | nav [02], [05], comp |
@@ -33,7 +34,7 @@ Siglas dos testes: **comp** = `apps/web/tests/vaccination-center/room.test.tsx`;
 | Registrar chegada, saída e encerrar (estavam só na agenda) | `features/appointments` | Também na sala, pela mesma API; a fila da agenda continua igual | nav [04], [10], real |
 | Conferir uma dose comprada hoje, sem chegada | `center/room.tsx` | "Compras fora da fila": registrar a chegada ou conferir direto. Quem já tem atendimento hoje abre por ele, e a compra é conferida à parte | nav [05], comp "a compra nova de quem está na sala", api "a compra de hoje sem chegada" e "a compra nova" |
 | Ver carteira, abrir o agendamento, abrir o cadastro | `center/room.tsx` | No menu de cada linha | nav [02] |
-| Agendar; definir ou rever a data do retorno | `center/room.tsx` | No fim do atendimento e em "Doses pendentes" | nav [10] |
+| Agendar; definir ou rever a data do retorno | `center/room.tsx` | No fim do atendimento e em "Doses pendentes", como próximo passo da dose ou no menu dela | nav [10], [T-0113], comp-pend "próximo passo" |
 | Atualizar | Recarregar a página | Sozinha, a cada 20 segundos (o ritmo da agenda), sem perder busca, foco, rolagem ou painel; com a hora da última resposta | nav [03], [04], comp |
 
 ## Conferência e registro
