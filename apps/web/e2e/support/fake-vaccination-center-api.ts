@@ -6,7 +6,7 @@
 // - A gravação repetida com a mesma `Idempotency-Key` devolve o resultado que já existe.
 // - A chegada, o início, a conclusão, a saída e o encaixe por chegada são rotas da agenda. Só respondem aqui para um atendimento
 //   ou uma dose desta massa; os outros seguem para a agenda fictícia.
-// - Rota só deste servidor: POST /api/v1/e2e/vaccination-center `{ many?, empty?, room?, queue? }` recomeça a massa do mundo.
+// - Rota só deste servidor: POST /api/v1/e2e/vaccination-center `{ many?, empty?, room?, queue?, pending? }` recomeça a massa do mundo.
 import {
   AppointmentDetailSchema,
   CSRF_HEADER_VALUE,
