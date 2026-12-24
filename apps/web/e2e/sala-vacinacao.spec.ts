@@ -280,11 +280,11 @@ test("[02] a linha não passa de 72 px com a letra mais larga de outro sistema, 
   ] as const) {
     await page.setViewportSize({ width, height });
     await enter(page, context);
-    const wider = await page.addStyleTag({ content: "main table * { letter-spacing: 0.02em !important }" });
+    const wider = await page.addStyleTag({ content: "main table * { letter-spacing: 0.03em !important }" });
     for (const [list, button, count] of lists) {
       await counter(page, button).click();
       await expect(rows(page, list)).toHaveCount(count);
-      expect.soft(await tallest(list), `${list} em ${width} px, letra 4% mais larga`).toBeLessThanOrEqual(72);
+      expect.soft(await tallest(list), `${list} em ${width} px, letra 6% mais larga`).toBeLessThanOrEqual(72);
     }
     await wider.evaluate((e) => (e as HTMLElement).remove());
     for (const [list, button, count] of lists) {

@@ -260,28 +260,35 @@ export function AttendanceRow({
       <td role="cell" data-cell="doses">
         <span className="line-clamp-2 font-medium">{first?.vaccine.name ?? "Nenhuma dose neste atendimento"}</span>
         <span className="flex flex-wrap items-center gap-x-1.5">
-          {first && (
-            <span className="text-xs text-muted-foreground">
-              {first.number && first.count && first.count > 1 ? `Dose ${first.number} de ${first.count}` : "Dose única"}
-            </span>
-          )}
-          <OriginChip origin={first?.origin ?? null} title={first?.packageName} />
-          {rest > 0 && (
-            <button
-              type="button"
-              aria-expanded={expanded}
-              aria-controls={listId}
-              aria-label={`${expanded ? "Fechar" : "Mostrar"} as ${a.doses.length} doses de ${name}`}
-              onClick={() => setExpanded(!expanded)}
-              className="-my-0.5 inline-flex min-h-6 items-center gap-0.5 rounded-md px-1 text-xs font-semibold text-link outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              +{rest} {rest === 1 ? "dose" : "doses"}
-              <ChevronDown
-                aria-hidden="true"
-                className={cn("size-3.5 transition-transform motion-reduce:transition-none", expanded && "rotate-180")}
-              />
-            </button>
-          )}
+          <span className={styles.dose}>
+            {first && (
+              <span className="text-xs text-muted-foreground">
+                {first.number && first.count && first.count > 1
+                  ? `Dose ${first.number} de ${first.count}`
+                  : "Dose única"}
+              </span>
+            )}
+            <OriginChip origin={first?.origin ?? null} title={first?.packageName} />
+            {rest > 0 && (
+              <button
+                type="button"
+                aria-expanded={expanded}
+                aria-controls={listId}
+                aria-label={`${expanded ? "Fechar" : "Mostrar"} as ${a.doses.length} doses de ${name}`}
+                onClick={() => setExpanded(!expanded)}
+                className="-my-0.5 inline-flex min-h-6 items-center gap-0.5 rounded-md px-1 text-xs font-semibold text-link outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                +{rest} {rest === 1 ? "dose" : "doses"}
+                <ChevronDown
+                  aria-hidden="true"
+                  className={cn(
+                    "size-3.5 transition-transform motion-reduce:transition-none",
+                    expanded && "rotate-180",
+                  )}
+                />
+              </button>
+            )}
+          </span>
           {blocked.length > 0 && !expanded && (
             <span className="text-xs font-medium text-danger">
               {blocked.length === 1

@@ -87,11 +87,11 @@
 }
 
 /* A fila: uma linha por atendimento. As colunas são as mesmas em todas as linhas, para o olho descer reto. As da hora, do
-   tempo e da ação têm a largura do que cada lista mostra: o que sobra fica para o nome e a vacina. A letra sai até 6% mais
-   larga conforme o sistema, então o texto precisa de folga: sem ela, quebra, e a linha passa de 72 px. */
+   tempo e da ação têm a largura do que cada lista mostra: o que sobra fica para o nome e a vacina. O Chrome do Linux desenha
+   a letra uns 6% mais larga que o do Mac: sem folga o texto quebra, e a linha passa de 72 px. */
 .queue {
   --when: 5.25rem;
-  --main: 1.18fr;
+  --main: 1.29fr;
   --time: 5rem;
   --action: 11.5rem;
 }
@@ -106,10 +106,10 @@
   --action: 7.75rem;
 }
 .queue[data-stage="expected"] {
-  --when: 4.5rem;
-  --main: 1.28fr;
+  --when: 4.125rem;
+  --main: 1.5fr;
   --time: 4.75rem;
-  --action: 10.75rem;
+  --action: 10.25rem;
 }
 .queue,
 .queue thead,
@@ -196,6 +196,13 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
+/* Numa linha só: a altura do atendimento não depende da largura da letra. */
+.dose {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  white-space: nowrap;
+}
 .actions {
   display: flex;
   align-items: center;
@@ -208,10 +215,22 @@
     column-gap: 1rem;
   }
 }
-/* Com o menu aberto em 1073 px falta largura: a origem da dose fica só com o nome, que é o que se lê. */
+/* Com o menu aberto em 1073 px falta largura: a dose, a origem e o "+1 dose" ficam só com o texto. */
 @container (min-width: 42rem) and (max-width: 59.99rem) {
-  .queue [data-cell="doses"] [data-origin] svg {
+  .dose {
+    gap: 0.25rem;
+  }
+  .dose svg {
     display: none;
+  }
+  .dose [data-origin] {
+    padding-inline: 0.25rem;
+  }
+  .dose button {
+    text-decoration-line: underline;
+  }
+  .queue[data-stage="expected"] .actions > :first-child {
+    padding-inline: 0.5rem;
   }
 }
 /* Celular e tablet com o menu aberto: um bloco por atendimento. */

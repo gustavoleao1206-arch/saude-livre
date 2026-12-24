@@ -72,10 +72,12 @@ nota de entrega.
 - **A busca por nome na sala dava erro com muitos pacientes.** Achada pela medição, e não pelos testes, que usam poucas pessoas. O banco comparava todos os cadastros entre si: 9
   segundos por consulta, e a operação era cortada aos 15. Corrigida em `person-search.ts`, que as outras listas da Central também usam. O resultado da busca é o mesmo, e
   `queue.e2e` ganhou o caso do cadastro repetido.
-- **Na CI, uma linha da fila passou de 72 para 86 px** (execução 51459084071, um teste do grupo `vacinas`; os outros oito grupos passaram). O Linux desenha a letra um pouco mais larga
-  que o Mac, e em 1073 px as colunas tinham de 2 a 4% de folga: o texto quebrava. Medindo as outras listas, "A chegar" já passava de 72 px até no Mac, e o teste não olhava para
-  ela. As colunas ganharam folga, a linha ficou mais baixa por dentro, e um teste novo mede as três listas em três larguras, com a letra 4% mais larga e com nome e vacina longos.
-  Só passa de 72 px quem tem nome longo e dois atendimentos no mesmo dia, em 1073 px.
+- **Na CI, uma linha da fila passou de 72 px** (execuções 51459084071 e 51467395465, grupo `vacinas`). O Chrome do Linux desenha a letra uns 6% mais larga que o do Mac, e em 1073 px
+  as colunas quase não tinham folga: o texto quebrava. A primeira correção só repartiu a largura e não bastou. Na segunda, a linha da dose deixou de quebrar, e nome, nascimento, idade
+  e código têm pelo menos 12% de folga. Medindo as outras listas, "A chegar" já passava de 72 px até no Mac, e o teste não olhava para ela. Um teste novo mede as três listas em três
+  larguras, com a letra 6% mais larga e com nome e vacina longos. Só passa de 72 px quem tem nome longo e dois atendimentos no mesmo dia, em 1073 px.
+- `boletos.spec.ts:164` (T-0108, só com o teclado, Firefox) falhou uma vez na CI, na execução 51467395465: depois do Enter em "Vincular 3 boletos", o resultado não apareceu em 5
+  segundos. Passou na execução anterior e 20 vezes seguidas aqui. Não achei a causa. **Esta entrega não toca nos boletos.**
 - O cenário 8 de `envio-matriz.spec.ts` (T-0112) procurava o atalho do DATASUS na primeira tela. Com a sala ligada, `/aplicacoes` abre na fila, e o atalho fica na Visão geral e no
   menu. O teste passou a abrir a Visão geral, e passa com a sala ligada e desligada.
 - `rnds-scenarios.e2e`, caso 08c (estorno e exclusão no DATASUS), falhou uma vez em cinco, com a máquina carregada, e não se repetiu. Não achei a causa. Esta entrega não toca na fila de
