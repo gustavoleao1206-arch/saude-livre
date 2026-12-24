@@ -1,0 +1,413 @@
+/* As Doses pendentes na Central nova (T-0113). A largura que vale é a da área útil (`@container`), e não a da janela. */
+
+/* Os cinco recortes de data: o total e as quatro partes dele. No celular, o total em cima e as partes em 2 × 2. */
+.days {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.day {
+  --tone: var(--border);
+  position: relative;
+  display: grid;
+  min-width: 0;
+  min-height: 3.5rem;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 0.75rem;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--card);
+  padding: 0.5rem 0.875rem 0.5rem 1rem;
+  text-align: left;
+  outline: none;
+  box-shadow: 0 1px 2px rgb(14 33 61 / 5%);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.day:first-child {
+  grid-column: 1 / -1;
+}
+.day::before {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 0.25rem;
+  background: var(--tone);
+  content: "";
+}
+.day[data-tone="primary"] {
+  --tone: var(--primary);
+}
+.day[data-tone="danger"] {
+  --tone: var(--danger);
+}
+.day[data-tone="warning"] {
+  --tone: var(--warning);
+}
+.day[data-tone="info"] {
+  --tone: var(--info);
+}
+.day[data-tone="neutral"] {
+  --tone: var(--muted-foreground);
+}
+/* Sem nenhuma dose, o recorte não chama a atenção. */
+.day[data-empty="true"] {
+  --tone: var(--border);
+}
+.day[data-empty="true"] .number {
+  color: var(--muted-foreground);
+  font-weight: 600;
+}
+.day:hover {
+  border-color: color-mix(in srgb, var(--primary) 55%, transparent);
+  box-shadow: 0 2px 8px rgb(14 33 61 / 8%);
+}
+.day[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: var(--secondary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+.day:focus-visible {
+  box-shadow: 0 0 0 2px var(--ring);
+}
+.number {
+  min-width: 1.5rem;
+  font-size: 1.625rem;
+  font-weight: 700;
+  line-height: 2rem;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+@container (min-width: 42rem) {
+  .days {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .day {
+    min-height: 5.25rem;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+  }
+  .day:first-child {
+    grid-column: auto;
+  }
+}
+@container (min-width: 60rem) {
+  .days {
+    gap: 0.75rem;
+  }
+  .day {
+    min-height: 4.25rem;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+}
+
+/* A situação: três partes que se excluem, num trilho só. */
+.situation {
+  display: flex;
+  max-width: 100%;
+  gap: 0.125rem;
+  border-radius: 0.625rem;
+  background: var(--muted);
+  padding: 0.1875rem;
+}
+.situation button {
+  display: inline-flex;
+  min-height: 2.125rem;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4375rem;
+  border-radius: 0.5rem;
+  padding-inline: 0.625rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  outline: none;
+}
+.situation button:hover {
+  color: var(--foreground);
+}
+.situation button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--foreground);
+  font-weight: 650;
+  box-shadow:
+    inset 0 0 0 1px var(--primary),
+    0 1px 2px rgb(14 33 61 / 8%);
+}
+.situation button:focus-visible {
+  box-shadow: 0 0 0 2px var(--ring);
+}
+.count {
+  font-size: 0.75rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A lista: uma linha por dose, agrupada por quando. */
+.list,
+.list thead,
+.list tbody {
+  display: block;
+  width: 100%;
+}
+.list tr {
+  display: grid;
+  column-gap: 1rem;
+  border-bottom: 1px solid var(--border);
+  padding-inline: 1rem 0.75rem;
+}
+.list thead tr {
+  position: sticky;
+  top: 5rem;
+  z-index: 1;
+  background: var(--card);
+}
+.list thead th {
+  padding: 0.5rem 0;
+  text-align: left;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.list tbody:last-child tr:last-child {
+  border-bottom: 0;
+}
+.list .group {
+  display: block;
+  background: color-mix(in srgb, var(--muted) 55%, transparent);
+}
+.group th {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 0.5rem;
+  padding: 0.4375rem 0;
+  text-align: left;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  line-height: 1.125rem;
+}
+.dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--muted-foreground);
+}
+.dot[data-tone="danger"] {
+  background: var(--danger);
+}
+.dot[data-tone="warning"] {
+  background: var(--warning);
+}
+.dot[data-tone="info"] {
+  background: var(--info);
+}
+.list tr[data-dose] {
+  align-items: start;
+  row-gap: 0.1875rem;
+  padding-block: 0.75rem;
+  transition: background-color 0.15s;
+}
+.list tr[data-dose]:hover {
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+}
+.list tr[data-open="true"] {
+  background: var(--secondary);
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+.list td {
+  min-width: 0;
+  padding: 0;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+.list [data-cell="when"] {
+  grid-area: when;
+  font-variant-numeric: tabular-nums;
+}
+.list [data-cell="main"] {
+  grid-area: main;
+}
+.list [data-cell="vaccine"] {
+  grid-area: vaccine;
+}
+.list [data-cell="origin"] {
+  grid-area: origin;
+}
+.list [data-cell="state"] {
+  grid-area: state;
+}
+.list [data-cell="action"] {
+  grid-area: action;
+}
+.list [data-cell="note"] {
+  grid-area: note;
+}
+/* O nome e a vacina abrem a ficha e a dose: o traço discreto diz que dá para tocar. */
+.open {
+  border-radius: 0.25rem;
+  overflow-wrap: anywhere;
+  text-align: left;
+  text-decoration-line: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 28%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
+}
+.open:hover {
+  text-decoration-color: currentColor;
+}
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem;
+}
+
+/* Celular: um bloco por dose, com a data e a situação em cima e a ação embaixo. */
+@container (max-width: 41.99rem) {
+  .list thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .list tr[data-dose] {
+    grid-template-columns: minmax(0, 1fr) fit-content(55%);
+    grid-template-areas:
+      "when state"
+      "main main"
+      "vaccine vaccine"
+      "origin origin"
+      "note note"
+      "action action";
+    row-gap: 0.375rem;
+    padding: 0.875rem 1rem;
+  }
+  .list [data-cell="when"] > * {
+    display: inline;
+  }
+  .list [data-cell="when"] > * + *::before {
+    color: var(--muted-foreground);
+    font-weight: 400;
+    content: " · ";
+  }
+  .list [data-cell="state"] > * {
+    justify-content: flex-end;
+    text-align: right;
+  }
+  .actions {
+    justify-content: space-between;
+    padding-top: 0.125rem;
+  }
+  .actions > :first-child:not(:only-child) {
+    flex: 1;
+  }
+}
+/* Tablet e 1073 px com o menu aberto: a situação fica embaixo do nome, e a origem, da vacina. */
+@container (min-width: 42rem) {
+  .list tr {
+    grid-template-columns: 6.75rem minmax(0, 1fr) minmax(0, 1.2fr) 8.5rem;
+    grid-template-areas:
+      "when main vaccine action"
+      "when main origin action"
+      "when state origin action"
+      "note note note note";
+    /* O que o nome comprido tem a mais não afasta a origem da vacina: vai para a linha de baixo. */
+    grid-template-rows: minmax(min-content, 0) auto 1fr;
+  }
+  .list th[data-cell="origin"],
+  .list th[data-cell="state"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .list td[data-cell="state"] {
+    padding-top: 0.1875rem;
+  }
+}
+@container (min-width: 60rem) {
+  .list tr {
+    grid-template-columns: 7rem minmax(0, 1fr) minmax(0, 1.25fr) 11.5rem 8.5rem;
+    grid-template-areas:
+      "when main vaccine state action"
+      "when main origin state action"
+      "note note note note note";
+    grid-template-rows: minmax(min-content, 0) auto;
+  }
+  .list th[data-cell="state"] {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+  .list td[data-cell="state"] {
+    padding-top: 0;
+  }
+}
+@container (min-width: 76rem) {
+  .list tr {
+    grid-template-columns: 7.5rem minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1.2fr) 13rem 8.75rem;
+    grid-template-areas:
+      "when main vaccine origin state action"
+      "note note note note note note";
+    grid-template-rows: none;
+    column-gap: 1.25rem;
+  }
+  .list th[data-cell="origin"] {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+}
+
+/* Os estados sem lista. */
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 1rem;
+  padding: 2.5rem 1.25rem;
+  text-align: center;
+}
+.mark {
+  display: grid;
+  width: 3rem;
+  height: 3rem;
+  place-items: center;
+  border-radius: 0.875rem;
+  background: var(--secondary);
+  color: var(--secondary-foreground);
+}
+.mark[data-tone="success"] {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.sources {
+  display: grid;
+  gap: 1rem;
+  border-top: 1px solid var(--border);
+  padding: 1.25rem;
+}
+@container (min-width: 42rem) {
+  .sources {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.5rem;
+    padding: 1.5rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .day,
+  .list tr[data-dose] {
+    transition: none;
+  }
+}

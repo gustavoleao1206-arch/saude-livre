@@ -86,7 +86,7 @@ const accessible = async (page: Page, name: string) => {
 /** Recomeça a massa fictícia deste navegador. */
 async function world(
   context: BrowserContext,
-  data: { room?: boolean; queue?: number; empty?: boolean } = { room: true },
+  data: { room?: boolean; queue?: number; pending?: number; empty?: boolean } = { room: true },
 ) {
   const result = await context.request.post("/api/v1/e2e/vaccination-center", {
     headers: { [C.CSRF_HEADER]: C.CSRF_HEADER_VALUE, Origin: WEB_ORIGIN },
@@ -770,6 +770,137 @@ test("[12] reimprimir, carteira, intercorrência, retificar e a volta à Central
   await expect(page.getByRole("table", { name: "Fila de doses" })).toContainText("Heitor Exemplo");
   await page.getByRole("button", { name: /[Ss]ala nova|Central nova/ }).click();
   await expect(counter(page, /Doses aplicadas/)).toContainText("1");
+});
+
+// ---------------------------------------------------------------- as Doses pendentes (T-0113)
+
+const PENDING = "/aplicacoes?aba=pendentes";
+const doseRows = (page: Page) =>
+  page
+    .getByRole("table", { name: "Fila de doses" })
+    .getByRole("row")
+    .filter({ has: page.getByRole("cell") });
+const dayTile = (page: Page, name: RegExp) =>
+  page.getByRole("group", { name: "Período" }).getByRole("button", { name });
+
+for (const [size, width, height] of SIZES)
+  test(`[T-0113] as Doses pendentes cabem e são acessíveis em ${size}: cheia, agendadas, todas as unidades e vazias`, async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width, height });
+    await signIn(context, "admin");
+    for (const [name, address, data] of [
+      ["cheia", PENDING, { pending: 22 }],
+      ["agendadas", `${PENDING}&situacao=scheduled`, { pending: 22 }],
+      ["todas-as-unidades", `${PENDING}&situacao=open&escopo=rede`, { pending: 6 }],
+      ["vazia", PENDING, { empty: true }],
+      ["sem-resultado", `${PENDING}&situacao=reserved&periodo=next&origem=package`, {}],
+    ] as const) {
+      await world(context, data);
+      await page.goto(address);
+      await settled(page);
+      await fits(page, `pendentes ${name} ${size}`);
+      await accessible(page, `pendentes ${name} ${size}`);
+      await evidence(page, `pendentes-${name}-${size}`);
+    }
+  });
+
+for (const [width, height] of [
+  [1366, 768],
+  [390, 844],
+] as const)
+  test(`[T-0113] tema escuro em ${width} × ${height}: as Doses pendentes continuam legíveis`, async ({
+    page,
+    context,
+  }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.setViewportSize({ width, height });
+    for (const [name, data] of [
+      ["cheia", { pending: 22 }],
+      ["vazia", { empty: true }],
+    ] as const) {
+      await enter(page, context, PENDING, data);
+      await fits(page, `pendentes ${name} escuro`);
+      await accessible(page, `pendentes ${name} escuro`);
+      await evidence(page, `pendentes-${name}-escuro-${width}x${height}`);
+    }
+  });
+
+test("[T-0113] da data à dose e ao agendamento, só com o teclado; o voltar devolve o recorte", async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await enter(page, context, PENDING, { pending: 22 });
+  const late = dayTile(page, /Dias anteriores/);
+  const n = Number(/\d+/.exec((await late.textContent())!)![0]);
+  await late.focus();
+  await page.keyboard.press("Enter");
+  await expect(late).toHaveAttribute("aria-pressed", "true");
+  await expect(doseRows(page)).toHaveCount(n);
+  await expect(page).toHaveURL(/periodo=previous/);
+  const vaccine = doseRows(page)
+    .first()
+    .getByRole("button", { name: /^Abrir a dose/ });
+  await vaccine.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page).toHaveURL(/entitlementId=/);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(vaccine).toBeFocused();
+  await expect(doseRows(page)).toHaveCount(n);
+  await doseRows(page)
+    .first()
+    .getByRole("link", { name: /^Agendar: / })
+    .press("Enter");
+  await expect(page).toHaveURL(/\/agendamentos\/novo/);
+  await page.goBack();
+  await expect(late).toHaveAttribute("aria-pressed", "true");
+  await expect(doseRows(page)).toHaveCount(n);
+});
+
+test("[T-0113] carregando, com falha e com a atualização parada: nada vira zero, e a lista que já veio fica", async ({
+  page,
+  context,
+}) => {
+  await signIn(context, "admin");
+  await world(context, { pending: 6 });
+  let mode: "hold" | "fail" | "pass" = "hold";
+  let release = () => undefined as void;
+  const held = new Promise<void>((done) => (release = done));
+  await page.route("**/api/v1/vaccination-center/doses/query", async (route) => {
+    if (mode === "hold") await held;
+    if (mode === "fail") return route.fulfill({ status: 503, json: {} });
+    return route.continue();
+  });
+  await page.goto(PENDING);
+  const total = dayTile(page, /Todas as datas/);
+  await expect(total).toHaveText(/^–.*carregando/);
+  await expect(page.getByText(/Nenhuma dose/)).toHaveCount(0);
+  if (process.env.CCA_EVIDENCE)
+    await page.screenshot({ path: join(process.env.CCA_EVIDENCE, "pendentes-carregando.png"), animations: "disabled" });
+  mode = "fail";
+  release();
+  await expect(page.getByRole("button", { name: "Recarregar" })).toBeVisible();
+  await expect(total).toHaveText(/^–.*indisponível/);
+  await expect(page.getByText(/Nenhuma dose/)).toHaveCount(0);
+  await accessible(page, "pendentes com falha");
+  await evidence(page, "pendentes-falha");
+  mode = "pass";
+  await page.getByRole("button", { name: "Recarregar" }).click();
+  await expect(total).toHaveText(/^\d/);
+  const n = await doseRows(page).count();
+  expect(n).toBeGreaterThan(5);
+  mode = "fail";
+  await wake(page);
+  await expect(page.getByRole("alert").filter({ hasText: "O que está na tela é das" })).toBeVisible();
+  await expect(doseRows(page)).toHaveCount(n);
+  await expect(total).toHaveText(/^\d/);
+  await accessible(page, "pendentes sem atualizar");
+  await evidence(page, "pendentes-sem-atualizar");
 });
 
 test("nenhum nome, CPF ou texto buscado vai para endereço, título da página, console ou armazenamento", async ({

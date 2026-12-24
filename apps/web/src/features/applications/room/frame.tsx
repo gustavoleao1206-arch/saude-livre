@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useLayoutEffect, useRef, useState, type MouseEvent } from "react";
-import { CalendarDays, ChevronDown, Info, MapPin } from "lucide-react";
+import { CalendarDays, ChevronDown, History, Info, MapPin } from "lucide-react";
 import * as C from "@sl/contracts";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
@@ -79,7 +79,11 @@ export function RoomFrame({ view, action, agenda = true, children }: CenterFrame
       )}
       <PendingWrites skip={validId(params.get("entitlementId"))} />
       {children}
-      <p className="flex flex-wrap gap-x-3 pt-1 text-xs text-muted-foreground print:hidden">
+      <p className="flex flex-wrap items-center gap-x-4 border-t pt-2 text-xs text-muted-foreground print:hidden">
+        <span className="inline-flex min-h-6 items-center gap-1.5">
+          <History className="size-3.5" aria-hidden="true" />
+          Prefere as telas de antes? Os dados são os mesmos.
+        </span>
         {[
           ["Usar a Central anterior", room.toggle] as const,
           ["Usar a tela anterior de Aplicações", center.toggle] as const,
@@ -88,12 +92,11 @@ export function RoomFrame({ view, action, agenda = true, children }: CenterFrame
             key={label}
             type="button"
             onClick={leave(toggle)}
-            className="min-h-6 underline underline-offset-2 hover:text-foreground"
+            className="min-h-6 rounded-sm font-medium underline decoration-border underline-offset-4 outline-none hover:text-foreground hover:decoration-current focus-visible:ring-2 focus-visible:ring-ring"
           >
             {label}
           </button>
         ))}
-        <span className="min-h-6 leading-6">Os dados são os mesmos.</span>
       </p>
     </div>
   );
