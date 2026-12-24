@@ -8,12 +8,12 @@ import { OFFICIAL_HREF, useOfficialPending } from "./official";
 import { useCenter } from "./shared";
 import { type CenterView, useCenterScope, useCenterUrl } from "./url";
 
-/** Os totais da unidade, ou de todas. Um só carregamento serve os indicadores e a visão geral. */
-export function useSummary() {
+/** Os totais da unidade, ou de todas. Um só carregamento serve os indicadores e a visão geral. `on` falso: nada é pedido. */
+export function useSummary(on = true) {
   const { api } = useCenter();
   const { unitId } = useCenterScope();
-  const state = useLoad(useCallback(() => api.summary({ unitId }), [api, unitId]));
-  const official = useOfficialPending();
+  const state = useLoad(useCallback(async () => (on ? api.summary({ unitId }) : undefined), [on, api, unitId]));
+  const official = useOfficialPending(on);
   return {
     ...state,
     official,

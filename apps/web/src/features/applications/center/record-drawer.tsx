@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import type { RecordAction } from "@/components/ds/record-actions";
 import { Chip, Drawer, Facts, Loading, Problem, shortDate } from "@/features/finance/workspace/ui";
 import { useLoad } from "@/features/purchases/shared";
+import { useOfficialLabel } from "../room/official-label";
 import { PrintDocument } from "./documents";
 import { ForecastDialog } from "./forecast-dialog";
 import { OFFICIAL_HREF } from "./official";
@@ -36,6 +37,7 @@ export function RecordDrawer({
 }) {
   const { api, session, can } = useCenter();
   const { go, update } = useCenterUrl();
+  const official = useOfficialLabel();
   const state = useLoad(useCallback(() => api.record(applicationId), [api, applicationId]));
   const [dialog, setDialog] = useState<Dialog>();
   // O registro que nasceu da correção abre depois que a janela saiu, com o passo que ela deixou no histórico: o "voltar"
@@ -181,9 +183,7 @@ export function RecordDrawer({
           <h3 id="envio" className="text-xs text-muted-foreground">
             Envio ao DataSUS
           </h3>
-          <p className="font-medium">
-            {a.officialRecord ? C.officialRecordLabel(a.officialRecord) : "Fora da fila de envio"}
-          </p>
+          <p className="font-medium">{a.officialRecord ? official(a.officialRecord) : "Fora da fila de envio"}</p>
         </div>
         <Button asChild size="sm" variant="outline" className="h-9">
           <Link href={OFFICIAL_HREF}>Abrir os envios</Link>

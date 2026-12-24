@@ -48,6 +48,7 @@ import { RndsQueueService } from './rnds-queue.service.js';
     },
   ],
   // A tela nova também responde à Central (o efeito da correção) e à central de avisos (o prazo).
-  exports: [RndsQueueService, RiaAssembler, OfficialRecordsWorkspaceService],
+  // O resumo da fila também alimenta a Visão geral da Central (ADR-0074).
+  exports: [OfficialRecordsService, RndsQueueService, RiaAssembler, OfficialRecordsWorkspaceService],
 })
 export class OfficialRecordsModule {}

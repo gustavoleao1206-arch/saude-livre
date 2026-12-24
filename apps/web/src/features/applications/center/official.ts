@@ -9,10 +9,10 @@ import { createApplicationsData } from "../data";
 export const OFFICIAL_HREF = "/aplicacoes/envios";
 
 /** Registros da unidade ativa ainda sem confirmação de envio. Nulo para quem não lê aplicações. */
-export function useOfficialPending() {
+export function useOfficialPending(on = true) {
   const session = useSession();
   const api = useMemo(() => createApplicationsData(session), [session]);
-  const allowed = session.permissions.includes("applications.read");
+  const allowed = on && session.permissions.includes("applications.read");
   const state = useLoad(
     useCallback(async () => {
       if (!allowed) return null;

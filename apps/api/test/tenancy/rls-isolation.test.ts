@@ -292,6 +292,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'appointment_items',
       'appointment_reservations',
       'appointment_contacts',
+      'appointment_service_transfers',
       'outbound_messages',
       'outbound_message_events',
       'service_message_opt_outs',
@@ -687,10 +688,12 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         unit_schedule_settings: 1,
         unit_opening_hours: 1,
         unit_schedule_exceptions: 1,
-        appointments: 1,
+        // o horário da agenda e o atendimento em andamento (ADR-0074)
+        appointments: 2,
         appointment_items: 2,
         appointment_reservations: 1,
         appointment_contacts: 1,
+        appointment_service_transfers: 1,
         outbound_messages: 1,
         outbound_message_events: 2,
         held_message_events: 1,
@@ -2081,6 +2084,14 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.appointmentId,
         t.vaccineId,
+      ],
+      appointment_service_transfers: (t) => [
+        `INSERT INTO appointment_service_transfers (tenant_id, appointment_id, seq, from_user_id, to_user_id, reason)
+         VALUES ($1::uuid, $2::uuid, 2, $3::uuid, $4::uuid, 'support')`,
+        t.tenantId,
+        t.attendanceId,
+        t.user2Id,
+        t.userId,
       ],
       appointment_reservations: (t) => [
         `INSERT INTO appointment_reservations (tenant_id, item_id, unit_id, lot_id, reserve_movement_id)

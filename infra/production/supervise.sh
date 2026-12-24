@@ -39,6 +39,7 @@ env -i PATH="$PATH" HOME=/tmp NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 \
   OFFICIAL_RECORDS_MATRIX_UNITS="${OFFICIAL_RECORDS_MATRIX_UNITS:-}" \
   COMPANIES_REDESIGN_UNITS="${COMPANIES_REDESIGN_UNITS:-}" \
   VACCINATION_CENTER_UNITS="${VACCINATION_CENTER_UNITS:-}" \
+  VACCINATION_ROOM_REDESIGN_UNITS="${VACCINATION_ROOM_REDESIGN_UNITS:-}" \
   WEB_TRUSTED_PROXY_HOPS="${WEB_TRUSTED_PROXY_HOPS:-1}" \
   "${sem_privilegio[@]}" --reuid=slweb --regid=slweb -- \
   node --max-old-space-size=512 node_modules/next/dist/bin/next start --hostname 0.0.0.0 --port 3100 \

@@ -1,4 +1,4 @@
-// Referência: ADR-0068 (contratos 0.90.0).
+// Referência: ADR-0068 (contratos 0.90.0) e ADR-0074 (0.97.0: sala por atendimento e Visão geral da gestão).
 //
 // Fachada da Central de Vacinação, pela API real com o cliente do navegador (cookies first-party, cabeçalho anti-CSRF,
 // erros como `ProblemError`). Os testes de componente substituem este módulo por `@/mocks/vaccination-center/data`.
@@ -10,6 +10,7 @@
 //
 // LGPD (dado de saúde): fila, conferência, registros, relatos e carteira ficam só no estado do componente.
 import * as C from "@sl/contracts";
+import { createAppointmentsData } from "@/features/appointments/data";
 import { browserApi } from "@/lib/api/browser";
 import { pathId } from "@/lib/api/params";
 import { parseData, parseInput } from "@/lib/api/response";
@@ -63,12 +64,39 @@ export interface VaccinationCenterData {
   person(id: string): Promise<C.VaccinationPersonView>;
   /** `GET /patients/:id/vaccination-record` (leitura auditada): aplicadas na rede, de outro local e situação vacinal. */
   card(id: string): Promise<C.VaccinationRecord>;
+
+  // ---------------------------------------------------------------- a sala por atendimento (0.97.0, ADR-0074)
+
+  /** `POST /vaccination-center/room/query`: uma linha por atendimento, com os totais de cada etapa. */
+  room(input: C.VaccinationRoomRequest): Promise<C.VaccinationRoomPage>;
+  /** `GET /vaccination-center/attendances/:id` (leitura auditada): o atendimento por inteiro. */
+  attendance(id: string): Promise<C.VaccinationAttendanceDetail>;
+  /** `POST /vaccination-center/attendances/:id/transfer`: outra pessoa assume, com motivo e auditoria. */
+  transfer(id: string, input: C.AttendanceTransferRequest, key: string): Promise<C.VaccinationAttendanceDetail>;
+  /** `GET /vaccination-center/doses/:id/outcome` (`applications.write`): o que houve com uma gravação sem resposta. */
+  outcome(entitlementId: string, unitId: string): Promise<C.VaccinationDoseOutcome>;
+  /** `GET /vaccination-center/professionals`: as pessoas do filtro. */
+  professionals(): Promise<C.VaccinationProfessionals>;
+  /** `POST /vaccination-center/overview`: os números da gestão, por unidade e no total. */
+  overview(input: C.VaccinationOverviewRequest): Promise<C.VaccinationOverview>;
+  /** `POST /vaccination-center/overview/revenue` (`dashboard.management.read`): os lançamentos do faturamento. */
+  revenue(input: C.VaccinationRevenueRequest): Promise<C.VaccinationRevenuePage>;
+  /**
+   * O andamento do atendimento, pelas operações que já são da agenda (ADR-0044): `check-in`, `start`, `complete`, `leave` e o
+   * encaixe por chegada (`fit-in`). A versão impede que duas pessoas mudem o mesmo atendimento.
+   */
+  checkIn(id: string, version: number): Promise<void>;
+  start(id: string, version: number): Promise<void>;
+  complete(id: string, version: number): Promise<void>;
+  leave(id: string, version: number): Promise<void>;
+  walkIn(input: { unitId: string; patientId: string; entitlementIds: string[] }): Promise<void>;
 }
 
 export function createVaccinationCenterData(session: C.SessionContext): VaccinationCenterData {
   const unit = { "x-unit-id": session.activeUnitId };
   const writing = (key: string) => ({ ...unit, "Idempotency-Key": key });
   const base = { params: { header: unit } };
+  const agenda = createAppointmentsData(session);
 
   return {
     summary: async (input) =>
@@ -254,5 +282,71 @@ export function createVaccinationCenterData(session: C.SessionContext): Vaccinat
           params: { header: unit, path: { id: pathId(id) } },
         }),
       ),
+    room: async (input) =>
+      parseData(
+        C.VaccinationRoomPageSchema,
+        await browserApi.POST("/api/v1/vaccination-center/room/query", {
+          ...base,
+          body: parseInput(C.VaccinationRoomRequestSchema, input),
+        }),
+      ),
+    attendance: async (id) =>
+      parseData(
+        C.VaccinationAttendanceDetailSchema,
+        await browserApi.GET("/api/v1/vaccination-center/attendances/{id}", {
+          params: { header: unit, path: { id: pathId(id) } },
+        }),
+      ),
+    transfer: async (id, input, key) =>
+      parseData(
+        C.VaccinationAttendanceDetailSchema,
+        await browserApi.POST("/api/v1/vaccination-center/attendances/{id}/transfer", {
+          params: { header: writing(key), path: { id: pathId(id) } },
+          body: parseInput(C.AttendanceTransferRequestSchema, input),
+        }),
+      ),
+    outcome: async (id, unitId) =>
+      parseData(
+        C.VaccinationDoseOutcomeSchema,
+        await browserApi.GET("/api/v1/vaccination-center/doses/{id}/outcome", {
+          params: {
+            header: unit,
+            path: { id: pathId(id) },
+            query: parseInput(C.VaccinationDoseContextQuerySchema, { unitId }),
+          },
+        }),
+      ),
+    professionals: async () =>
+      parseData(
+        C.VaccinationProfessionalsSchema,
+        await browserApi.GET("/api/v1/vaccination-center/professionals", base),
+      ),
+    overview: async (input) =>
+      parseData(
+        C.VaccinationOverviewSchema,
+        await browserApi.POST("/api/v1/vaccination-center/overview", {
+          ...base,
+          body: parseInput(C.VaccinationOverviewRequestSchema, input),
+        }),
+      ),
+    revenue: async (input) =>
+      parseData(
+        C.VaccinationRevenuePageSchema,
+        await browserApi.POST("/api/v1/vaccination-center/overview/revenue", {
+          ...base,
+          body: parseInput(C.VaccinationRevenueRequestSchema, input),
+        }),
+      ),
+    checkIn: async (id, version) => void (await agenda.checkIn(id, { version })),
+    start: async (id, version) => void (await agenda.startService(id, { version })),
+    complete: async (id, version) => void (await agenda.complete(id, { version })),
+    leave: async (id, version) => void (await agenda.leave(id, { version })),
+    walkIn: async ({ unitId, patientId, entitlementIds }) =>
+      void (await agenda.fitIn({
+        unitId,
+        patientId,
+        mode: "walk_in",
+        items: entitlementIds.map((entitlementId) => ({ entitlementId })),
+      })),
   };
 }

@@ -3,8 +3,12 @@ import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import type { ApplicationFixture } from './applications.js';
 import type { TenantFixture } from './fixtures.js';
 
-/** (ADR-0068) A aprovação das regras do calendário, uma previsão validada e uma reação com o relato inicial. */
+/**
+ * (ADR-0068) A aprovação das regras do calendário, uma previsão validada e uma reação com o relato inicial. (ADR-0074) Um
+ * atendimento em andamento que a segunda pessoa assumiu.
+ */
 export interface VaccinationCenterFixture {
+  readonly attendanceId: string;
   readonly forecastId: string;
   readonly adverseEventId: string;
 }
@@ -13,6 +17,7 @@ export async function addVaccinationCenterRows(
   client: PrismaClient,
   f: TenantFixture & ApplicationFixture,
 ): Promise<VaccinationCenterFixture> {
+  const attendanceId = await addAttendanceInService(client, f);
   return runInTenantTransaction(client, { tenantId: f.tenantId, userId: f.userId }, async (tx) => {
     const { tenantId } = f;
     const registry = { council: 'COREN', number: '123456', uf: 'AL' };
@@ -64,6 +69,45 @@ export async function addVaccinationCenterRows(
         ...registry,
       },
     });
-    return { forecastId: forecast.id, adverseEventId: event.id };
+    return { attendanceId, forecastId: forecast.id, adverseEventId: event.id };
   });
+}
+
+/** Chegada, início por uma pessoa e transferência para a outra, cada passo como o serviço faz. */
+async function addAttendanceInService(client: PrismaClient, f: TenantFixture): Promise<string> {
+  const { tenantId } = f;
+  const now = new Date();
+  const id = await runInTenantTransaction(client, { tenantId, userId: f.userId }, async (tx) => {
+    const { id } = await tx.appointment.create({
+      data: {
+        tenantId,
+        unitId: f.unitId,
+        patientId: f.patientId,
+        startsAt: new Date('2099-01-05T13:00:00Z'),
+        createdBy: f.userId,
+      },
+    });
+    await tx.appointment.update({
+      where: { id },
+      data: { status: 'arrived', arrivedAt: now, arrivedBy: f.userId, version: { increment: 1 } },
+    });
+    await tx.appointment.update({
+      where: { id },
+      data: { status: 'in_service', serviceStartedAt: now, serviceStartedBy: f.userId, version: { increment: 1 } },
+    });
+    return id;
+  });
+  await runInTenantTransaction(client, { tenantId, userId: f.user2Id }, (tx) =>
+    tx.appointmentServiceTransfer.create({
+      data: {
+        tenantId,
+        appointmentId: id,
+        seq: 1,
+        fromUserId: f.userId,
+        toUserId: f.user2Id,
+        reason: 'shift_change',
+      },
+    }),
+  );
+  return id;
 }

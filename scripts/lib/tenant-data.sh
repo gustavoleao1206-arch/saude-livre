@@ -80,7 +80,7 @@ sl_wipe_tenant_data() {
       "package_term_settings", "package_term_documents", "package_term_signers", "rnds_outbox",
       "rnds_events", "rnds_versions", "rnds_unit_settings",
       "unit_schedule_settings", "unit_opening_hours", "unit_schedule_exceptions", "appointments", "appointment_items",
-      "appointment_reservations", "appointment_contacts", "outbound_messages", "outbound_message_events",
+      "appointment_reservations", "appointment_service_transfers", "appointment_contacts", "outbound_messages", "outbound_message_events",
       "service_message_opt_outs", "held_message_events", "patient_legacy_refs", "calendar_feeds",
       "stock_transfers", "stock_transfer_items", "stock_transfer_lines", "stock_transfer_movements",
       "stock_transfer_fiscal_issues",

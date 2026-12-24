@@ -9,10 +9,13 @@ import { useCenterUrl } from "./url";
 /** Registrar exige a unidade de execução: a troca é explícita, e só então a conferência abre. */
 export function SwitchUnit({
   entitlementId,
+  attendanceId,
   unit,
   onClose,
 }: {
-  entitlementId: string;
+  entitlementId?: string;
+  /** (ADR-0074) O atendimento que vai abrir na unidade dele. */
+  attendanceId?: string;
   unit: { id: string; name: string };
   onClose: () => void;
 }) {
@@ -23,7 +26,7 @@ export function SwitchUnit({
   return (
     <Modal
       title={`Trocar para ${unit.name}?`}
-      description={`Esta dose está na fila de ${unit.name}, e a sua unidade ativa é ${activeUnit.name}. O lote, o estoque e o registro são sempre da unidade em que a dose é aplicada.`}
+      description={`${attendanceId ? "Este atendimento é" : "Esta dose está na fila"} de ${unit.name}, e a sua unidade ativa é ${activeUnit.name}. O lote, o estoque e o registro são sempre da unidade em que a dose é aplicada.`}
       onClose={onClose}
     >
       {failed && (
@@ -50,7 +53,7 @@ export function SwitchUnit({
               return;
             }
             // A troca limpa o que estava aberto; a conferência abre já na unidade certa.
-            update({ entitlementId, escopo: null });
+            update({ entitlementId, ...(attendanceId ? { atendimento: attendanceId } : {}), escopo: null });
             onClose();
           }}
         >

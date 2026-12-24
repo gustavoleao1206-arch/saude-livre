@@ -1,10 +1,12 @@
 // API fictícia da Central de Vacinação (T-0105, ADR-0068), em memória, com as regras de acesso e de situação da API real.
+// A sala por atendimento e a Visão geral da gestão (T-0111, ADR-0074) ficam em `room.ts`.
 // Serve aos testes de componente (no lugar de `features/applications/center/data`) e aos E2E com mocks (e2e/support).
 import * as C from "@sl/contracts";
 import { z } from "zod";
 import type { VaccinationCenterData } from "@/features/applications/center/data";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { pendingOfficialRecord } from "@/mocks/applications/data";
+import { closeItem, createRoomMock, originOf } from "./room";
 import { centerId, createCenterStore, plusDays, type CenterStore, type MockDose, type MockPerson } from "./store";
 
 const fail = (code: C.ProblemCode): never => {
@@ -119,6 +121,7 @@ export function createVaccinationCenterMock(
       number: d.number,
       count: d.count,
       origin: { kind: d.packageName ? "package" : "single", packageName: d.packageName },
+      originKind: originOf(d),
       packageBalance: d.packageName
         ? { total: siblings.length, applied, open: siblings.length - applied, cancelled: 0 }
         : null,
@@ -222,6 +225,27 @@ export function createVaccinationCenterMock(
   const valid = (r: CenterStore["records"][number]) => r.application.reversed === null;
   const statusOf = (r: CenterStore["records"][number]): C.VaccinationRecordStatus =>
     valid(r) ? "valid" : db.records.some((x) => x.correctsId === r.application.id) ? "corrected" : "reversed";
+  /** As aplicações com os filtros do Histórico: os números da sala e da Visão geral saem daqui também. */
+  const applied = (units: readonly string[], v: Partial<C.VaccinationHistoryFilters>) =>
+    db.records.filter((r) => {
+      const a = r.application;
+      const on = C.localDateTimeOf(new Date(a.applied.at), zone).date;
+      const d = db.doses.find((y) => y.entitlementId === a.entitlementId);
+      const status = v.status === undefined ? "valid" : v.status;
+      return (
+        units.includes(a.unit.id) &&
+        (!status || statusOf(r) === status) &&
+        (!v.from || on >= v.from) &&
+        (!v.to || on <= v.to) &&
+        (!v.personId || a.patient.personId === v.personId) &&
+        (!v.vaccineId || a.vaccine.id === v.vaccineId) &&
+        (!v.professionalId || a.applied.userId === v.professionalId) &&
+        (!v.origin || (d ? originOf(d) : "private") === v.origin) &&
+        (!v.payment || (!!d && (v.payment === "paid" ? PAID.includes(d.payment) : d.payment === v.payment))) &&
+        (!v.lot || fold(a.lot.number).includes(fold(v.lot))) &&
+        matches(personView(personOf(a.patient.personId)), v.search ?? "", a.saleNumber)
+      );
+    });
   const recordById = (id: string) =>
     db.records.find((r) => r.application.id === id && has("applications.read", r.application.unit.id)) ??
     fail("resource.not_found");
@@ -373,6 +397,32 @@ export function createVaccinationCenterMock(
   });
 
   return {
+    ...createRoomMock({
+      session,
+      db,
+      fail,
+      parse,
+      has,
+      need,
+      seesQueue,
+      unitsOf,
+      unitRef,
+      vaccineRef,
+      personOf,
+      personView,
+      queueUnit,
+      blockAt,
+      matches,
+      valid,
+      applied,
+      returnsOf,
+      today,
+      nowIso,
+      stamp,
+      newId,
+      once,
+      paged,
+    }),
     async summary(input) {
       const { unitId } = parse(C.VaccinationSummaryRequestSchema, input);
       const units = unitsOf(unitId, seesQueue);
@@ -550,6 +600,14 @@ export function createVaccinationCenterMock(
       need(has("applications.write", v.unitId));
       return once(key, () => {
         const d = db.doses.find((x) => x.entitlementId === v.entitlementId && x.status === "open");
+        if (v.appointmentId) {
+          const visit = db.attendances.find((x) => x.id === v.appointmentId);
+          if (!visit || (d && visit.personId !== d.personId) || visit.unitId !== v.unitId)
+            return fail("attendance.mismatch");
+          if (visit.status !== "in_service") return fail("attendance.not_in_service");
+          if ((visit.transfers.at(-1)?.to.id ?? visit.started?.userId) !== session.user.id)
+            return fail("attendance.taken");
+        }
         if (!d) return fail("application.entitlement_unavailable");
         if (blockAt(d, v.unitId) === "package_unpaid") return fail("application.package_not_paid");
         const by = registry();
@@ -601,6 +659,7 @@ export function createVaccinationCenterMock(
         // Só grava depois de todas as conferências, como a transação da API: uma dose, uma baixa.
         db.lots.find((l) => l.lotId === lot.lotId)!.availableDoses -= 1;
         Object.assign(d, { status: "applied", appointment: null, reservedLotId: null } satisfies Partial<MockDose>);
+        closeItem(db, d.entitlementId, application.id, nowIso());
         for (const f of db.forecasts) if (f.entitlementId === d.entitlementId) f.status = "done";
         db.records.unshift({
           application,
@@ -616,20 +675,8 @@ export function createVaccinationCenterMock(
     async history(input) {
       const v = parse(C.VaccinationHistoryRequestSchema, input);
       const units = unitsOf(v.unitId, (id) => has("applications.read", id));
-      const found = db.records.filter((r) => {
-        const a = r.application;
-        const on = C.localDateTimeOf(new Date(a.applied.at), zone).date;
-        return (
-          units.includes(a.unit.id) &&
-          (!v.status || statusOf(r) === v.status) &&
-          (!v.from || on >= v.from) &&
-          (!v.to || on <= v.to) &&
-          (!v.personId || a.patient.personId === v.personId) &&
-          (!v.vaccineId || a.vaccine.id === v.vaccineId) &&
-          (!v.lot || fold(a.lot.number).includes(fold(v.lot))) &&
-          matches(personView(personOf(a.patient.personId)), v.search)
-        );
-      });
+      if (v.payment && !units.every((id) => has("sales.read", id))) fail("access.forbidden");
+      const found = applied(units, v);
       return C.VaccinationHistoryPageSchema.parse({
         today: today(),
         total: v.cursor ? null : found.length,

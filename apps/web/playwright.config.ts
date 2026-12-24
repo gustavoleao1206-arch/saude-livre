@@ -45,6 +45,8 @@ const PATIENTS_LIST_REAL_SPEC = /pacientes-lista-real\.spec\.ts$/;
 const COMPANIES_REDESIGN_REAL_SPEC = /empresas-real\.spec\.ts$/;
 // ADR-0068 (T-0105): a Central de Vacinação, da venda à reação, com a API real. No job das telas novas, num passo próprio.
 const CENTER_REAL_SPEC = /central-vacinacao-real\.spec\.ts$/;
+// ADR-0074 (T-0111): a sala por atendimento, com duas pessoas e a API real. No job das telas novas, num passo próprio.
+const ROOM_REAL_SPEC = /sala-vacinacao-real\.spec\.ts$/;
 // ADR-0070 (T-0107): o recebimento de vacinas novo, da nota ao estoque, com a API real. No job das telas novas.
 const RECEIVING_REAL_SPEC = /recebimento-real\.spec\.ts$/;
 // O seed de evidências usa o mesmo nome sintético nas verificações de primeiro acesso.
@@ -91,6 +93,7 @@ if (process.env.OFFICIAL_RECORDS_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/env
 if (process.env.OFFICIAL_RECORDS_MATRIX_UNITS === "*") FIREFOX_SPECS.push(/envio-matriz\.spec\.ts$/);
 if (process.env.COMPANIES_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/empresas\.spec\.ts$/);
 if (process.env.VACCINATION_CENTER_UNITS === "*") FIREFOX_SPECS.push(/central-vacinacao\.spec\.ts$/);
+if (process.env.VACCINATION_ROOM_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/sala-vacinacao\.spec\.ts$/);
 
 export default defineConfig({
   testDir: "./e2e",
@@ -278,6 +281,17 @@ export default defineConfig({
               },
             ]
           : []),
+        ...(process.env.VACCINATION_CENTER_UNITS === "*" && process.env.VACCINATION_ROOM_REDESIGN_UNITS === "*"
+          ? [
+              {
+                name: "fullstack-room",
+                testMatch: ROOM_REAL_SPEC,
+                dependencies: ["fullstack-admin"],
+                retries: 0,
+                use: { ...devices["Desktop Chrome"] },
+              },
+            ]
+          : []),
         ...(process.env.STOCK_REDESIGN_UNITS === "*" && process.env.RECEIVING_REDESIGN_UNITS === "*"
           ? [
               {
@@ -407,6 +421,7 @@ export default defineConfig({
             DATASUS_REAL_SPEC,
             COMPANIES_REDESIGN_REAL_SPEC,
             CENTER_REAL_SPEC,
+            ROOM_REAL_SPEC,
             RECEIVING_REAL_SPEC,
             FINANCE_REAL_SPEC,
             FINANCE_REDESIGN_REAL_SPEC,

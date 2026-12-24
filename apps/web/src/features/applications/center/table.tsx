@@ -206,8 +206,10 @@ export function RowMenu({
   label,
   actions,
   links = [],
+  compact,
 }: {
   label: string;
+  compact?: boolean;
   actions: readonly RecordAction[];
   links?: readonly { key: string; label: string; href: string }[];
 }) {
@@ -216,5 +218,5 @@ export function RowMenu({
     ...actions,
     ...links.map((l) => ({ key: l.key, label: l.label, onSelect: () => router.push(l.href) })),
   ];
-  return items.length ? <RecordActions label={label} items={items} text="Mais" /> : null;
+  return items.length ? <RecordActions label={label} items={items} text="Mais" compact={compact} /> : null;
 }

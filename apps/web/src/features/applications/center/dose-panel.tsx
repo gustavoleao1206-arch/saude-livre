@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import * as C from "@sl/contracts";
 import { cn } from "cn";
 import { CheckCircle2 } from "lucide-react";
@@ -22,6 +22,7 @@ import {
   toLocalInput,
   useSaving,
 } from "./form";
+import { useOfficialLabel } from "../room/official-label";
 import { LeaveQuestion, useLeaveGuard } from "./guard";
 import { useRia } from "./ria";
 import {
@@ -40,6 +41,8 @@ import styles from "./center.module.css";
 import { useCenterScope, useCenterUrl } from "./url";
 
 const STEPS = ["Paciente", "Dose e lote", "Aplicação", "Confirmar"] as const;
+/** As mesmas conferências, dentro das etapas do atendimento. */
+const CHECKS = ["Paciente e triagem", "Vacina e lote", "Dados da aplicação", "Resumo e confirmação"] as const;
 /** Em que etapa se resolve cada campo recusado pela API. */
 const FIELD_STEP: Record<string, number> = {
   entitlementId: 0,
@@ -61,27 +64,56 @@ const FIELD_STEP: Record<string, number> = {
 };
 
 /**
- * A conferência e o registro de uma dose. Abrir, voltar e fechar não gravam nada: só a confirmação da última etapa registra
- * a aplicação, uma dose por vez.
+ * (ADR-0074) O que a sala por atendimento acrescenta à conferência: o atendimento em que a dose está e a pergunta ao sistema
+ * depois de uma resposta perdida, antes de deixar gravar de novo. Sem isto, tudo funciona como na Central anterior.
  */
-export function DosePanel({
-  entitlementId,
-  onChanged,
-  onClose,
-  onNext,
-}: {
+export interface DoseVisit {
+  /** O atendimento em andamento: a API confere a pessoa, a unidade e quem está com ele. */
+  appointmentId: string | null;
+  /** As etapas do atendimento, com a de agora; no lugar das etapas da dose. */
+  steps?: (stage: "check" | "record" | "done") => ReactNode;
+  /** A pessoa já foi conferida nesta abertura do painel. */
+  identified?: boolean;
+  /** Os outros caminhos depois de gravar. */
+  done?: (application: C.VaccineApplication) => ReactNode;
+  back: string;
+  recovery: {
+    /** Só identificadores e a hora, para conferir depois de recarregar a página. */
+    sending: (entitlementId: string) => void;
+    answered: (entitlementId: string) => void;
+    check: (entitlementId: string) => Promise<C.VaccinationDoseOutcome>;
+    /** A hora do primeiro envio que ficou sem resposta, ou nulo. */
+    since: (entitlementId: string) => string | null;
+  };
+  /** A dose está em um atendimento que já começou ou espera: a conferência continua lá. */
+  onAttendance?: (appointmentId: string) => void;
+  /** Outra pessoa assumiu, ou o atendimento terminou, enquanto a dose era conferida. */
+  onConflict?: () => void;
+}
+/** O registro é de outra pessoa: quem estava registrando pode ter aplicado outra dose, e isso só gente resolve. */
+export const NOT_YOURS =
+  "O seu registro não foi gravado. Se você também aplicou esta dose, a pessoa pode ter recebido duas: avise a gerência agora.";
+const PANELS = ["entitlementId", "atendimento"] as const;
+interface DoseWorkProps {
   entitlementId: string;
   /** A dose foi registrada, ou pode ter sido. */
   onChanged: () => void;
   onClose: () => void;
   onNext: (entitlementId: string) => void;
-}) {
+  visit?: DoseVisit;
+}
+/**
+ * A conferência e o registro de uma dose. Abrir, voltar e fechar não gravam nada: só a confirmação da última etapa registra
+ * a aplicação, uma dose por vez.
+ */
+export function useDoseWork({ entitlementId, onChanged, onClose, onNext, visit }: DoseWorkProps) {
   const { api, session } = useCenter();
   const unitId = session.activeUnitId!;
   const [notice, setNotice] = useState<string>();
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [leaving, setLeaving] = useState(false);
+  /** O que fazer se a pessoa confirmar a saída sem gravar. */
+  const [leaving, setLeaving] = useState<{ go: () => void }>();
   /** A resposta da confirmação se perdeu: até prova em contrário, a dose pode ter sido registrada. */
   const [uncertain, setUncertain] = useState(false);
   const [applied, setApplied] = useState<C.VaccineApplication>();
@@ -96,22 +128,95 @@ export function DosePanel({
     }, [api, entitlementId, unitId]),
   );
   const d = state.data;
-  const p = d?.context.patient;
+  // Com a conferência já começada, a tela não troca de painel: o que foi respondido se perderia.
+  const onAttendance = useEffectEvent((id: string) => {
+    if (!dirty) visit?.onAttendance?.(id);
+  });
+  const booking = d?.context.dose.appointment;
+  const visiting =
+    booking && ["arrived", "in_service"].includes(booking.status) && d.context.dose.unit.id === unitId
+      ? booking.id
+      : null;
+  useEffect(() => {
+    if (visiting) onAttendance(visiting);
+  }, [visiting]);
+  const leave = (go: () => void) => {
+    if (busy) return;
+    if (dirty && !applied) setLeaving({ go });
+    else go();
+  };
+  const close = () => leave(onClose);
+  useLeaveGuard(dirty && !applied, close, PANELS);
+  return {
+    context: d?.context,
+    applied,
+    close,
+    /** Sai por outro caminho, com a mesma pergunta quando há algo preenchido. */
+    leave,
+    body: (
+      <>
+        {state.loading && !d && <Loading />}
+        {!state.loading && !!state.error && <Unavailable error={state.error} reload={state.reload} />}
+        {notice && <Note tone="warning">{notice}</Note>}
+        {d && applied && (
+          <Done application={applied} context={d.context} visit={visit} onBack={onClose} onNext={onNext} />
+        )}
+        {d && !applied && (
+          <Conference
+            key={d.options?.screening.version ?? 0}
+            context={d.context}
+            options={d.options}
+            visit={visit}
+            onDirty={setDirty}
+            onBusy={setBusy}
+            uncertain={uncertain}
+            onUncertain={() => {
+              setUncertain(true);
+              onChanged();
+            }}
+            onReload={(text) => {
+              setNotice(text);
+              state.reload();
+            }}
+            onDone={(a) => {
+              setNotice(undefined);
+              setApplied(a);
+              onChanged();
+            }}
+            onClose={close}
+          />
+        )}
+        {leaving && (
+          <LeaveQuestion
+            title={uncertain ? "Sair sem saber se registrou?" : "Sair sem registrar?"}
+            description={
+              uncertain
+                ? "A resposta da confirmação não chegou, e a aplicação pode ter sido registrada. Procure a pessoa no Histórico antes de registrar de novo."
+                : "O que foi preenchido nesta conferência não fica guardado. Nenhuma aplicação foi registrada."
+            }
+            stay="Continuar a conferência"
+            leave={uncertain ? "Sair e conferir" : "Sair sem registrar"}
+            onStay={() => setLeaving(undefined)}
+            onLeave={leaving.go}
+          />
+        )}
+      </>
+    ),
+  };
+}
+export function DosePanel(props: DoseWorkProps) {
+  const { session } = useCenter();
+  const { context: c, applied, close, body } = useDoseWork(props);
+  const p = c?.patient;
   const today = C.localDateTimeOf(
     new Date(),
-    session.units.find((u) => u.id === unitId)?.timezone ?? "America/Maceio",
+    session.units.find((u) => u.id === session.activeUnitId)?.timezone ?? "America/Maceio",
   ).date;
-  const close = () => {
-    if (busy) return;
-    if (dirty && !applied) setLeaving(true);
-    else onClose();
-  };
-  useLeaveGuard(dirty && !applied, close, "entitlementId");
   return (
     <Drawer
       title={applied ? "Aplicação registrada" : (p?.name ?? "Conferir dose")}
       description={
-        d && p ? (
+        c && p ? (
           <span className="block">
             {applied && <span className="block font-semibold text-foreground">{p.name}</span>}
             <span className="block">
@@ -119,7 +224,7 @@ export function DosePanel({
               {ageText(p.birthDate, today)} · cód. {p.code}
             </span>
             <span className="block font-medium text-foreground">
-              {d.context.dose.vaccine.name} · {doseNumber(d.context.dose.number, d.context.dose.count)}
+              {c.dose.vaccine.name} · {doseNumber(c.dose.number, c.dose.count)}
             </span>
           </span>
         ) : (
@@ -128,48 +233,7 @@ export function DosePanel({
       }
       onClose={close}
     >
-      {state.loading && !d && <Loading />}
-      {!state.loading && !!state.error && <Unavailable error={state.error} reload={state.reload} />}
-      {notice && <Note tone="warning">{notice}</Note>}
-      {d && applied && <Done application={applied} context={d.context} onBack={onClose} onNext={onNext} />}
-      {d && !applied && (
-        <Conference
-          key={d.options?.screening.version ?? 0}
-          context={d.context}
-          options={d.options}
-          onDirty={setDirty}
-          onBusy={setBusy}
-          uncertain={uncertain}
-          onUncertain={() => {
-            setUncertain(true);
-            onChanged();
-          }}
-          onReload={(text) => {
-            setNotice(text);
-            state.reload();
-          }}
-          onDone={(a) => {
-            setNotice(undefined);
-            setApplied(a);
-            onChanged();
-          }}
-          onClose={close}
-        />
-      )}
-      {leaving && (
-        <LeaveQuestion
-          title={uncertain ? "Sair sem saber se registrou?" : "Sair sem registrar?"}
-          description={
-            uncertain
-              ? "A resposta da confirmação não chegou, e a aplicação pode ter sido registrada. Procure a pessoa no Histórico antes de registrar de novo."
-              : "O que foi preenchido nesta conferência não fica guardado. Nenhuma aplicação foi registrada."
-          }
-          stay="Continuar a conferência"
-          leave={uncertain ? "Sair e conferir" : "Sair sem registrar"}
-          onStay={() => setLeaving(false)}
-          onLeave={onClose}
-        />
-      )}
+      {body}
     </Drawer>
   );
 }
@@ -189,6 +253,7 @@ function Unavailable({ error, reload }: { error: unknown; reload: () => void }) 
 function Conference({
   context: c,
   options: o,
+  visit,
   uncertain,
   onDirty,
   onBusy,
@@ -199,6 +264,7 @@ function Conference({
 }: {
   context: C.VaccinationDoseContext;
   options: C.ApplicationOptions | null;
+  visit?: DoseVisit;
   uncertain: boolean;
   onDirty: (value: boolean) => void;
   onBusy: (value: boolean) => void;
@@ -215,7 +281,13 @@ function Conference({
   const [step, setStepTo] = useState(0);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  const [identity, setIdentity] = useState(false);
+  /** Depois de uma resposta perdida: perguntando, sem resposta, não gravada ou não mais em aberto. */
+  const [lost, setLost] = useState<LostState>();
+  /** A dose já tem um registro, e ele é de outra pessoa. */
+  const [taken, setTaken] = useState<NonNullable<C.VaccinationDoseOutcome["application"]>>();
+  /** Depois de um envio sem resposta, "agora" é a hora dele: foi quando a dose foi administrada, e não a da repetição. */
+  const [sentAt, setSentAt] = useState(() => visit?.recovery.since(c.dose.entitlementId) ?? null);
+  const [identity, setIdentity] = useState(!!visit?.identified);
   const [guardianId, setGuardian] = useState("");
   const [answers, setAnswers] = useState<Record<string, C.ScreeningAnswer>>({});
   const [riskConfirmation, setRisk] = useState("");
@@ -263,7 +335,7 @@ function Conference({
   const outsideFefo = !!lot && !vialClosedAt && lot.lotId !== usable[0]?.lotId;
   const minor = !!c.patient?.isMinor;
   const guardians = c.patient?.guardians ?? [];
-  const appliedAt = when === "other" ? fromLocalInput(at, timezone) : null;
+  const appliedAt = when === "other" ? fromLocalInput(at, timezone) : sentAt;
   const late = !!appliedAt && C.isBackdated(appliedAt, new Date());
   // O estoque pode ter mudado depois da conferência: sem lote, a etapa 2 explica.
   const blocks = c.blocks;
@@ -304,6 +376,12 @@ function Conference({
       if (!site) e.site = "Selecione o local da aplicação.";
       if (vialClosedAt && when === "now")
         e.hora = `O frasco aberto deste lote venceu em ${dayAndHour(vialClosedAt, timezone)}. Escolha “Outra hora” e informe quando a dose foi aplicada.`;
+      if (when === "now" && late) {
+        if (!c.permissions.backdate)
+          e.hora = `O primeiro envio foi há mais de ${C.APPLICATION_TIME_TOLERANCE_MINUTES} minutos: só quem pode corrigir aplicações registra. Peça à gerência.`;
+        if (backdateReason.trim().length < 3)
+          e.backdateReason = "Escreva por que o registro está sendo feito depois (mínimo de 3 caracteres).";
+      }
       if (when === "other") {
         if (!appliedAt) e.appliedAt = "Informe o dia e a hora da aplicação.";
         else if (new Date(appliedAt) > new Date()) e.appliedAt = "A hora da aplicação não pode ser no futuro.";
@@ -365,16 +443,28 @@ function Conference({
       backdateReason: late ? backdateReason : null,
       notes: notes || null,
       guidance: guidance || null,
+      ...(visit?.appointmentId ? { appointmentId: visit.appointmentId } : {}),
     };
     onBusy(true);
+    const sending = new Date().toISOString();
+    visit?.recovery.sending(o.entitlementId);
     await saving.run(
       input,
       async (key) => {
         try {
           return await api.apply(input, key);
         } catch (e) {
-          if (isUncertain(e)) onUncertain();
+          if (isUncertain(e)) {
+            onUncertain();
+            if (visit) {
+              setSentAt((before) => before ?? sending);
+              void verify();
+            }
+          } else visit?.recovery.answered(o.entitlementId);
           if (e instanceof ProblemError) {
+            if (e.code.startsWith("attendance.")) visit?.onConflict?.();
+            // A dose deixou de estar em aberto: o primeiro envio pode ter entrado, ou outra pessoa registrou.
+            if (visit && e.code === "application.entitlement_unavailable") void verify();
             if (e.code === "application.screening_outdated")
               onReload(
                 "A triagem mudou enquanto você conferia. Os dados foram carregados de novo: responda outra vez.",
@@ -394,13 +484,47 @@ function Conference({
         }
       },
       (a) => {
+        visit?.recovery.answered(o.entitlementId);
         onDirty(false);
         onDone(a);
       },
     );
     onBusy(false);
   }
+  /**
+   * A resposta não chegou. Antes de gravar de novo, pergunta ao sistema o que houve com esta dose; enquanto não souber, o
+   * que foi preenchido fica como está e nada é reenviado.
+   */
+  async function verify() {
+    if (!o || !visit) return;
+    setLost("checking");
+    try {
+      const { state, application } = await visit.recovery.check(o.entitlementId);
+      if (state === "applied" && application && !application.mine) {
+        visit.recovery.answered(o.entitlementId);
+        saving.clear();
+        onDirty(false);
+        setTaken(application);
+        setLost("taken");
+        return;
+      }
+      if (state === "applied" && application) {
+        const { application: saved } = await api.record(application.id);
+        visit.recovery.answered(o.entitlementId);
+        saving.clear();
+        onDirty(false);
+        onDone(saved);
+        return;
+      }
+      if (state !== "open") visit.recovery.answered(o.entitlementId);
+      setLost(state === "open" ? "open" : "closed");
+    } catch {
+      setLost("unknown");
+    }
+  }
   const err = (key: string) => errors[key] ?? saving.fields[key];
+  /** Nada mais será gravado daqui. */
+  const ended = lost === "closed" || lost === "taken";
 
   return (
     <form
@@ -413,7 +537,8 @@ function Conference({
         if (ready) advance();
       }}
     >
-      {ready && (
+      {ready && visit?.steps?.(step < 2 ? "check" : "record")}
+      {ready && !visit?.steps && (
         <ol aria-label="Etapas do atendimento" className={styles.steps}>
           {STEPS.map((label, i) => (
             <li
@@ -435,8 +560,9 @@ function Conference({
         </ol>
       )}
       <Blocks codes={blocks} />
-      <SavingError saving={saving} />
-      {uncertain && !saving.uncertain && (
+      {!(visit && saving.uncertain) && <SavingError saving={saving} />}
+      {visit && lost && <Lost state={lost} taken={taken} timezone={timezone} />}
+      {!visit && uncertain && !saving.uncertain && (
         <Note tone="warning">
           Uma confirmação foi enviada, e a resposta não chegou: a aplicação pode ter sido registrada. Procure a pessoa
           no Histórico antes de confirmar com outros dados.
@@ -444,10 +570,10 @@ function Conference({
       )}
       {ready && (
         <h3 ref={heading} tabIndex={-1} className="text-base font-semibold outline-none">
-          {step + 1}. {STEPS[step]}
+          {visit?.steps ? CHECKS[step] : `${step + 1}. ${STEPS[step]}`}
         </h3>
       )}
-      <fieldset disabled={saving.busy} className="min-w-0 space-y-5">
+      <fieldset disabled={saving.busy || (!!lost && lost !== "open")} className="min-w-0 space-y-5">
         {(step === 0 || !ready) && (
           <>
             {!!c.alerts.length && (
@@ -684,7 +810,13 @@ function Conference({
               value={when}
               error={err("hora")}
               options={[
-                { id: "now", label: "Agora", hint: "Vale a hora do sistema quando você confirmar" },
+                sentAt
+                  ? {
+                      id: "now",
+                      label: `No primeiro envio, ${dayAndHour(sentAt, timezone)}`,
+                      hint: "A resposta dele não chegou. A repetição guarda a hora em que a dose foi aplicada",
+                    }
+                  : { id: "now", label: "Agora", hint: "Vale a hora do sistema quando você confirmar" },
                 { id: "other", label: "Outra hora", hint: "A dose foi aplicada antes deste registro" },
               ]}
               onChange={(v) => {
@@ -806,7 +938,7 @@ function Conference({
           variant="outline"
           disabled={saving.busy}
           onClick={() => {
-            if (!ready || step === 0) onClose();
+            if (!ready || step === 0 || ended) onClose();
             else {
               saving.clear();
               setErrors({});
@@ -814,15 +946,58 @@ function Conference({
             }
           }}
         >
-          {ready && step > 0 ? "Voltar" : "Fechar"}
+          {ready && step > 0 && !ended ? "Voltar" : (visit?.back ?? "Fechar")}
         </Button>
-        {ready && (
-          <Button type="submit" loading={saving.busy} disabled={(step === 0 && stopped) || (step === 1 && mismatch)}>
-            {step === 3 ? "Confirmar aplicação" : "Continuar"}
+        {ready && (lost === "checking" || lost === "unknown") ? (
+          <Button key="verify" type="button" loading={lost === "checking"} onClick={() => void verify()}>
+            Conferir a gravação
           </Button>
+        ) : (
+          ready &&
+          !ended && (
+            <Button type="submit" loading={saving.busy} disabled={(step === 0 && stopped) || (step === 1 && mismatch)}>
+              {step < 3 ? "Continuar" : lost === "open" ? "Gravar este registro de novo" : "Confirmar aplicação"}
+            </Button>
+          )
         )}
       </div>
     </form>
+  );
+}
+
+/** O que o sistema respondeu sobre a gravação sem resposta. Nunca orienta aplicar outra dose. */
+type LostState = "checking" | "unknown" | "open" | "closed" | "taken";
+function Lost({
+  state,
+  taken: a,
+  timezone,
+}: {
+  state: LostState;
+  taken?: NonNullable<C.VaccinationDoseOutcome["application"]>;
+  timezone: string;
+}) {
+  return (
+    <div role="alert">
+      <Note tone="warning">
+        {state === "checking" && "A resposta não chegou. Conferindo no sistema se a aplicação foi registrada…"}
+        {state === "unknown" &&
+          "Ainda não dá para saber se a aplicação foi registrada: o sistema não respondeu. O que você preencheu continua aqui. Toque em “Conferir a gravação” quando a conexão voltar. Não aplique outra dose."}
+        {state === "open" &&
+          "O sistema confirmou que a aplicação ainda não foi registrada. Se a dose já foi administrada, grave este registro de novo, com os mesmos dados. Não aplique outra dose."}
+        {state === "closed" &&
+          "Esta dose não está mais em aberto aqui: foi cancelada ou aplicada em outra unidade. Nada será gravado daqui. Procure a pessoa no Histórico ou fale com a gerência."}
+        {state === "taken" && (
+          <>
+            <strong className="block font-semibold">
+              {a
+                ? `${a.vaccinatorName} já registrou esta dose, em ${dayAndHour(a.appliedAt, timezone)}, com o lote ${a.lotNumber}.`
+                : "Outra pessoa já registrou esta dose."}
+            </strong>
+            {NOT_YOURS}
+          </>
+        )}
+      </Note>
+    </div>
   );
 }
 
@@ -967,17 +1142,20 @@ function Screening({
 function Done({
   application: a,
   context: c,
+  visit,
   onBack,
   onNext,
 }: {
   application: C.VaccineApplication;
   context: C.VaccinationDoseContext;
+  visit?: DoseVisit;
   onBack: () => void;
   onNext: (entitlementId: string) => void;
 }) {
   const { can } = useCenter();
   const { timezone } = useCenterScope();
   const { go } = useCenterUrl();
+  const official = useOfficialLabel();
   const [printing, setPrinting] = useState<"receipt" | "label">();
   const [forecasting, setForecasting] = useState<ForecastTarget>();
   const ok = useRef<HTMLParagraphElement>(null);
@@ -986,6 +1164,7 @@ function Done({
   const person = c.patient!;
   return (
     <div className="space-y-5">
+      {visit?.steps?.("done")}
       <p
         ref={ok}
         tabIndex={-1}
@@ -1004,9 +1183,10 @@ function Done({
             "Profissional",
             `${a.applied.name} · ${a.vaccinatorRegistry.council} ${a.vaccinatorRegistry.number}/${a.vaccinatorRegistry.uf}`,
           ],
-          !!a.officialRecord && ["Envio ao DataSUS", C.officialRecordLabel(a.officialRecord)],
+          !!a.officialRecord && ["Envio ao DataSUS", official(a.officialRecord)],
         ]}
       />
+      {visit?.done?.(a)}
       <div className="grid gap-2 @md:grid-cols-2">
         {can("applications.read") && (
           <>
@@ -1016,7 +1196,10 @@ function Done({
             <Button variant="outline" onClick={() => setPrinting("label")}>
               Imprimir etiqueta
             </Button>
-            <Button variant="outline" onClick={() => go("carteira", { pessoa: person.personId, entitlementId: null })}>
+            <Button
+              variant="outline"
+              onClick={() => go("carteira", { pessoa: person.personId, entitlementId: null, atendimento: null })}
+            >
               Ver carteira
             </Button>
           </>
@@ -1034,11 +1217,13 @@ function Done({
         >
           Programar retorno
         </Button>
-        <Button className="@md:col-span-2" onClick={onBack}>
-          Voltar à fila
-        </Button>
+        {!visit?.done && (
+          <Button className="@md:col-span-2" onClick={onBack}>
+            Voltar à fila
+          </Button>
+        )}
       </div>
-      {c.siblings.length > 0 && (
+      {!visit?.done && c.siblings.length > 0 && (
         <section aria-labelledby="proximas" className="space-y-2">
           <h3 id="proximas" className="text-sm font-semibold">
             Outras doses desta pessoa

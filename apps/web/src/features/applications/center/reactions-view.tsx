@@ -68,6 +68,7 @@ export function ReactionsView() {
       },
       [api, scope.unitId, tab, severity, range, from, to, search, lot],
     ),
+    scope.unitId,
   );
   const today = meta?.today ?? C.localDateTimeOf(new Date(), scope.timezone).date;
   const c = meta?.counts;

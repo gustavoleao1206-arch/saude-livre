@@ -306,6 +306,8 @@ export const AUDIT_ACTIONS = [
   'application.rectified',
   'application.document_printed',
   'vaccination_center.dose_viewed',
+  // 0.97.0 (ADR-0074): o atendimento aberto na sala.
+  'vaccination_center.attendance_viewed',
   'vaccination_center.history_viewed',
   'vaccination_center.record_viewed',
   'vaccination_center.person_viewed',
@@ -427,6 +429,7 @@ export const AUDIT_ACTIONS = [
   // M07c (0.49.0, ADR-0044).
   'appointment.schedule_reset',
   'appointment.service_started',
+  'appointment.service_transferred',
   'appointment.completed',
   'appointment.left',
   'appointment.schedule_exception_created',
@@ -882,6 +885,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'application.rectified': 'Registro de aplicação corrigido',
   'application.document_printed': 'Comprovante ou etiqueta de vacina emitido',
   'vaccination_center.dose_viewed': 'Dose aberta para conferência',
+  'vaccination_center.attendance_viewed': 'Atendimento aberto na sala de vacinação',
   'vaccination_center.history_viewed': 'Histórico da Central de Vacinação consultado',
   'vaccination_center.record_viewed': 'Registro de aplicação aberto',
   'vaccination_center.person_viewed': 'Carteira e linha do tempo abertas',
@@ -992,6 +996,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'appointment.schedule_updated': 'Grade de agendamento da unidade alterada',
   'appointment.schedule_reset': 'Unidade voltou ao horário padrão da rede',
   'appointment.service_started': 'Atendimento iniciado',
+  'appointment.service_transferred': 'Atendimento assumido por outra pessoa',
   'appointment.completed': 'Atendimento concluído',
   'appointment.left': 'Saída antes do atendimento registrada',
   'appointment.schedule_exception_created': 'Exceção na grade de agendamento criada',

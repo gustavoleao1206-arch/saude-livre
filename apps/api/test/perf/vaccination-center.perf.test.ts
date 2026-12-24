@@ -1,6 +1,11 @@
-import type { VaccinationQueueRequest } from '@sl/contracts';
+import {
+  addDays,
+  type VaccinationQueueRequest,
+  VaccinationRoomPageSchema,
+  type VaccinationRoomRequest,
+} from '@sl/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { TenantTransactionClient } from '../../src/core/tenancy/tenant-transaction.js';
+import { runInTenantTransaction, type TenantTransactionClient } from '../../src/core/tenancy/tenant-transaction.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { createOwnerClient } from '../support/db.js';
 import { relogioDaAgenda, venderDoses } from '../appointments/support.js';
@@ -10,13 +15,17 @@ import { abrirAgenda, type Central, montarCentral } from '../vaccination-center/
  * ADR-0068: o tempo da Central numa unidade com 20 mil pacientes, 5 mil doses em aberto (um terço com horário marcado) e
  * o resto já aplicado. A massa é clonada por SQL, como dono, a partir de uma venda e de um agendamento feitos pela API.
  *
- * Metas (p95): os indicadores, cada filtro da fila, a busca e os aprazamentos em até 500 ms.
+ * ADR-0074: e o tempo da sala, que se atualiza sozinha a cada 20 segundos, num dia com 300 pessoas marcadas na unidade.
+ *
+ * Metas (p95): os indicadores, cada filtro da fila, a busca, os aprazamentos, a sala e a Visão geral em até 500 ms.
  * Fora da suíte padrão (lenta): `SL_PERF=1 pnpm --filter @sl/api exec vitest run test/perf/vaccination-center.perf.test.ts`.
  */
 const enabled = process.env.SL_PERF === '1';
 const PACIENTES = 20_000;
 const EM_ABERTO = 5_000;
 const COM_HORARIO = Math.floor(EM_ABERTO / 3);
+/** Um dia muito cheio: um terço já chegou, um terço está em atendimento e um terço ainda vem. */
+const HOJE = 300;
 const RODADAS = 10;
 const META_MS = 500;
 
@@ -55,7 +64,8 @@ describe.skipIf(!enabled)('desempenho da Central de Vacinação (5 mil doses em 
       intent: 'scheduled',
     });
     const agendamento = await c.agendar(pessoa, direitos, c.ag.horario(1, '10:00'));
-    await c.db(async (tx) => {
+    // São 20 mil pessoas de uma vez: o limite de 15 s é das operações do sistema, não da semente.
+    const semear = async (tx: TenantTransactionClient) => {
       const direito = await tx.doseEntitlement.findUniqueOrThrow({ where: { id: direitos[0]! } });
       const item = await tx.appointmentItem.findFirstOrThrow({ where: { appointmentId: agendamento.id } });
       await tx.$executeRaw`
@@ -95,15 +105,21 @@ describe.skipIf(!enabled)('desempenho da Central de Vacinação (5 mil doses em 
       await clonar(tx, 'appointments', agendamento.id, {
         id: 's.agenda',
         patient_id: 's.pessoa',
-        // De 15 dias atrás até 15 dias à frente, no mesmo horário do modelo.
-        starts_at: "b.starts_at + ((s.n % 31 - 16) || ' days')::interval",
+        // Os primeiros, hoje (o modelo é de amanhã); os outros, de 15 dias atrás até 15 à frente, no mesmo horário.
+        starts_at: `b.starts_at + (CASE WHEN s.n <= ${HOJE} THEN -1 ELSE s.n % 31 - 16 END || ' days')::interval`,
+        status: `CASE WHEN s.n > ${HOJE} THEN b.status WHEN s.n % 3 = 0 THEN 'arrived' WHEN s.n % 3 = 1 THEN 'in_service' ELSE b.status END`,
+        arrived_at: `CASE WHEN s.n <= ${HOJE} AND s.n % 3 < 2 THEN b.created_at - (s.n || ' seconds')::interval END`,
+        arrived_by: `CASE WHEN s.n <= ${HOJE} AND s.n % 3 < 2 THEN b.created_by END`,
+        service_started_at: `CASE WHEN s.n <= ${HOJE} AND s.n % 3 = 1 THEN b.created_at END`,
+        service_started_by: `CASE WHEN s.n <= ${HOJE} AND s.n % 3 = 1 THEN b.created_by END`,
       });
       await clonar(tx, 'appointment_items', item.id, {
         id: 's.dose',
         appointment_id: 's.agenda',
         entitlement_id: 's.direito',
       });
-    });
+    };
+    await runInTenantTransaction(owner, { tenantId: c.net.tenantId }, semear, { timeout: 180_000 });
     await owner.$executeRaw`ANALYZE`;
   }, 300_000);
   afterAll(async () => {
@@ -140,5 +156,31 @@ describe.skipIf(!enabled)('desempenho da Central de Vacinação (5 mil doses em 
     await medir('busca por um nome', fila({ period: 'all', search: 'ficticia 04321' }));
     await medir('busca que acha todo mundo', fila({ period: 'all', search: 'fulana' }));
     await medir('aprazamentos', () => c.retornos(c.gerente));
+  }, 120_000);
+
+  it('mede a sala por atendimento e a Visão geral (ADR-0074)', async () => {
+    const pedir = async (rota: string, corpo: object) => {
+      const res = await c.gerente.post(`/vaccination-center/${rota}`, { unitId: c.unidade, ...corpo });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      return res.body as unknown;
+    };
+    const sala = (filtros: Partial<VaccinationRoomRequest>) => pedir('room/query', filtros);
+    const fila = VaccinationRoomPageSchema.parse(await sala({}));
+    expect(fila.counts!.waiting).toBeGreaterThanOrEqual(HOJE / 3);
+    expect(fila.counts!.expected).toBeGreaterThanOrEqual(HOJE / 3);
+
+    await medir('sala, na fila', () => sala({}));
+    await medir('sala, segunda página', () => sala({ cursor: fila.nextCursor! }));
+    await medir('sala, em atendimento', () => sala({ stage: 'in_service' }));
+    await medir('sala, a chegar', () => sala({ stage: 'expected' }));
+    await medir('sala, compras fora da fila', () => sala({ stage: 'purchase' }));
+    await medir('sala, busca por um nome', () => sala({ search: 'ficticia 00003' }));
+    await medir('sala, busca que acha todo mundo', () => sala({ search: 'fulana' }));
+    await medir('abrir um atendimento', async () => {
+      expect((await c.gerente.get(`/vaccination-center/attendances/${fila.items[0]!.appointmentId!}`)).status).toBe(
+        200,
+      );
+    });
+    await medir('Visão geral, um mês', () => pedir('overview', { from: addDays(c.ag.hoje(), -30), to: c.ag.hoje() }));
   }, 120_000);
 });

@@ -1,8 +1,9 @@
 "use client";
-import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import * as C from "@sl/contracts";
 import { useDebounced } from "@/features/purchases/shared";
 import { useSession } from "@/lib/session/session-provider";
+import { useRoomView } from "../room/rollout";
 
 export { oneOf, validDate, validId } from "@/features/finance/workspace/url";
 
@@ -119,7 +120,14 @@ export function useSearch(view: CenterView) {
   );
   const now = typed.trim();
   const settled = useDebounced(now, 350);
-  return { typed, setTyped: useCallback((next: string) => setText(key, next), [key]), search: now ? settled : "" };
+  const [entered, setEntered] = useState("");
+  return {
+    typed,
+    setTyped: useCallback((next: string) => setText(key, next), [key]),
+    search: !now ? "" : entered === now ? now : settled,
+    /** Enter: procura na hora, sem esperar a pausa. */
+    submit: () => setEntered(now),
+  };
 }
 
 /**
@@ -129,18 +137,27 @@ export function useSearch(view: CenterView) {
 export function useCenterScope() {
   const s = useSession();
   const { params, update } = useCenterUrl();
+  const room = useRoomView().enabled;
   const active = s.units.find((u) => u.id === s.activeUnitId);
   const many = s.units.length > 1;
-  const all = many && params.get("escopo") === "rede";
+  const network = many && params.get("escopo") === "rede";
+  /** (ADR-0074) Outra unidade autorizada, só para consulta: a unidade de execução continua sendo a ativa. */
+  const other =
+    room && many ? s.units.find((u) => u.id === params.get("escopo") && u.id !== s.activeUnitId) : undefined;
   return {
     many,
-    all,
+    /** Fora da unidade ativa: só consulta, e cada linha diz de que unidade é. */
+    all: network || !!other,
+    network,
+    other: other ?? null,
     /** O filtro das consultas: nulo no consolidado. */
-    unitId: all ? null : s.activeUnitId!,
-    label: all ? "Todas as unidades" : (active?.name ?? ""),
+    unitId: network ? null : (other?.id ?? s.activeUnitId!),
+    label: network ? "Todas as unidades" : (other?.name ?? active?.name ?? ""),
     activeName: active?.name ?? "",
-    timezone: active?.timezone ?? "America/Maceio",
+    timezone: (other ?? active)?.timezone ?? "America/Maceio",
     setAll: (value: boolean) => update({ escopo: value ? "rede" : null }),
+    /** `null`: a unidade ativa. `rede`: todas. */
+    setScope: (value: string | null) => update({ escopo: value === s.activeUnitId ? null : value }),
   };
 }
 export const zoneOf = (session: C.SessionContext, unitId: string) =>
